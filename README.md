@@ -24,6 +24,16 @@ curl -O http://tdc-www.harvard.edu/catalogs/ybsc5.gz
 node scripts/build-stars.mjs ybsc5.gz
 ```
 
+## Glyph font
+
+The body symbols (☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆) and the ← → ↑ ↓ − key caps come from Orbit Glyphs, `src/app/fonts/orbit-glyphs-*.otf`, which draws the symbols at one size and stroke width, matched to Inter, and the key caps matched to JetBrains Mono, in one weight for the help and one for the labels. Most outlines come from Noto Sans Symbols; ☉ is drawn as a ring and a dot, and − as the bar of JetBrains Mono's +. The script fetches Noto Sans Symbols, Inter and JetBrains Mono from Google Fonts:
+
+```sh
+node scripts/build-glyphs.mjs
+```
+
+Noto Sans Symbols is under the SIL Open Font License 1.1, and so is Orbit Glyphs (`src/app/fonts/OFL.txt`).
+
 ## Deploying
 
 The app is a standard Next.js project with one static page. Import the repository in Vercel and keep the default settings.

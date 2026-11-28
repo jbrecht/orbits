@@ -14,13 +14,13 @@ It's built for desktop browsers. Phones aren't a target, so don't spend effort o
 
 - `npm run dev`: dev server on port **3300**. orbits owns 3300–3399 in claude-kit's `conventions/ports.md`.
 - `npm run build`, `npm start`: production build, served on 3300.
-- `npm test`: Vitest unit tests for `src/lib/orbit/` (the scene's camera controller runs against a stubbed `window`).
+- `npm test`: Vitest unit tests for `src/lib/orbit/` (the scene's camera controller runs against a stubbed `window`) and for the glyph font in `src/app/fonts/`.
 - `npm run typecheck`: `next typegen && tsc --noEmit` (`LayoutProps` comes from the generated route types).
 - `npm run lint`: ESLint.
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, `three` from npm. Fonts are Inter and JetBrains Mono via `next/font` (`font-sans`, `font-mono`). The page has no data fetching and prerenders as static HTML; Three.js only runs in the browser, inside `HelixVisualization`'s effect.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, `three` from npm. Fonts are Inter and JetBrains Mono via `next/font` (`font-sans`, `font-mono`), with Orbit Glyphs ahead of both: a font of the body symbols and the arrow and minus keys, built by `scripts/build-glyphs.mjs` (see the README) and loaded with `next/font/local`, limited by `unicode-range` to its own characters. It draws the symbols at one size and stroke matched to Inter, and the keys matched to JetBrains Mono, in a weight for the help's text (up to 549) and one for the labels' semibold. Since it covers U+2212, a − in ordinary text renders as JetBrains Mono's minus too; today the only one on screen is the help's − key. The page has no data fetching and prerenders as static HTML; Three.js only runs in the browser, inside `HelixVisualization`'s effect.
 
 ## Architecture
 
@@ -40,7 +40,7 @@ Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, `three` from npm.
 - **The scene is centred above the control bar.** `OrbitScene` is given the bar's element, measures how much of the view it covers on every resize, and shifts the camera with `setViewOffset`. Anything that projects world positions to the screen must go through the camera's projection matrix (as labels do), not the canvas centre.
 - **The animation phase lives in the scene, not React**, so React doesn't re-render every frame. The elapsed-time counter by the Pause button is written by `frame()` too, through `SceneOverlays.elapsed`, and only when its text changes. A span change rescales it to keep relative progress.
 - **Labels are HTML, not sprites.** `BodyLabels` renders their text; `OrbitScene` moves them every frame by projecting world positions through refs, and hides them when they're behind the camera. `labelLayout.ts` fades a label that overlaps one nearer the camera and stacks labels nearest on top, except that Earth's label (given a higher `priority`) always wins; their sizes come from a `ResizeObserver`, not from reading layout each frame. The label at the arrow's tip (`APEX_LABELS` in `sky.ts`) is placed past the tip along the arrow's direction on screen (`beyondTip`), kept inside the view, loses any overlap with a body's label, and is hidden when looking within 20° of the arrow.
-- **Adding a planet** means an entry in `PLANETS` (and its id in `PLANET_IDS`) plus a style in `BodyLabels`' `LABEL_STYLES`, which TypeScript requires.
+- **Adding a planet** means an entry in `PLANETS` (and its id in `PLANET_IDS`) plus a style in `BodyLabels`' `LABEL_STYLES`, which TypeScript requires. Its symbol also goes in `SYMBOLS` in `scripts/build-glyphs.mjs` and in the `unicode-range` in `layout.tsx`, and the font is rebuilt; `orbitGlyphs.test.ts` fails until it is.
 - **Colours match the r128 prototype.** `OrbitScene` turns off colour management, renders in linear sRGB and scales light intensities by π. Removing those makes every colour darker and more saturated. The Sun light's falloff still differs: r128 faded it linearly to zero at 300 units, so bodies far from the Sun are now lit somewhat more brightly.
 - Playback speed scales with `spanYears`, so one sweep of the visible helix takes `SWEEP_SECONDS` (10 s) whatever the span.
 
