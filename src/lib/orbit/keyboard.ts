@@ -10,7 +10,12 @@ export interface CameraKey {
   zoom: number;
 }
 
-/** Shortcuts shown next to the buttons they press, in `aria-keyshortcuts` form. */
+/**
+ * The app's shortcut keys, in `aria-keyshortcuts` form. `appShortcut` matches
+ * them, and the help, the info panel and the buttons' tooltips show them, so a
+ * key changed here changes everywhere.
+ * Each is one key with no modifier; letters match either case.
+ */
 export const SHORTCUT_KEYS: Record<AppShortcut, string> = {
   togglePlay: "Space",
   resetView: "R",
@@ -27,11 +32,15 @@ const ARROWS: Record<string, [number, number]> = {
 /** Ctrl, Cmd and Alt belong to the browser and OS (Cmd+R, Ctrl+−), so any of them turns the shortcuts off. */
 const hasCommandModifier = (e: KeyInput) => e.ctrlKey || e.metaKey || e.altKey;
 
+/** Whether a `KeyboardEvent.key` is the key named in `aria-keyshortcuts` form. */
+const isShortcutKey = (key: string, name: string) =>
+  name === "Space" ? key === " " : key.toLowerCase() === name.toLowerCase();
+
 export function appShortcut(e: KeyInput): AppShortcut | null {
   if (hasCommandModifier(e)) return null;
-  if (e.key === " ") return "togglePlay";
-  if (e.key === "r" || e.key === "R") return "resetView";
-  if (e.key === "?") return "help";
+  for (const id of Object.keys(SHORTCUT_KEYS) as AppShortcut[]) {
+    if (isShortcutKey(e.key, SHORTCUT_KEYS[id])) return id;
+  }
   return null;
 }
 

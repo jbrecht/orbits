@@ -103,7 +103,7 @@ export function ControlBar({
                 onClick={onTogglePlay}
                 disabled={!sceneAvailable}
                 className={`${BUTTON} ${IDLE} px-3 font-semibold text-slate-200`}
-                title={`${view.isPlaying ? "Pause" : "Play"} (Space)`}
+                title={`${view.isPlaying ? "Pause" : "Play"} (${SHORTCUT_KEYS.togglePlay})`}
                 aria-keyshortcuts={SHORTCUT_KEYS.togglePlay}
               >
                 {view.isPlaying ? "Pause" : "Play"}
@@ -137,7 +137,7 @@ export function ControlBar({
             onClick={onResetCamera}
             disabled={!sceneAvailable}
             className={`${BUTTON} ${IDLE} ml-auto px-2.5 font-medium text-slate-300`}
-            title="Refit the camera to the visible orbits (R)"
+            title={`Refit the camera to the visible orbits (${SHORTCUT_KEYS.resetView})`}
             aria-keyshortcuts={SHORTCUT_KEYS.resetView}
           >
             Reset View

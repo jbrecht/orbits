@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SPAN_RANGE } from "@/lib/orbit/constants";
+import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
 import { formatKms, PRESETS, type PresetId } from "@/lib/orbit/view";
 import { Kbd } from "./Kbd";
@@ -134,15 +135,15 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </dt>
                   <dd>Pan the view</dd>
                   <dt className="font-medium text-slate-200">
-                    <Kbd>Space</Kbd>
+                    <Kbd>{SHORTCUT_KEYS.togglePlay}</Kbd>
                   </dt>
                   <dd>Pause or play</dd>
                   <dt className="font-medium text-slate-200">
-                    <Kbd>R</Kbd>
+                    <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
                   </dt>
                   <dd>Reset View</dd>
                   <dt className="font-medium text-slate-200">
-                    <Kbd>?</Kbd>
+                    <Kbd>{SHORTCUT_KEYS.help}</Kbd>
                   </dt>
                   <dd>Open this help</dd>
                 </dl>
