@@ -6,10 +6,10 @@ import { ControlBar } from "./ControlBar";
 
 afterEach(cleanup);
 
-function renderBar() {
+function renderBar({ isPlaying = INITIAL_VIEW.isPlaying, sceneAvailable = true } = {}) {
   const props = {
-    view: INITIAL_VIEW,
-    sceneAvailable: true,
+    view: { ...INITIAL_VIEW, isPlaying },
+    sceneAvailable,
     onPreset: vi.fn(),
     onPitch: vi.fn(),
     onSpan: vi.fn(),
@@ -36,5 +36,22 @@ describe("ControlBar sliders", () => {
 
     fireEvent.change(slider);
     expect(props.onSliderCommit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ControlBar play button", () => {
+  const playButton = () => screen.getByRole("button", { name: "Play" });
+
+  it.each([true, false])("keeps its name and tooltip and is pressed only while playing (isPlaying %s)", (isPlaying) => {
+    renderBar({ isPlaying });
+    expect(playButton().getAttribute("aria-pressed")).toBe(String(isPlaying));
+    expect(playButton().title).toBe("Play/Pause (Space)");
+    expect(playButton().getAttribute("aria-keyshortcuts")).toBe("Space");
+  });
+
+  it("is disabled and unpressed without a scene, even when playback is on", () => {
+    renderBar({ isPlaying: true, sceneAvailable: false });
+    expect(playButton()).toHaveProperty("disabled", true);
+    expect(playButton().getAttribute("aria-pressed")).toBe("false");
   });
 });

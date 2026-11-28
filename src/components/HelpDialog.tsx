@@ -137,7 +137,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   <dt className="font-medium text-slate-200">
                     <Kbd>{SHORTCUT_KEYS.togglePlay}</Kbd>
                   </dt>
-                  <dd>Pause or play</dd>
+                  <dd>Play or pause</dd>
                   <dt className="font-medium text-slate-200">
                     <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
                   </dt>
@@ -183,8 +183,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                     angle.
                   </li>
                   <li>
-                    <span className="font-semibold text-slate-200">Pause / Play & Reset View:</span> Freezes or resumes
-                    motion along the path, or reframes the camera to fit the visible orbits. The counter next to Pause shows how
+                    <span className="font-semibold text-slate-200">Play/Pause & Reset View:</span> Freezes or resumes
+                    motion along the path, or reframes the camera to fit the visible orbits. The counter next to Play/Pause shows how
                     many years into the span the bodies are.
                   </li>
                 </ul>

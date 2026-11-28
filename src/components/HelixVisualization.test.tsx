@@ -32,7 +32,7 @@ async function renderPage({ webgl = true } = {}) {
 
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...init });
 const lastView = () => scene.update.mock.lastCall![0];
-const playButton = () => screen.getByRole("button", { name: /^(play|pause)$/i });
+const playButton = () => screen.getByRole("button", { name: "Play" });
 const resetButton = () => screen.getByRole("button", { name: "Reset View" });
 const helpDialog = () => document.querySelector("dialog")!;
 
@@ -116,13 +116,8 @@ describe("without WebGL 2", () => {
     expect(resetButton()).toHaveProperty("disabled", true);
   });
 
-  it("ignores Space but still opens help with ?", async () => {
+  it("still opens help with ?", async () => {
     await renderPage({ webgl: false });
-    expect(playButton().textContent).toBe("Pause");
-
-    press(" ");
-    expect(playButton().textContent).toBe("Pause");
-
     press("?");
     expect(helpDialog().open).toBe(true);
   });

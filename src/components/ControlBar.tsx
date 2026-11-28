@@ -42,6 +42,8 @@ export function ControlBar({
   onToggle,
 }: ControlBarProps) {
   const kms = sunSpeedKms(view.pitchAU);
+  // Without a scene nothing moves, so the disabled button mustn't claim it's playing.
+  const playing = sceneAvailable && view.isPlaying;
 
   return (
     <footer
@@ -102,11 +104,13 @@ export function ControlBar({
                 type="button"
                 onClick={onTogglePlay}
                 disabled={!sceneAvailable}
-                className={`${BUTTON} ${IDLE} px-3 font-semibold text-slate-200`}
-                title={`${view.isPlaying ? "Pause" : "Play"} (${SHORTCUT_KEYS.togglePlay})`}
+                className={`${BUTTON} ${IDLE} inline-flex w-10 justify-center text-slate-200`}
+                aria-label="Play"
+                aria-pressed={playing}
+                title={`Play/Pause (${SHORTCUT_KEYS.togglePlay})`}
                 aria-keyshortcuts={SHORTCUT_KEYS.togglePlay}
               >
-                {view.isPlaying ? "Pause" : "Play"}
+                <PlayPauseIcon playing={playing} />
               </button>
               <span ref={elapsedRef} role="timer" className="ml-1.5 font-mono text-xs text-slate-300 tabular-nums" />
             </div>
@@ -198,6 +202,22 @@ function Slider({
         className="my-1.5 w-full"
       />
     </div>
+  );
+}
+
+/** Shows what pressing does: bars while playing, a triangle while paused. */
+function PlayPauseIcon({ playing }: { playing: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
+      {playing ? (
+        <>
+          <rect x="3.5" y="2.5" width="3" height="11" rx="0.75" />
+          <rect x="9.5" y="2.5" width="3" height="11" rx="0.75" />
+        </>
+      ) : (
+        <path d="M4.5 2.9v10.2a.9.9 0 0 0 1.37.77l8.1-5.1a.9.9 0 0 0 0-1.54l-8.1-5.1A.9.9 0 0 0 4.5 2.9Z" />
+      )}
+    </svg>
   );
 }
 
