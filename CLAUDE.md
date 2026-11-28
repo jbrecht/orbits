@@ -14,7 +14,7 @@ It's built for desktop browsers. Phones aren't a target, so don't spend effort o
 
 - `npm run dev`: dev server on port **3300**. orbits owns 3300–3399 in claude-kit's `conventions/ports.md`.
 - `npm run build`, `npm start`: production build, served on 3300.
-- `npm test`: Vitest unit tests for `src/lib/orbit/` (the scene's camera controller runs against a stubbed `window`) and for the glyph font in `src/app/fonts/`.
+- `npm test`: Vitest unit tests for `src/lib/orbit/` (the scene's camera controller runs against a stubbed `window`) and for the glyph font in `src/app/fonts/`, plus component tests in `src/components/` (Testing Library on happy-dom, opted into per file with `// @vitest-environment happy-dom`; `OrbitScene` is mocked).
 - `npm run typecheck`: `next typegen && tsc --noEmit` (`LayoutProps` comes from the generated route types).
 - `npm run lint`: ESLint.
 
