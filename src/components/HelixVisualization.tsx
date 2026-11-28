@@ -132,7 +132,7 @@ export function HelixVisualization() {
         type="button"
         onClick={() => setHelpOpen(true)}
         className="glass-panel fixed top-3 right-3 z-20 flex size-9 items-center justify-center rounded-full text-sm font-bold text-slate-200 transition hover:border-slate-400/50 hover:text-white sm:top-5 sm:right-5"
-        title="Help (?)"
+        title={`Help (${SHORTCUT_KEYS.help})`}
         aria-label="Help"
         aria-keyshortcuts={SHORTCUT_KEYS.help}
       >

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appShortcut, cameraKey, type KeyInput } from "./keyboard";
+import { appShortcut, cameraKey, SHORTCUT_KEYS, type AppShortcut, type KeyInput } from "./keyboard";
 
 const press = (key: string, mods: Partial<KeyInput> = {}): KeyInput => ({
   key,
@@ -17,6 +17,12 @@ describe("appShortcut", () => {
     expect(appShortcut(press("R", { shiftKey: true }))).toBe("resetView");
     expect(appShortcut(press("?", { shiftKey: true }))).toBe("help");
     expect(appShortcut(press("x"))).toBeNull();
+  });
+
+  it("matches each key SHORTCUT_KEYS names, so the help and the binding agree", () => {
+    for (const [id, name] of Object.entries(SHORTCUT_KEYS) as [AppShortcut, string][]) {
+      expect(appShortcut(press(name === "Space" ? " " : name))).toBe(id);
+    }
   });
 
   it("leaves Cmd, Ctrl and Alt combinations to the browser", () => {
