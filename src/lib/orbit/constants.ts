@@ -4,8 +4,8 @@ export const ORBIT_RADIUS_AU = 1.0;
 export const CIRCUMFERENCE_AU = 2 * Math.PI * ORBIT_RADIUS_AU;
 
 /**
- * One scale for both the radial and the axial direction, so the helix angle
- * on screen is the true angle. Never scale one axis on its own.
+ * One scale for every direction, so the helices' shape on screen is true.
+ * Never scale one axis on its own.
  */
 export const WORLD_UNITS_PER_AU = 3.0;
 export const auToUnits = (au: number): number => au * WORLD_UNITS_PER_AU;

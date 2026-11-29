@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
+import { orbitTiltDeg } from "@/lib/orbit/sky";
 import { formatKms, PRESETS, type PresetId } from "@/lib/orbit/view";
 import { Kbd } from "./Kbd";
 
 function preset(id: PresetId) {
   const p = PRESETS.find((x) => x.id === id)!;
-  return { ...p, kms: sunSpeedKms(p.pitchAU) };
+  return { ...p, kms: sunSpeedKms(p.pitchAU), tiltDeg: Math.round(orbitTiltDeg(id)) };
 }
 
 const Code = ({ children, nowrap }: { children: ReactNode; nowrap?: boolean }) => (
@@ -114,6 +115,18 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   the Sun is heading: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus as it orbits
                   the galaxy.
                 </p>
+                <p className="mt-1.5 text-slate-400">
+                  The orbits lie in the ecliptic, tilted as it really is against these stars: about {lsr.tiltDeg}° from
+                  perpendicular to the Sun’s path relative to nearby stars, and about {galactic.tiltDeg}° as it orbits the
+                  galaxy. So each planet swings forward and back along the path as it goes round. At slow speeds, like the
+                  Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year (from some angles, and
+                  over longer spans, that looks like a small loop), and Mercury and Venus, which move faster, really do
+                  loop back.
+                </p>
+                <p className="mt-1.5 text-slate-400">
+                  From the starting angles you see the orbits from one side at {lsr.label} and from the other at{" "}
+                  {galactic.label}, so the planets seem to go round in opposite directions.
+                </p>
               </section>
 
               <section>
@@ -184,8 +197,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">Play/Pause & Reset View:</span> Freezes or resumes
-                    motion along the path, or reframes the camera to fit the visible orbits. The counter next to Play/Pause shows how
-                    many years into the span the bodies are.
+                    motion along the path, or reframes the camera to fit the visible orbits, from the last preset’s
+                    starting angle. The counter next to Play/Pause shows how many years into the span the bodies are.
                   </li>
                 </ul>
               </section>
@@ -195,7 +208,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                 <ul className="space-y-1.5 text-slate-400">
                   <li>
                     <span className="font-semibold text-slate-200">Moon:</span> Toggles Earth’s Moon (27.32-day period,
-                    ~13.37 loops per Earth year; orbital radius slightly expanded for visibility).
+                    ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
+                    races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t.
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars at their

@@ -2,7 +2,7 @@
 
 An interactive 3D view of the planets' paths through space. As the Sun moves through the galaxy, each orbit stretches into a helix. You can switch between reference frames (the Sun's galactic orbit or its motion relative to nearby stars), change the Sun's speed and the time span, and show the Moon and the other planets alongside Earth.
 
-The radial and axial directions share one scale, so the helix angle you see is the true angle.
+Every direction shares one scale, and the orbits lie in the ecliptic at its true tilt to the Sun's path, so the shape you see is true.
 
 The stars behind the scene are the real naked-eye sky, turned so the Sun's arrow points where it's heading in the chosen frame: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus around the galaxy.
 

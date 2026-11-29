@@ -108,6 +108,34 @@ export function skyAxes(frame: PresetId): [Vec3, Vec3, Vec3] {
   return [x, y, cross(x, y)];
 }
 
+/** The ecliptic's north pole and the north celestial pole, in galactic coordinates (J2000). */
+export const ECLIPTIC_NORTH_POLE = galactic(96.38, 29.81);
+const NORTH_CELESTIAL_POLE = galactic(122.93, 27.13);
+
+/** The plane the orbits lie in, in scene coordinates. */
+export interface OrbitalPlane {
+  /** Toward the vernal equinox, where ecliptic longitude is 0. */
+  u: Vec3;
+  /** A quarter turn on from `u`, the way the planets go round. */
+  v: Vec3;
+  /** Ecliptic north, `u × v`. */
+  normal: Vec3;
+}
+
+/** The ecliptic as placed against the sky `skyAxes(frame)` turns to. */
+export function orbitalPlane(frame: PresetId): OrbitalPlane {
+  const axes = skyAxes(frame);
+  const toScene = (g: Vec3) => axes.map((axis) => dot(axis, g)) as Vec3;
+  const normal = toScene(ECLIPTIC_NORTH_POLE);
+  const u = toScene(normalize(cross(NORTH_CELESTIAL_POLE, ECLIPTIC_NORTH_POLE)));
+  return { u, v: cross(normal, u), normal };
+}
+
+/** How far the orbits lean from perpendicular to the Sun's path, in degrees. */
+export function orbitTiltDeg(frame: PresetId): number {
+  return (Math.acos(orbitalPlane(frame).normal[0]) * 180) / Math.PI;
+}
+
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1],

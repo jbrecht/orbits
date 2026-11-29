@@ -3,6 +3,8 @@ import {
   auToUnits,
   GALACTIC_PITCH_AU,
 } from "./constants";
+import type { Vec3 } from "./cameraFit";
+import type { OrbitalPlane } from "./sky";
 
 export function sunSpeedKms(pitchAU: number): number {
   return pitchAU / AU_PER_YR_PER_KMS;
@@ -32,15 +34,22 @@ export function sunX(frame: HelixFrame, years: number): number {
   return frame.xStart + years * frame.pitchUnits;
 }
 
-/** A body's [y, z] offset from the Sun in the Y–Z orbital plane. */
+/**
+ * A body's offset from the Sun (or the Moon's from Earth) in the orbital plane,
+ * going round prograde from `plane.u` at `phaseOffset` 0 and `years` 0.
+ */
 export function orbitOffset(
+  plane: OrbitalPlane,
   radiusUnits: number,
   years: number,
   periodYr: number,
   phaseOffset = 0,
-): [number, number] {
+): Vec3 {
   const theta = (years / periodYr) * Math.PI * 2 + phaseOffset;
-  return [radiusUnits * Math.sin(theta), radiusUnits * Math.cos(theta)];
+  const c = radiusUnits * Math.cos(theta);
+  const s = radiusUnits * Math.sin(theta);
+  const { u, v } = plane;
+  return [c * u[0] + s * v[0], c * u[1] + s * v[1], c * u[2] + s * v[2]];
 }
 
 /** Playback speed scales with the span so one sweep takes `sweepSeconds`. */

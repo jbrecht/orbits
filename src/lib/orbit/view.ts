@@ -50,6 +50,18 @@ export const INITIAL_VIEW: ViewState = {
 
 export const INITIAL_PHASE_YEARS = 0.35;
 
+/** Whether the paths must be rebuilt: the pitch, span, visibility or the sky frame they're tilted to changed. */
+export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
+  return (
+    a.pitchAU !== b.pitchAU ||
+    a.spanYears !== b.spanYears ||
+    a.showMoon !== b.showMoon ||
+    a.showInnerPlanets !== b.showInnerPlanets ||
+    a.showOuterPlanets !== b.showOuterPlanets ||
+    a.skyFrame !== b.skyFrame
+  );
+}
+
 /** How far the animation is along the span, in Earth years. */
 export function formatElapsed(years: number): string {
   return `t = ${years.toFixed(1)} yrs`;

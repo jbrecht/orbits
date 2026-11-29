@@ -2,7 +2,18 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { SkyField } from "./scene/SkyField";
-import { decodeStars, galactic, SOLAR_APEX, skyAxes, starColor, starIntensity, type StarCatalog } from "./sky";
+import {
+  decodeStars,
+  ECLIPTIC_NORTH_POLE,
+  galactic,
+  orbitalPlane,
+  orbitTiltDeg,
+  SOLAR_APEX,
+  skyAxes,
+  starColor,
+  starIntensity,
+  type StarCatalog,
+} from "./sky";
 import type { Vec3 } from "./cameraFit";
 
 const catalog: StarCatalog = decodeStars(new Uint8Array(readFileSync("public/stars.bin")).buffer);
@@ -55,6 +66,44 @@ describe("SkyField", () => {
       const pole = new THREE.Vector3(0, 0, 1).applyQuaternion(sky.group.quaternion);
       expect(pole.y).toBeGreaterThan(0.9);
     }
+  });
+});
+
+describe("orbitalPlane", () => {
+  const PINNED_NORMALS = { lsr: [0.803, 0.199, -0.562], galactic: [0.862, 0.497, -0.096] } as const;
+  const TILTS = { lsr: 36.6, galactic: 30.4 } as const;
+
+  for (const frame of ["lsr", "galactic"] as const) {
+    it(`puts the orbits' normal on the ecliptic pole of the sky as drawn (${frame})`, () => {
+      const sky = new SkyField();
+      sky.setFrame(frame);
+      const drawnPole = new THREE.Vector3(...ECLIPTIC_NORTH_POLE).applyQuaternion(sky.group.quaternion);
+      const { normal } = orbitalPlane(frame);
+      expect(drawnPole.distanceTo(new THREE.Vector3(...normal))).toBeLessThan(1e-9);
+      normal.forEach((n, i) => expect(n).toBeCloseTo(PINNED_NORMALS[frame][i], 3));
+      expect(orbitTiltDeg(frame)).toBeCloseTo(TILTS[frame], 1);
+    });
+
+    it(`starts longitude at the vernal equinox, as the drawn sky places it (${frame})`, () => {
+      const sky = new SkyField();
+      sky.setFrame(frame);
+      const equinox = new THREE.Vector3(...galactic(96.34, -60.19)).applyQuaternion(sky.group.quaternion);
+      expect(equinox.angleTo(new THREE.Vector3(...orbitalPlane(frame).u))).toBeLessThan((0.1 * Math.PI) / 180);
+    });
+
+    it(`gives an orthonormal, right-handed plane (${frame})`, () => {
+      const [u, v, n] = (["u", "v", "normal"] as const).map((k) => new THREE.Vector3(...orbitalPlane(frame)[k]));
+      for (const a of [u, v, n]) expect(a.length()).toBeCloseTo(1, 10);
+      expect(u.dot(v)).toBeCloseTo(0, 10);
+      expect(u.dot(n)).toBeCloseTo(0, 10);
+      expect(new THREE.Vector3().crossVectors(u, v).distanceTo(n)).toBeLessThan(1e-9);
+    });
+  }
+
+  it("tilts the plane differently in each frame, so a preset has to re-tilt it", () => {
+    const a = new THREE.Vector3(...orbitalPlane("lsr").normal);
+    const b = new THREE.Vector3(...orbitalPlane("galactic").normal);
+    expect(a.angleTo(b)).toBeGreaterThan(0.1);
   });
 });
 
