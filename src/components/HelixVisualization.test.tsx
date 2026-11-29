@@ -1,19 +1,24 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
+import type { SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
 import type { ViewState } from "@/lib/orbit/view";
 
 const scene = vi.hoisted(() => ({
-  created: vi.fn(),
+  created: vi.fn<(overlays: SceneOverlays) => void>(),
+  /** The last scene's overlays, kept past `vi.clearAllMocks`. */
+  overlays: {} as SceneOverlays,
   update: vi.fn<(view: ViewState) => void>(),
-  fitCamera: vi.fn<(keepAngle: boolean) => void>(),
+  fitCamera: vi.fn<(view: CameraView | null) => void>(),
   dispose: vi.fn(),
 }));
 
 vi.mock("@/lib/orbit/scene/OrbitScene", () => ({
   OrbitScene: class {
-    constructor() {
-      scene.created();
+    constructor(_container: unknown, _labels: unknown, _view: unknown, overlays: SceneOverlays) {
+      scene.created(overlays);
+      scene.overlays = overlays;
     }
     update = scene.update;
     fitCamera = scene.fitCamera;
@@ -33,12 +38,19 @@ async function renderPage({ webgl = true } = {}) {
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...init });
 const lastView = () => scene.update.mock.lastCall![0];
 const playButton = () => screen.getByRole("button", { name: "Play" });
-const resetButton = () => screen.getByRole("button", { name: "Reset View" });
+const viewButton = (name: string) => screen.getByRole("button", { name });
+const pressedViews = () =>
+  screen
+    .getAllByRole("button")
+    .filter((b) => b.closest('[aria-label="View"]') && b.getAttribute("aria-pressed") === "true")
+    .map((b) => b.textContent);
+/** What the scene does when the user drags the camera round. */
+const orbitCamera = () => act(() => scene.overlays.onOrbit!());
 const helpDialog = () => document.querySelector("dialog")!;
 
 /** One fit, made after the scene was given the view it fits. */
-function expectFitAfterUpdate(keepAngle: boolean) {
-  expect(scene.fitCamera).toHaveBeenCalledExactlyOnceWith(keepAngle);
+function expectFitAfterUpdate(view: CameraView | null) {
+  expect(scene.fitCamera).toHaveBeenCalledExactlyOnceWith(view);
   expect(scene.update.mock.invocationCallOrder.at(-1)!).toBeLessThan(scene.fitCamera.mock.invocationCallOrder[0]);
 }
 
@@ -52,8 +64,10 @@ describe("camera refits", () => {
   it.each([
     ["Sun Speed", "pitchAU"],
     ["Time Span", "spanYears"],
-  ] as const)("letting go of %s refits and keeps the camera's angle", async (label, field) => {
+  ] as const)("letting go of %s refits at the pressed view, or keeps the camera's angle once it's turned", async (label, field) => {
     await renderPage();
+    fireEvent.click(viewButton("Along Path"));
+    vi.clearAllMocks();
     const slider = screen.getByLabelText(label);
 
     fireEvent.input(slider, { target: { value: "5" } });
@@ -61,26 +75,66 @@ describe("camera refits", () => {
 
     fireEvent.change(slider);
     expect(lastView()[field]).toBe(5);
-    expectFitAfterUpdate(true);
+    expectFitAfterUpdate("alongPath");
+    expect(pressedViews()).toEqual(["Along Path"]);
+
+    orbitCamera();
+    vi.clearAllMocks();
+    fireEvent.input(slider, { target: { value: "6" } });
+    fireEvent.change(slider);
+    expectFitAfterUpdate(null);
   });
 
-  it("a preset refits and resets the angle", async () => {
+  it("starts at Angled, and a preset refits at Angled for the new frame", async () => {
     await renderPage();
+    expect(pressedViews()).toEqual(["Angled"]);
     fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
     expect(lastView().preset).toBe("galactic");
-    expectFitAfterUpdate(false);
+    expectFitAfterUpdate("angled");
   });
 
-  it("Reset View refits and resets the angle", async () => {
+  it.each([
+    ["Angled", "angled"],
+    ["Along Path", "alongPath"],
+    ["Side", "side"],
+  ] as const)("the %s button refits at that view and shows it pressed", async (name, view) => {
     await renderPage();
-    fireEvent.click(resetButton());
-    expectFitAfterUpdate(false);
+    fireEvent.click(viewButton(name));
+    expectFitAfterUpdate(view);
+    expect(pressedViews()).toEqual([name]);
   });
 
-  it("R refits and resets the angle", async () => {
+  it.each([
+    ["1", "angled", "Angled"],
+    ["2", "alongPath", "Along Path"],
+    ["3", "side", "Side"],
+    ["r", "angled", "Angled"],
+  ] as const)("%s goes to the %s view", async (key, view, name) => {
     await renderPage();
-    press("r");
-    expectFitAfterUpdate(false);
+    if (view === "angled") fireEvent.click(viewButton("Side"));
+    vi.clearAllMocks();
+    press(key);
+    expectFitAfterUpdate(view);
+    expect(pressedViews()).toEqual([name]);
+  });
+
+  it("a preset keeps the chosen view", async () => {
+    await renderPage();
+    fireEvent.click(viewButton("Side"));
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
+    expectFitAfterUpdate("side");
+    expect(pressedViews()).toEqual(["Side"]);
+  });
+
+  it("turning the camera clears the view, and a preset then keeps the camera's angle", async () => {
+    await renderPage();
+    fireEvent.click(viewButton("Along Path"));
+    orbitCamera();
+    expect(pressedViews()).toEqual([]);
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
+    expectFitAfterUpdate(null);
   });
 });
 
@@ -113,7 +167,8 @@ describe("without WebGL 2", () => {
     expect(screen.getByRole("alert").textContent).toContain("WebGL 2");
     expect(scene.created).not.toHaveBeenCalled();
     expect(playButton()).toHaveProperty("disabled", true);
-    expect(resetButton()).toHaveProperty("disabled", true);
+    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", true);
+    expect(pressedViews()).toEqual([]);
   });
 
   it("still opens help with ?", async () => {
@@ -129,6 +184,6 @@ describe("with WebGL 2", () => {
     expect(scene.created).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(playButton()).toHaveProperty("disabled", false);
-    expect(resetButton()).toHaveProperty("disabled", false);
+    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", false);
   });
 });

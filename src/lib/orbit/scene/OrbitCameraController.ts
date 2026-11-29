@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { fitBounds, type Bounds, type FitOptions } from "../cameraFit";
+import { fitBounds, sceneBounds, type Bounds, type FitOptions } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
-import type { PresetId } from "../view";
+import type { PresetId, ViewState } from "../view";
 
 export interface CameraAngles {
   theta: number;
@@ -9,7 +9,7 @@ export interface CameraAngles {
 }
 
 /**
- * Where Reset View and the presets look from, per sky frame, with the arrow
+ * Where the Angled view looks from, per sky frame, with the arrow
  * pointing right. The orbits' plane leans a different way in each frame:
  * Nearby Stars looks from behind the Sun, Galactic from ahead of it, so each
  * sees its plane open (about 36° and 31°) rather than edge-on. From further
@@ -19,6 +19,43 @@ export const DEFAULT_ANGLES: Record<PresetId, CameraAngles> = {
   lsr: { theta: -0.2, phi: 1.18 },
   galactic: { theta: 0.52, phi: 1.18 },
 };
+
+/** The views the View buttons and keys 1–3 go to. */
+export type CameraView = "angled" | "alongPath" | "side";
+
+/**
+ * Where each view looks from. Angled is the frame's default angle. Along Path
+ * sits behind the start of the Sun's path looking toward the apex, and Side on
+ * +z with the arrow pointing right; both are level, so galactic north is up.
+ */
+export function viewAngles(view: CameraView, frame: PresetId): CameraAngles {
+  switch (view) {
+    case "angled":
+      return DEFAULT_ANGLES[frame];
+    case "alongPath":
+      return { theta: -Math.PI / 2, phi: Math.PI / 2 };
+    case "side":
+      return { theta: 0, phi: Math.PI / 2 };
+  }
+}
+
+/**
+ * The box a fit looking from `cameraView` frames (null: from wherever the
+ * camera is). Along Path leaves out the axis behind the path's start, which it
+ * sees end-on, and centres the box on the axis, so the camera sits on the axis
+ * line rather than beside it, where the line would streak across the view.
+ */
+export function viewBounds(view: ViewState, cameraView: CameraView | null): Bounds {
+  if (cameraView !== "alongPath") return sceneBounds(view);
+  const b = sceneBounds(view, false);
+  for (const axis of [1, 2]) {
+    const reach = Math.max(-b.min[axis], b.max[axis]);
+    b.min[axis] = -reach;
+    b.max[axis] = reach;
+  }
+  return b;
+}
+
 /** The share of the visible area a fitted scene fills. */
 export const FIT_FILL = 0.92;
 /** The farthest the wheel, a pinch or the keys zoom out, unless a fit needed more. */
@@ -27,6 +64,8 @@ export const MAX_ZOOM_OUT = 18000;
 const KEY_ORBIT_RATE = 1.1;
 const KEY_PAN_RATE = 420;
 const KEY_ZOOM_RATE = 1.3;
+/** How far, in CSS pixels, a press must move before it turns the camera, so a click's wobble doesn't leave the view. */
+const DRAG_THRESHOLD_PX = 3;
 
 /**
  * Orbits the camera around a target: left-drag or one finger rotates, the
@@ -45,19 +84,25 @@ export class OrbitCameraController {
 
   private isDragging = false;
   private isPanning = false;
+  /** Whether the current press has passed `DRAG_THRESHOLD_PX`. */
+  private dragMoved = false;
   private prevPointer = { x: 0, y: 0 };
   private initialPinchDist: number | null = null;
   private initialRadius = this.radius;
   /** Camera keys held down, by `KeyboardEvent.code` so a key's release matches its press. */
   private readonly heldKeys = new Map<string, CameraKey>();
+  /** Whether the user has turned the camera since a fit last set its angle. */
+  private orbitedSinceFit = false;
 
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
 
+  /** `onOrbit` is called the first time the user turns the camera after a fit sets its angle. */
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     private readonly element: HTMLElement,
+    private readonly onOrbit?: () => void,
   ) {
     this.baseFar = camera.far;
     element.addEventListener("mousedown", this.onMouseDown);
@@ -100,8 +145,7 @@ export class OrbitCameraController {
       zoom += k.zoom;
     }
     // The same directions as dragging that way.
-    this.theta -= orbitX * KEY_ORBIT_RATE * dt;
-    this.phi -= orbitY * KEY_ORBIT_RATE * dt;
+    this.orbitBy(-orbitX * KEY_ORBIT_RATE * dt, -orbitY * KEY_ORBIT_RATE * dt);
     if (panX || panY) this.pan(panX * KEY_PAN_RATE * dt, panY * KEY_PAN_RATE * dt);
     this.radius *= Math.exp(zoom * KEY_ZOOM_RATE * dt);
     this.update();
@@ -116,6 +160,7 @@ export class OrbitCameraController {
     if (angles) {
       this.theta = angles.theta;
       this.phi = angles.phi;
+      this.orbitedSinceFit = false;
     }
     const fit = fitBounds(bounds, { ...view, theta: this.theta, phi: this.phi, fill: FIT_FILL });
     this.target.set(...fit.target);
@@ -147,11 +192,13 @@ export class OrbitCameraController {
   private onMouseDown = (e: MouseEvent) => {
     this.isDragging = true;
     this.isPanning = e.button === 2 || e.shiftKey;
+    this.dragMoved = false;
     this.prevPointer = { x: e.clientX, y: e.clientY };
   };
 
   private onMouseMove = (e: MouseEvent) => {
     if (!this.isDragging) return;
+    if (!this.isPanning && !this.pastThreshold(e.clientX, e.clientY)) return;
     const dx = e.clientX - this.prevPointer.x;
     const dy = e.clientY - this.prevPointer.y;
     this.prevPointer = { x: e.clientX, y: e.clientY };
@@ -159,11 +206,26 @@ export class OrbitCameraController {
     if (this.isPanning) {
       this.pan(dx, dy);
     } else {
-      this.theta -= dx * 0.0065;
-      this.phi -= dy * 0.0065;
+      this.orbitBy(-dx * 0.0065, -dy * 0.0065);
     }
     this.update();
   };
+
+  /** Whether the press has moved far enough from where it started (still `prevPointer` until then) to turn the camera. */
+  private pastThreshold(x: number, y: number): boolean {
+    if (!this.dragMoved) this.dragMoved = Math.hypot(x - this.prevPointer.x, y - this.prevPointer.y) >= DRAG_THRESHOLD_PX;
+    return this.dragMoved;
+  }
+
+  private orbitBy(dTheta: number, dPhi: number) {
+    if (dTheta === 0 && dPhi === 0) return;
+    this.theta += dTheta;
+    this.phi += dPhi;
+    if (!this.orbitedSinceFit) {
+      this.orbitedSinceFit = true;
+      this.onOrbit?.();
+    }
+  }
 
   /** Moves the target with the pointer, by `dx`, `dy` CSS pixels. */
   private pan(dx: number, dy: number) {
@@ -208,6 +270,7 @@ export class OrbitCameraController {
   private onTouchStart = (e: TouchEvent) => {
     if (e.touches.length === 1) {
       this.isDragging = true;
+      this.dragMoved = false;
       this.prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     } else if (e.touches.length === 2) {
       this.isDragging = false;
@@ -219,11 +282,11 @@ export class OrbitCameraController {
 
   private onTouchMove = (e: TouchEvent) => {
     if (e.touches.length === 1 && this.isDragging) {
+      if (!this.pastThreshold(e.touches[0].clientX, e.touches[0].clientY)) return;
       const dx = e.touches[0].clientX - this.prevPointer.x;
       const dy = e.touches[0].clientY - this.prevPointer.y;
       this.prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      this.theta -= dx * 0.0075;
-      this.phi -= dy * 0.0075;
+      this.orbitBy(-dx * 0.0075, -dy * 0.0075);
       this.update();
     } else if (e.touches.length === 2 && this.initialPinchDist) {
       this.radius = this.initialRadius * (this.initialPinchDist / touchDistance(e.touches));

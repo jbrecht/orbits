@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { BodyId } from "@/lib/orbit/bodies";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
+import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene } from "@/lib/orbit/scene/OrbitScene";
 import { describeScene, INITIAL_VIEW, PRESETS, type PresetId, type ViewState } from "@/lib/orbit/view";
 import { BodyLabels } from "./BodyLabels";
@@ -23,8 +24,16 @@ function supportsWebGL2(): boolean {
 }
 
 interface FitRequest {
-  keepAngle: boolean;
+  /** The view to look from, or null to keep the camera's angle. */
+  view: CameraView | null;
 }
+
+const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "help">, CameraView> = {
+  angledView: "angled",
+  pathView: "alongPath",
+  sideView: "side",
+  resetView: "angled",
+};
 
 const subscribeNever = () => () => {};
 
@@ -45,6 +54,8 @@ export function HelixVisualization() {
   const view = useMemo(() => ({ ...chosenView, isPlaying }), [chosenView, isPlaying]);
   // Replaced whenever the camera should refit after the view is applied.
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
+  // The view the camera is at, until the user turns it away.
+  const [cameraView, setCameraView] = useState<CameraView | null>("angled");
   const [helpOpen, setHelpOpen] = useState(false);
   // The prerendered page assumes support; the browser corrects it after hydration.
   const webglAvailable = useSyncExternalStore(subscribeNever, supportsWebGL2, () => true);
@@ -63,6 +74,7 @@ export function HelixVisualization() {
       bottomBar: barRef.current,
       elapsed: elapsedRef.current,
       apexLabel: apexRef.current,
+      onOrbit: () => setCameraView(null),
     });
     sceneRef.current = scene;
     return () => {
@@ -77,14 +89,18 @@ export function HelixVisualization() {
     scene.update(view);
     if (fitRequest && fitRequest !== appliedFit.current) {
       appliedFit.current = fitRequest;
-      scene.fitCamera(fitRequest.keepAngle);
+      scene.fitCamera(fitRequest.view);
     }
   }, [view, fitRequest]);
 
   const patch = useCallback((changes: Partial<ViewState>) => setView((v) => ({ ...v, ...changes })), []);
-  // Buttons and R reset the camera's angle; letting go of a slider keeps it.
-  const refit = useCallback(() => setFitRequest({ keepAngle: false }), []);
-  const refitKeepingAngle = useCallback(() => setFitRequest({ keepAngle: true }), []);
+  const goToView = useCallback((v: CameraView) => {
+    setCameraView(v);
+    setFitRequest({ view: v });
+  }, []);
+  // At the pressed view, which is the camera's angle until it's turned away (Angled re-angled for a new
+  // frame), or at the camera's angle once it has been. Along Path's fit also leaves out the axis behind it.
+  const refit = () => setFitRequest({ view: cameraView });
   const toggle = (key: ToggleKey) => setView((v) => ({ ...v, [key]: !v[key] }));
 
   const togglePlay = () => setPlayChoice(!isPlaying);
@@ -93,7 +109,7 @@ export function HelixVisualization() {
     if (shortcut === "help") setHelpOpen(true);
     else if (!webglAvailable) return;
     else if (shortcut === "togglePlay") togglePlay();
-    else refit();
+    else goToView(SHORTCUT_VIEWS[shortcut]);
   });
   useEffect(() => {
     const focus = trackFocusOrigin();
@@ -148,9 +164,10 @@ export function HelixVisualization() {
         onPreset={selectPreset}
         onPitch={(pitchAU) => patch({ pitchAU, preset: null })}
         onSpan={(spanYears) => patch({ spanYears })}
-        onSliderCommit={refitKeepingAngle}
+        onSliderCommit={refit}
         onTogglePlay={togglePlay}
-        onResetCamera={refit}
+        cameraView={cameraView}
+        onCameraView={goToView}
         onToggle={toggle}
       />
     </>

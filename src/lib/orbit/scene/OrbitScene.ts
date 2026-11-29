@@ -7,8 +7,7 @@ import {
   SWEEP_SECONDS,
   auToUnits,
 } from "../constants";
-import { beyondTip, fadeOverlappingLabels, type LabelBox } from "../labelLayout";
-import { sceneBounds } from "../cameraFit";
+import { apexLabelCentre, fadeOverlappingLabels, type LabelBox } from "../labelLayout";
 import { advancePhase, axisExtension, helixFrame, orbitOffset, rescalePhase, sunX } from "../physics";
 import {
   formatElapsed,
@@ -19,9 +18,10 @@ import {
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
-import { DEFAULT_ANGLES, MAX_ZOOM_OUT, OrbitCameraController } from "./OrbitCameraController";
+import { MAX_ZOOM_OUT, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
 import {
+  ARROWHEAD_RADIUS,
   ParametricCurve,
   disposeTree,
   makeArrowHead,
@@ -48,7 +48,7 @@ const LEGACY_LIGHT_SCALE = Math.PI;
 
 type LabelElements = Partial<Record<BodyId, HTMLElement | null>>;
 
-/** Page elements outside the canvas that the scene reads or writes. */
+/** Page elements outside the canvas that the scene reads or writes, and what it tells the page. */
 export interface SceneOverlays {
   /** The control bar: the scene is centred in the space above it. */
   bottomBar?: HTMLElement | null;
@@ -56,6 +56,8 @@ export interface SceneOverlays {
   elapsed?: HTMLElement | null;
   /** Says where among the stars the arrow points; placed just past its tip. */
   apexLabel?: HTMLElement | null;
+  /** Called when the user turns the camera away from the view a fit last set. */
+  onOrbit?: () => void;
 }
 
 interface LabelSlot extends LabelBox {
@@ -98,6 +100,8 @@ export class OrbitScene {
   /** Where the arrowhead's point is on the x axis, and a point a few arrowheads behind it. */
   private arrowTipX = 0;
   private arrowBackX = 0;
+  /** The arrowhead's base radius, in world units. */
+  private arrowRadius = 0;
 
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
@@ -144,7 +148,7 @@ export class OrbitScene {
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 30000);
-    this.controls = new OrbitCameraController(this.camera, this.renderer.domElement);
+    this.controls = new OrbitCameraController(this.camera, this.renderer.domElement, overlays.onOrbit);
     this.scene.fog = this.fog;
 
     this.scene.add(new THREE.AmbientLight(0x334155, 1.4 * LEGACY_LIGHT_SCALE));
@@ -266,16 +270,16 @@ export class OrbitScene {
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
 
-  /** Reframes the camera around the whole visible helix, from the sky frame's default angle unless `keepAngle` is set. */
-  fitCamera(keepAngle = false) {
+  /** Reframes the camera around the whole visible helix, looking from `view`, or from where it is when `view` is null. */
+  fitCamera(view: CameraView | null = "angled") {
     const distance = this.controls.fitTo(
-      sceneBounds(this.view),
+      viewBounds(this.view, view),
       {
         fovDeg: this.camera.fov,
         aspect: this.width / this.height,
         visibleFraction: (this.height - this.bottomInset) / this.height,
       },
-      keepAngle ? undefined : DEFAULT_ANGLES[this.view.skyFrame],
+      view === null ? undefined : viewAngles(view, this.view.skyFrame),
     );
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
@@ -365,6 +369,7 @@ export class OrbitScene {
     const { extend: axisExtend, arrowSize } = axisExtension(frame.totalLength);
     this.arrowTipX = xEnd + axisExtend + arrowSize / 2;
     this.arrowBackX = this.arrowTipX - arrowSize * 4;
+    this.arrowRadius = arrowSize * ARROWHEAD_RADIUS;
     this.helixGroup.add(
       makeLine(
         [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
@@ -527,8 +532,8 @@ export class OrbitScene {
 
   /**
    * Puts the apex label just past the arrow's tip, along the arrow's direction on
-   * screen, kept inside the view. Hidden when looking nearly along the arrow,
-   * where its tip lies behind the Sun.
+   * screen, or beside the arrowhead when there's no room past it; kept inside the
+   * view. Hidden when looking nearly along the arrow, where its tip lies behind the Sun.
    */
   private placeApexLabel() {
     const slot = this.apexSlot;
@@ -539,15 +544,23 @@ export class OrbitScene {
     const back = this.tempVec2.set(this.arrowBackX, 0, 0).project(this.camera);
     slot.shown = labelsVisible(this.view) && !alongArrow && tip.z <= 1 && back.z <= 1;
     slot.depth = tip.z;
-    const at = beyondTip(
-      { x: (tip.x * 0.5 + 0.5) * this.width, y: (-tip.y * 0.5 + 0.5) * this.height },
-      { x: (back.x * 0.5 + 0.5) * this.width, y: (-back.y * 0.5 + 0.5) * this.height },
+    const tipPx = { x: (tip.x * 0.5 + 0.5) * this.width, y: (-tip.y * 0.5 + 0.5) * this.height };
+    const backPx = { x: (back.x * 0.5 + 0.5) * this.width, y: (-back.y * 0.5 + 0.5) * this.height };
+    // Roughly the arrowhead's radius on screen: its share of the tip-to-back distance, exact side-on and
+    // smaller as the arrow turns toward the camera, which the label's gap covers at ordinary zoom.
+    const clearPx =
+      (Math.hypot(tipPx.x - backPx.x, tipPx.y - backPx.y) * this.arrowRadius) / (this.arrowTipX - this.arrowBackX);
+    const m = APEX_LABEL_MARGIN_PX;
+    const at = apexLabelCentre(
+      tipPx,
+      backPx,
       slot.width,
       slot.height,
+      { left: m, top: m, right: this.width - m, bottom: this.height - this.bottomInset - m },
+      clearPx,
     );
-    const m = APEX_LABEL_MARGIN_PX;
-    slot.x = clamp(at.x, slot.width / 2 + m, this.width - slot.width / 2 - m);
-    slot.y = clamp(at.y, slot.height / 2 + m, this.height - this.bottomInset - slot.height / 2 - m);
+    slot.x = at.x;
+    slot.y = at.y;
   }
 
   /** Fades labels that overlap a winning one and stacks the winners on top. */

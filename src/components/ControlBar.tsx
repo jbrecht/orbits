@@ -2,9 +2,17 @@ import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from "rea
 import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { axialScale, sunSpeedKms } from "@/lib/orbit/physics";
+import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { CUSTOM_FRAME_NAME, formatKms, PRESETS, type PresetId, type ViewState } from "@/lib/orbit/view";
 
 export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames";
+
+/** The View buttons, in order. Angled's first key is its own, its second R. */
+const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[] }[] = [
+  { id: "angled", label: "Angled", does: "the starting view", keys: [SHORTCUT_KEYS.angledView, SHORTCUT_KEYS.resetView] },
+  { id: "alongPath", label: "Along Path", does: "look down the Sun’s path", keys: [SHORTCUT_KEYS.pathView] },
+  { id: "side", label: "Side", does: "look across the Sun’s path", keys: [SHORTCUT_KEYS.sideView] },
+];
 
 interface ControlBarProps {
   ref?: Ref<HTMLElement>;
@@ -19,13 +27,15 @@ interface ControlBarProps {
   /** Called once a slider's new value is let go of: on pointer release, or after each keyboard step. */
   onSliderCommit: () => void;
   onTogglePlay: () => void;
-  onResetCamera: () => void;
+  /** The view the camera is at, or null once it's been turned away. */
+  cameraView: CameraView | null;
+  onCameraView: (view: CameraView) => void;
   onToggle: (key: ToggleKey) => void;
 }
 
 const BUTTON = "rounded-lg py-1.5 text-xs transition disabled:opacity-50";
 const IDLE = "border border-slate-700 bg-slate-800/90 hover:border-slate-600 hover:bg-slate-700";
-/** The "on" look shared by the presets and the Show toggles. Colour is kept for the bodies. */
+/** The "on" look shared by the presets, the Show toggles and the View buttons. Colour is kept for the bodies. */
 const ACTIVE = "border border-transparent bg-slate-200 text-slate-950 hover:bg-white";
 
 export function ControlBar({
@@ -38,7 +48,8 @@ export function ControlBar({
   onSpan,
   onSliderCommit,
   onTogglePlay,
-  onResetCamera,
+  cameraView,
+  onCameraView,
   onToggle,
 }: ControlBarProps) {
   const kms = sunSpeedKms(view.pitchAU);
@@ -136,16 +147,21 @@ export function ControlBar({
               Names
             </Toggle>
           </div>
-          <button
-            type="button"
-            onClick={onResetCamera}
-            disabled={!sceneAvailable}
-            className={`${BUTTON} ${IDLE} ml-auto px-2.5 font-medium text-slate-300`}
-            title={`Refit the camera to the visible orbits (${SHORTCUT_KEYS.resetView})`}
-            aria-keyshortcuts={SHORTCUT_KEYS.resetView}
-          >
-            Reset View
-          </button>
+          <div className="ml-auto flex flex-wrap items-center gap-1.5" role="group" aria-label="View">
+            <span className="mr-1 text-xs font-semibold text-slate-400">View:</span>
+            {VIEW_BUTTONS.map((v) => (
+              <Toggle
+                key={v.id}
+                active={sceneAvailable && cameraView === v.id}
+                onClick={() => onCameraView(v.id)}
+                disabled={!sceneAvailable}
+                title={`${v.label}: ${v.does} (${v.keys.join(" or ")})`}
+                keyShortcuts={v.keys.join(" ")}
+              >
+                {v.label}
+              </Toggle>
+            ))}
+          </div>
         </div>
       </div>
     </footer>
@@ -221,12 +237,29 @@ function PlayPauseIcon({ playing }: { playing: boolean }) {
   );
 }
 
-function Toggle({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+function Toggle({
+  active,
+  onClick,
+  children,
+  disabled,
+  title,
+  keyShortcuts,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+  title?: string;
+  keyShortcuts?: string;
+}) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-keyshortcuts={keyShortcuts}
       className={`${BUTTON} px-2.5 ${
         active
           ? `${ACTIVE} font-semibold`

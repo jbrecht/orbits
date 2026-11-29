@@ -5,7 +5,7 @@ import { RADIUS_UNITS } from "../constants";
 import { helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { INITIAL_VIEW, PRESETS } from "../view";
-import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController } from "./OrbitCameraController";
+import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds } from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
 
@@ -145,6 +145,125 @@ describe("OrbitCameraController.fitTo", () => {
     controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
     for (let i = 0; i < 200; i++) element.listeners.get("wheel")!({ deltaY: 5000, preventDefault() {} });
     expect(camera.position.distanceTo(controls.target)).toBeCloseTo(18000, 6);
+  });
+});
+
+describe("viewAngles", () => {
+  /** The camera's right, up and forward vectors in world space. */
+  function cameraAxes() {
+    camera.updateMatrixWorld();
+    const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3();
+    camera.matrixWorld.extractBasis(right, up, back);
+    return { right, up, forward: back.negate() };
+  }
+
+  it.each(["lsr", "galactic"] as const)("looks along the Sun's path toward the apex in Along Path, %s frame, north up", (frame) => {
+    controls.fitTo(BOUNDS, VIEWPORT, viewAngles("alongPath", frame));
+    const { up, forward } = cameraAxes();
+    expect(forward.distanceTo(new THREE.Vector3(1, 0, 0))).toBeLessThan(1e-9);
+    expect(up.distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-9);
+    // Behind the start of the path: further back than the box's near end.
+    expect(camera.position.x).toBeLessThan(BOUNDS.min[0]);
+  });
+
+  it.each(["lsr", "galactic"] as const)("looks square to the Sun's path from +z in Side, %s frame, arrow right and north up", (frame) => {
+    controls.fitTo(BOUNDS, VIEWPORT, viewAngles("side", frame));
+    const { right, up, forward } = cameraAxes();
+    expect(forward.distanceTo(new THREE.Vector3(0, 0, -1))).toBeLessThan(1e-9);
+    expect(right.distanceTo(new THREE.Vector3(1, 0, 0))).toBeLessThan(1e-9);
+    expect(up.distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-9);
+    // At the timeline's midpoint.
+    expect(controls.target.x).toBeCloseTo(centre(BOUNDS).x, 9);
+  });
+
+  it.each(["lsr", "galactic"] as const)("goes to the %s frame's default angle in Angled", (frame) => {
+    expect(viewAngles("angled", frame)).toEqual(DEFAULT_ANGLES[frame]);
+  });
+
+  const VIEWS = ["angled", "alongPath", "side"] as const;
+  it.each(VIEWS.flatMap((v) => (["lsr", "galactic"] as const).map((f) => [v, f] as const)))(
+    "frames every corner of the box in the %s view, %s frame, over a short span and the longest helix",
+    (cameraView, frame) => {
+      const short = viewBounds({ ...INITIAL_VIEW, skyFrame: frame, showOuterPlanets: true, spanYears: 2 }, cameraView);
+      const longest = viewBounds({ ...INITIAL_VIEW, skyFrame: frame, pitchAU: 60, spanYears: 100 }, cameraView);
+      for (const bounds of [short, longest]) {
+        controls.fitTo(bounds, VIEWPORT, viewAngles(cameraView, frame));
+        expectFramed(bounds);
+      }
+    },
+  );
+
+  // The axis behind the path's start is end-on from here; framing it would keep the rings small.
+  it.each(PRESETS.flatMap((p) => [2, 100].map((span) => [p.id, span] as const)))(
+    "fills the view with Earth's nearest orbit in Along Path at the %s preset over %s years",
+    (frame, spanYears) => {
+      const pitchAU = PRESETS.find((p) => p.id === frame)!.pitchAU;
+      const view = { ...INITIAL_VIEW, skyFrame: frame, pitchAU, spanYears };
+      controls.fitTo(viewBounds(view, "alongPath"), VIEWPORT, viewAngles("alongPath", frame));
+      camera.updateMatrixWorld();
+      const helix = helixFrame(pitchAU, spanYears);
+      const plane = orbitalPlane(frame);
+      let reach = 0;
+      for (let i = 0; i <= 400; i++) {
+        const years = i / 400;
+        const [x, y, z] = orbitOffset(plane, RADIUS_UNITS, years, 1);
+        const p = new THREE.Vector3(sunX(helix, years) + x, y, z).project(camera);
+        reach = Math.max(reach, Math.abs(p.y) / (FIT_FILL * VIEWPORT.visibleFraction));
+      }
+      expect(reach).toBeGreaterThan(0.5);
+    },
+  );
+});
+
+describe("viewBounds", () => {
+  it("frames every view but Along Path with the whole scene", () => {
+    for (const v of ["angled", "side", null] as const) expect(viewBounds(INITIAL_VIEW, v)).toEqual(BOUNDS);
+  });
+
+  // Neptune's arc over 50 years is off to one side, which would put the camera beside the axis line.
+  it.each(PRESETS.map((p) => p.id))("keeps Along Path's camera on the axis with an outer planet's arc off to one side (%s)", (frame) => {
+    const view = { ...INITIAL_VIEW, skyFrame: frame, pitchAU: 52.95, showOuterPlanets: true, spanYears: 50 };
+    expect(Math.hypot(centre(sceneBounds(view)).y, centre(sceneBounds(view)).z)).toBeGreaterThan(5);
+    controls.fitTo(viewBounds(view, "alongPath"), VIEWPORT, viewAngles("alongPath", frame));
+    expect(Math.hypot(camera.position.y, camera.position.z)).toBeLessThan(1e-9);
+    expect(camera.position.x).toBeLessThan(sceneBounds(view, false).min[0]);
+  });
+});
+
+describe("onOrbit", () => {
+  const key = (type: "keydown" | "keyup", k: string) =>
+    win.listeners.get(type)!({ key: k, code: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {} });
+
+  it("fires once when the user first turns the camera after a fit sets its angle, by drag or arrow key", () => {
+    // Read by keyBelongsToTarget; these tests run without a DOM.
+    vi.stubGlobal("Element", class {});
+    const onOrbit = vi.fn();
+    controls = new OrbitCameraController(camera, element as unknown as HTMLElement, onOrbit);
+    controls.fitTo(BOUNDS, VIEWPORT, viewAngles("side", "lsr"));
+
+    const sideDirection = viewDirection();
+    // A click's wobble, under the drag threshold, doesn't turn the camera.
+    drag(0, 0);
+    drag(2, 1);
+    expect(viewDirection().angleTo(sideDirection)).toBe(0);
+    drag(120, 0, 2);
+    element.listeners.get("wheel")!({ deltaY: 100, preventDefault() {} });
+    expect(onOrbit).not.toHaveBeenCalled();
+
+    drag(30, 10);
+    drag(30, 10);
+    expect(onOrbit).toHaveBeenCalledOnce();
+
+    // A fit that keeps the angle doesn't put the view back, so turning further says nothing new.
+    controls.fitTo(BOUNDS, VIEWPORT);
+    drag(30, 10);
+    expect(onOrbit).toHaveBeenCalledOnce();
+
+    controls.fitTo(BOUNDS, VIEWPORT, viewAngles("alongPath", "lsr"));
+    key("keydown", "ArrowLeft");
+    controls.tick(0.1);
+    key("keyup", "ArrowLeft");
+    expect(onOrbit).toHaveBeenCalledTimes(2);
   });
 });
 

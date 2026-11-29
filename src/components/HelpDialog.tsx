@@ -124,14 +124,14 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   loop back.
                 </p>
                 <p className="mt-1.5 text-slate-400">
-                  From the starting angles you see the orbits from one side at {lsr.label} and from the other at{" "}
+                  From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}
                   {galactic.label}, so the planets seem to go round in opposite directions.
                 </p>
               </section>
 
               <section>
                 <h3 className="mb-1 font-semibold text-white">Camera & Keyboard</h3>
-                <dl className="grid grid-cols-[auto_1fr] md:grid-cols-[minmax(0,1.3fr)_1fr] gap-x-4 gap-y-1 text-slate-400">
+                <dl className="grid grid-cols-[auto_1fr] md:grid-cols-[minmax(0,1fr)_1.3fr] gap-x-4 gap-y-1 text-slate-400">
                   <dt className="font-medium text-slate-200">
                     Drag, or <Kbd>←</Kbd> <Kbd>→</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd>
                   </dt>
@@ -152,9 +152,17 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </dt>
                   <dd>Play or pause</dd>
                   <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
+                    <Kbd>{SHORTCUT_KEYS.angledView}</Kbd> or <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
                   </dt>
-                  <dd>Reset View</dd>
+                  <dd>Angled: the starting view</dd>
+                  <dt className="font-medium text-slate-200">
+                    <Kbd>{SHORTCUT_KEYS.pathView}</Kbd>
+                  </dt>
+                  <dd>Along Path: down the Sun’s path</dd>
+                  <dt className="font-medium text-slate-200">
+                    <Kbd>{SHORTCUT_KEYS.sideView}</Kbd>
+                  </dt>
+                  <dd>Side: across the path, north up</dd>
                   <dt className="font-medium text-slate-200">
                     <Kbd>{SHORTCUT_KEYS.help}</Kbd>
                   </dt>
@@ -180,7 +188,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
               </section>
 
               <section>
-                <h3 className="mb-1 font-semibold text-white">Sliders & Playback</h3>
+                <h3 className="mb-1 font-semibold text-white">Sliders, Playback & View</h3>
                 <ul className="space-y-1.5 text-slate-400">
                   <li>
                     <span className="font-semibold text-slate-200">Sun Speed:</span> Adjusts the Sun’s forward speed,
@@ -196,9 +204,14 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                     angle.
                   </li>
                   <li>
-                    <span className="font-semibold text-slate-200">Play/Pause & Reset View:</span> Freezes or resumes
-                    motion along the path, or reframes the camera to fit the visible orbits, from the last preset’s
-                    starting angle. The counter next to Play/Pause shows how many years into the span the bodies are.
+                    <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
+                    the path. The counter next to it shows how many years into the span the bodies are.
+                  </li>
+                  <li>
+                    <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the
+                    camera and fit the visible orbits: Along Path shows each helix as rings, Side its full length.
+                    The chosen view stays highlighted until you orbit the camera; a reference frame refits at it, or
+                    keeps your angle if none is.
                   </li>
                 </ul>
               </section>
