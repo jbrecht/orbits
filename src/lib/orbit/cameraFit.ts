@@ -19,12 +19,16 @@ const ARC_SAMPLES = 96;
  * A box around everything the helix group draws for this view: the Sun's axis
  * and arrow, and each visible path. A path shorter than one orbit only covers
  * its arc, so a short span with the outer planets isn't framed as full circles.
+ * Without `axisBehind`, the box leaves out the axis behind the path's start:
+ * looking down the path from behind, it's end-on and shows nothing, and
+ * framing it would keep the nearest orbits small.
  */
-export function sceneBounds(view: ViewState): Bounds {
+export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const plane = orbitalPlane(view.skyFrame);
   const xReach = frame.totalLength / 2 + axisOverhang(frame.totalLength);
-  const bounds: Bounds = { min: [-xReach, -SPHERE_PAD, -SPHERE_PAD], max: [xReach, SPHERE_PAD, SPHERE_PAD] };
+  const xMin = axisBehind ? -xReach : -frame.totalLength / 2;
+  const bounds: Bounds = { min: [xMin, -SPHERE_PAD, -SPHERE_PAD], max: [xReach, SPHERE_PAD, SPHERE_PAD] };
 
   const earthPad = SPHERE_PAD + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
   addPath(bounds, frame, plane, RADIUS_UNITS, 1, 0, view.spanYears, earthPad);

@@ -54,8 +54,11 @@ export function setLineResolution(root: THREE.Object3D, resolution: THREE.Vector
   });
 }
 
+/** An arrowhead's base radius, as a share of its length. */
+export const ARROWHEAD_RADIUS = 0.45;
+
 export function makeArrowHead(pos: THREE.Vector3, dir: THREE.Vector3, color: number, size = 0.42): THREE.Mesh {
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(size * 0.45, size, 16), new THREE.MeshBasicMaterial({ color }));
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(size * ARROWHEAD_RADIUS, size, 16), new THREE.MeshBasicMaterial({ color }));
   cone.position.copy(pos);
   cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
   return cone;

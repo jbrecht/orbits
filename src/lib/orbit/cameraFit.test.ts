@@ -67,17 +67,28 @@ describe("sceneBounds", () => {
       ["the Sun at rest", { ...all, pitchAU: 0 }],
     ])(`covers every tilted path in %s, with room for its spheres (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
-      const b = sceneBounds(v);
       // A little slack: the box is sampled, and these points fall between its samples.
       const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => auToUnits(p.radiusAU)));
-      for (const { p, pad } of pathPoints(v)) {
-        for (let axis = 0; axis < 3; axis++) {
-          expect(p[axis] - pad).toBeGreaterThanOrEqual(b.min[axis] - slack);
-          expect(p[axis] + pad).toBeLessThanOrEqual(b.max[axis] + slack);
+      for (const b of [sceneBounds(v), sceneBounds(v, false)]) {
+        for (const { p, pad } of pathPoints(v)) {
+          for (let axis = 0; axis < 3; axis++) {
+            expect(p[axis] - pad).toBeGreaterThanOrEqual(b.min[axis] - slack);
+            expect(p[axis] + pad).toBeLessThanOrEqual(b.max[axis] + slack);
+          }
         }
       }
     });
   }
+
+  it("leaves out only the axis behind the path's start when asked", () => {
+    const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
+    const full = sceneBounds(INITIAL_VIEW);
+    const b = sceneBounds(INITIAL_VIEW, false);
+    expect(full.min[0]).toBeCloseTo(-frame.totalLength / 2 - axisOverhang(frame.totalLength));
+    expect(b.min[0]).toBeGreaterThan(full.min[0] + 3);
+    expect(b.max).toEqual(full.max);
+    expect(b.min.slice(1)).toEqual(full.min.slice(1));
+  });
 
   it("covers the axis, its arrow and Earth's full orbit", () => {
     const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
