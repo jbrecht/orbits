@@ -1,5 +1,5 @@
 import type { Vec3 } from "./cameraFit";
-import type { PresetId } from "./view";
+import type { SkyFrameId } from "./view";
 
 /** The stars in `public/stars.bin` (built by `scripts/build-stars.mjs`), brightest first. */
 export interface StarCatalog {
@@ -83,13 +83,13 @@ export function galactic(lDeg: number, bDeg: number): Vec3 {
  * relative to nearby stars, the standard solar apex in Hercules (l 56°, b +23°,
  * near Vega); around the Galaxy, the direction of galactic rotation in Cygnus.
  */
-export const SOLAR_APEX: Record<PresetId, Vec3> = {
+export const SOLAR_APEX: Record<SkyFrameId, Vec3> = {
   lsr: galactic(56, 23),
   galactic: galactic(90, 0),
 };
 
 /** Shown at the arrow's tip: where among the stars it points. */
-export const APEX_LABELS: Record<PresetId, string> = {
+export const APEX_LABELS: Record<SkyFrameId, string> = {
   lsr: "Toward Hercules, near Vega",
   galactic: "Toward Cygnus, near Deneb",
 };
@@ -101,7 +101,7 @@ const NORTH_GALACTIC_POLE: Vec3 = [0, 0, 1];
  * to match: x (the Sun's path) points at the frame's apex and y (up) as close
  * to the north galactic pole as it can.
  */
-export function skyAxes(frame: PresetId): [Vec3, Vec3, Vec3] {
+export function skyAxes(frame: SkyFrameId): [Vec3, Vec3, Vec3] {
   const x = SOLAR_APEX[frame];
   const along = dot(NORTH_GALACTIC_POLE, x);
   const y = normalize(NORTH_GALACTIC_POLE.map((v, i) => v - along * x[i]) as Vec3);
@@ -123,7 +123,7 @@ export interface OrbitalPlane {
 }
 
 /** The ecliptic as placed against the sky `skyAxes(frame)` turns to. */
-export function orbitalPlane(frame: PresetId): OrbitalPlane {
+export function orbitalPlane(frame: SkyFrameId): OrbitalPlane {
   const axes = skyAxes(frame);
   const toScene = (g: Vec3) => axes.map((axis) => dot(axis, g)) as Vec3;
   const normal = toScene(ECLIPTIC_NORTH_POLE);
@@ -132,7 +132,7 @@ export function orbitalPlane(frame: PresetId): OrbitalPlane {
 }
 
 /** How far the orbits lean from perpendicular to the Sun's path, in degrees. */
-export function orbitTiltDeg(frame: PresetId): number {
+export function orbitTiltDeg(frame: SkyFrameId): number {
   return (Math.acos(orbitalPlane(frame).normal[0]) * 180) / Math.PI;
 }
 

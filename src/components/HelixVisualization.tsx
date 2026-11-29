@@ -5,7 +5,7 @@ import type { BodyId } from "@/lib/orbit/bodies";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene } from "@/lib/orbit/scene/OrbitScene";
-import { describeScene, INITIAL_VIEW, PRESETS, type PresetId, type ViewState } from "@/lib/orbit/view";
+import { describeScene, INITIAL_VIEW, PRESETS, sunAtRest, type PresetId, type ViewState } from "@/lib/orbit/view";
 import { BodyLabels } from "./BodyLabels";
 import { ControlBar, type ToggleKey } from "./ControlBar";
 import { HelpDialog } from "./HelpDialog";
@@ -129,7 +129,7 @@ export function HelixVisualization() {
 
   const selectPreset = (id: PresetId) => {
     const preset = PRESETS.find((p) => p.id === id)!;
-    patch({ pitchAU: preset.pitchAU, preset: id, skyFrame: id });
+    setView((v) => ({ ...v, pitchAU: preset.pitchAU, preset: id, skyFrame: preset.skyFrame ?? v.skyFrame }));
     refit();
   };
 
@@ -162,7 +162,7 @@ export function HelixVisualization() {
         view={view}
         sceneAvailable={webglAvailable}
         onPreset={selectPreset}
-        onPitch={(pitchAU) => patch({ pitchAU, preset: null })}
+        onPitch={(pitchAU) => patch({ pitchAU, preset: sunAtRest(pitchAU) ? "heliocentric" : null })}
         onSpan={(spanYears) => patch({ spanYears })}
         onSliderCommit={refit}
         onTogglePlay={togglePlay}

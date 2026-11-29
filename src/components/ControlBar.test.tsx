@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import { INITIAL_VIEW } from "@/lib/orbit/view";
+import { INITIAL_VIEW, type ViewState } from "@/lib/orbit/view";
 import { ControlBar } from "./ControlBar";
 
 afterEach(cleanup);
@@ -11,9 +11,10 @@ function renderBar({
   isPlaying = INITIAL_VIEW.isPlaying,
   sceneAvailable = true,
   cameraView = "angled" as CameraView | null,
+  view = {} as Partial<ViewState>,
 } = {}) {
   const props = {
-    view: { ...INITIAL_VIEW, isPlaying },
+    view: { ...INITIAL_VIEW, isPlaying, ...view },
     sceneAvailable,
     onPreset: vi.fn(),
     onPitch: vi.fn(),
@@ -42,6 +43,44 @@ describe("ControlBar sliders", () => {
 
     fireEvent.change(slider);
     expect(props.onSliderCommit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ControlBar reference frames", () => {
+  const frameButtons = () => screen.getByRole("group", { name: "Reference frame" }).querySelectorAll("button");
+  const pressed = () => [...frameButtons()].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+
+  it("offers Heliocentric after the other frames, pressed with the Sun at rest", () => {
+    renderBar({ view: { pitchAU: 0, preset: "heliocentric" } });
+    expect([...frameButtons()].map((b) => b.textContent)).toEqual(["Galactic Orbit", "Nearby Stars (LSR)", "Heliocentric"]);
+    expect(pressed()).toEqual(["Heliocentric"]);
+    expect(screen.getByLabelText("Sun Speed").getAttribute("aria-valuetext")).toBe("0.0 km/s · 0.00×");
+    expect(screen.queryByText("Custom Speed")).toBeNull();
+    expect(screen.getByLabelText("Sun Speed").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it.each([
+    [0, true],
+    [0.05, false],
+    [4.11, false],
+  ])("disables Time Span only with the Sun at rest (pitch %s)", (pitchAU, disabled) => {
+    renderBar({ view: { pitchAU } });
+    const span = screen.getByLabelText("Time Span");
+    expect(span).toHaveProperty("disabled", disabled);
+    // Says why it's off, to sight and to screen readers.
+    const note = screen.queryByText("Off in Heliocentric");
+    expect(note !== null).toBe(disabled);
+    expect(span.getAttribute("aria-describedby")).toBe(disabled ? note!.id : null);
+    expect(screen.getByLabelText("Sun Speed")).toHaveProperty("disabled", false);
+  });
+
+  it("names a custom speed beside the slider's label, out of the frame buttons' row, and describes the slider with it", () => {
+    renderBar({ view: { pitchAU: 1, preset: null } });
+    expect(pressed()).toEqual([]);
+    const custom = screen.getByText("Custom Speed");
+    expect(screen.getByRole("group", { name: "Reference frame" }).contains(custom)).toBe(false);
+    expect(custom.parentElement!.contains(screen.getByText("Sun Speed"))).toBe(true);
+    expect(screen.getByLabelText("Sun Speed").getAttribute("aria-describedby")).toBe(custom.id);
   });
 });
 

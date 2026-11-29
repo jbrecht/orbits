@@ -194,10 +194,15 @@ describe("viewAngles", () => {
   );
 
   // The axis behind the path's start is end-on from here; framing it would keep the rings small.
-  it.each(PRESETS.flatMap((p) => [2, 100].map((span) => [p.id, span] as const)))(
+  // Heliocentric keeps the last moving frame's sky, so it's tried under each.
+  const presetsBySky = PRESETS.flatMap((p) =>
+    (["lsr", "galactic"] as const)
+      .filter((sky) => (p.skyFrame ?? sky) === sky)
+      .map((sky) => [p.skyFrame ? p.id : `${p.id} (${sky})`, sky, p.pitchAU] as const),
+  );
+  it.each(presetsBySky.flatMap(([name, sky, pitchAU]) => [2, 100].map((span) => [name, span, sky, pitchAU] as const)))(
     "fills the view with Earth's nearest orbit in Along Path at the %s preset over %s years",
-    (frame, spanYears) => {
-      const pitchAU = PRESETS.find((p) => p.id === frame)!.pitchAU;
+    (_, spanYears, frame, pitchAU) => {
       const view = { ...INITIAL_VIEW, skyFrame: frame, pitchAU, spanYears };
       controls.fitTo(viewBounds(view, "alongPath"), VIEWPORT, viewAngles("alongPath", frame));
       camera.updateMatrixWorld();
@@ -221,7 +226,7 @@ describe("viewBounds", () => {
   });
 
   // Neptune's arc over 50 years is off to one side, which would put the camera beside the axis line.
-  it.each(PRESETS.map((p) => p.id))("keeps Along Path's camera on the axis with an outer planet's arc off to one side (%s)", (frame) => {
+  it.each(PRESETS.flatMap((p) => (p.skyFrame ? [p.skyFrame] : [])))("keeps Along Path's camera on the axis with an outer planet's arc off to one side (%s)", (frame) => {
     const view = { ...INITIAL_VIEW, skyFrame: frame, pitchAU: 52.95, showOuterPlanets: true, spanYears: 50 };
     expect(Math.hypot(centre(sceneBounds(view)).y, centre(sceneBounds(view)).z)).toBeGreaterThan(5);
     controls.fitTo(viewBounds(view, "alongPath"), VIEWPORT, viewAngles("alongPath", frame));
@@ -278,7 +283,7 @@ describe("DEFAULT_ANGLES", () => {
   // Its yearly near-stop is almost a cusp, which over 5 years or more projects as a small loop from every
   // default angle tried (θ −0.05 to −0.30); this checks the opening spans, which the default angle keeps clear.
   // At galactic speed the path is nearly straight and can't cross itself from these angles.
-  it.each(PRESETS.flatMap((p) => [1, 2].map((span) => [p.id, span] as const)))(
+  it.each(PRESETS.flatMap((p) => (p.skyFrame ? [1, 2].map((span) => [p.skyFrame!, span] as const) : [])))(
     "draws Earth's path at the %s preset over %s years without crossing itself",
     (frame, spanYears) => {
       const view = { ...INITIAL_VIEW, pitchAU: PRESETS.find((p) => p.id === frame)!.pitchAU, skyFrame: frame, spanYears };

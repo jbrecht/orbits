@@ -7,7 +7,7 @@ import {
   starIntensity,
   type StarCatalog,
 } from "../sky";
-import type { PresetId } from "../view";
+import type { SkyFrameId } from "../view";
 import { roundStarTexture } from "./geometry";
 
 /** Inside the camera's far plane. The sky is drawn before the scene, in its own pass, so this doesn't decide what it hides. */
@@ -39,7 +39,7 @@ export class SkyField {
     }
   }
 
-  setFrame(frame: PresetId) {
+  setFrame(frame: SkyFrameId) {
     const [x, y, z] = skyAxes(frame);
     // Rows are the scene's axes in galactic coordinates, so this maps galactic directions into the scene.
     this.rotation.set(...x, 0, ...y, 0, ...z, 0, 0, 0, 0, 1);
