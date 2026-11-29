@@ -1,9 +1,24 @@
 import * as THREE from "three";
 import { fitBounds, type Bounds, type FitOptions } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
+import type { PresetId } from "../view";
 
-const DEFAULT_THETA = 0.52;
-const DEFAULT_PHI = 1.18;
+export interface CameraAngles {
+  theta: number;
+  phi: number;
+}
+
+/**
+ * Where Reset View and the presets look from, per sky frame, with the arrow
+ * pointing right. The orbits' plane leans a different way in each frame:
+ * Nearby Stars looks from behind the Sun, Galactic from ahead of it, so each
+ * sees its plane open (about 36° and 31°) rather than edge-on. From further
+ * behind, Earth's path would seem to loop back on itself where it doesn't.
+ */
+export const DEFAULT_ANGLES: Record<PresetId, CameraAngles> = {
+  lsr: { theta: -0.2, phi: 1.18 },
+  galactic: { theta: 0.52, phi: 1.18 },
+};
 /** The share of the visible area a fitted scene fills. */
 export const FIT_FILL = 0.92;
 /** The farthest the wheel, a pinch or the keys zoom out, unless a fit needed more. */
@@ -21,8 +36,8 @@ const KEY_ZOOM_RATE = 1.3;
 export class OrbitCameraController {
   readonly target = new THREE.Vector3();
   private radius = 260;
-  private theta = DEFAULT_THETA;
-  private phi = DEFAULT_PHI;
+  private theta = DEFAULT_ANGLES.lsr.theta;
+  private phi = DEFAULT_ANGLES.lsr.phi;
   /** Raised by a fit that needs to be further back than `MAX_ZOOM_OUT`, so zooming can't undo it. */
   private maxRadius = MAX_ZOOM_OUT;
   /** The far plane the camera came with, kept unless a fit needs more. */
@@ -93,14 +108,14 @@ export class OrbitCameraController {
   }
 
   /**
-   * Centres on `bounds`, far enough back to show all of it. Returns to the
-   * default angles unless `keepAngle` is set, when it looks from where it is.
-   * Returns the camera's distance from the box's centre.
+   * Centres on `bounds`, far enough back to show all of it, looking from
+   * `angles`, or from where it is without them. Returns the camera's distance
+   * from the box's centre.
    */
-  fitTo(bounds: Bounds, view: Pick<FitOptions, "fovDeg" | "aspect" | "visibleFraction">, keepAngle = false): number {
-    if (!keepAngle) {
-      this.theta = DEFAULT_THETA;
-      this.phi = DEFAULT_PHI;
+  fitTo(bounds: Bounds, view: Pick<FitOptions, "fovDeg" | "aspect" | "visibleFraction">, angles?: CameraAngles): number {
+    if (angles) {
+      this.theta = angles.theta;
+      this.phi = angles.phi;
     }
     const fit = fitBounds(bounds, { ...view, theta: this.theta, phi: this.phi, fill: FIT_FILL });
     this.target.set(...fit.target);

@@ -9,7 +9,7 @@ export interface PlanetConfig {
   radiusAU: number;
   /** Orbital period in Earth years. */
   periodYr: number;
-  /** Starting angle on the orbit, in radians. */
+  /** Ecliptic longitude at t = 0, in radians (made up, not any real date's). */
   phaseOffset: number;
   sphereRadius: number;
   /** Width of the orbit path on screen, in CSS pixels. */
@@ -32,7 +32,7 @@ export type BodyId = "sun" | "earth" | "moon" | PlanetId;
 
 /**
  * Every planet moves forward at the Sun's speed, so a planet's pitch is
- * Earth's pitch × its period, and its helix angle is arctan(v☉ / v_planet).
+ * Earth's pitch × its period.
  */
 export const PLANETS: readonly PlanetConfig[] = [
   { id: "mercury", name: "Mercury", symbol: "☿", group: "inner", radiusAU: 0.387, periodYr: 0.240846, phaseOffset: 0.3, sphereRadius: 0.3, pathWidthPx: 1.6, color: 0xa8a29e, emissive: 0x57534e },

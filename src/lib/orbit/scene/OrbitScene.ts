@@ -10,9 +10,16 @@ import {
 import { beyondTip, fadeOverlappingLabels, type LabelBox } from "../labelLayout";
 import { sceneBounds } from "../cameraFit";
 import { advancePhase, axisExtension, helixFrame, orbitOffset, rescalePhase, sunX } from "../physics";
-import { formatElapsed, INITIAL_PHASE_YEARS, isPlanetVisible, labelsVisible, type ViewState } from "../view";
-import { decodeStars } from "../sky";
-import { MAX_ZOOM_OUT, OrbitCameraController } from "./OrbitCameraController";
+import {
+  formatElapsed,
+  helixInputsChanged,
+  INITIAL_PHASE_YEARS,
+  isPlanetVisible,
+  labelsVisible,
+  type ViewState,
+} from "../view";
+import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
+import { DEFAULT_ANGLES, MAX_ZOOM_OUT, OrbitCameraController } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
 import {
   ParametricCurve,
@@ -68,20 +75,10 @@ interface PlanetObjects {
   tether: THREE.Line;
 }
 
-function helixInputsChanged(a: ViewState, b: ViewState): boolean {
-  return (
-    a.pitchAU !== b.pitchAU ||
-    a.spanYears !== b.spanYears ||
-    a.showMoon !== b.showMoon ||
-    a.showInnerPlanets !== b.showInnerPlanets ||
-    a.showOuterPlanets !== b.showOuterPlanets
-  );
-}
-
 /**
  * Owns the renderer and everything drawn. Two update paths:
- * - `rebuildHelix()` recreates everything in `helixGroup` when the pitch, span
- *   or visibility changes. Anything added there must be disposable.
+ * - `rebuildHelix()` recreates everything in `helixGroup` when the pitch, span,
+ *   visibility or sky frame changes. Anything added there must be disposable.
  * - `frame()` runs every animation frame and only moves existing objects.
  *   It must not allocate geometry.
  */
@@ -114,6 +111,8 @@ export class OrbitScene {
   private readonly sky = new SkyField();
 
   private view: ViewState;
+  /** The ecliptic for the view's sky frame: every orbit lies in it. */
+  private plane: OrbitalPlane;
   private phase = INITIAL_PHASE_YEARS;
   private frameId = 0;
   private lastTime: number | null = null;
@@ -135,6 +134,7 @@ export class OrbitScene {
     private readonly overlays: SceneOverlays = {},
   ) {
     this.view = initialView;
+    this.plane = orbitalPlane(initialView.skyFrame);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -209,12 +209,12 @@ export class OrbitScene {
     );
     this.scene.add(this.earthTether);
 
-    // The orbital plane moves with the Sun, perpendicular to its path (+X).
+    // Earth's orbit around where the Sun is now, in the tilted orbital plane.
     this.movingPlaneRing = new THREE.Mesh(
       new THREE.RingGeometry(RADIUS_UNITS - 0.04, RADIUS_UNITS + 0.04, 64),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }),
     );
-    this.movingPlaneRing.rotation.y = Math.PI / 2;
+    this.orientRing();
     this.scene.add(this.movingPlaneRing);
 
     // Label sizes change only with their text, so they're measured on change, not every frame.
@@ -258,11 +258,15 @@ export class OrbitScene {
       this.phase = rescalePhase(this.phase, prev.spanYears, next.spanYears);
     }
     this.view = next;
-    if (next.skyFrame !== prev.skyFrame) this.sky.setFrame(next.skyFrame);
+    if (next.skyFrame !== prev.skyFrame) {
+      this.sky.setFrame(next.skyFrame);
+      this.plane = orbitalPlane(next.skyFrame);
+      this.orientRing();
+    }
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
 
-  /** Reframes the camera around the whole visible helix, from the default angle unless `keepAngle` is set. */
+  /** Reframes the camera around the whole visible helix, from the sky frame's default angle unless `keepAngle` is set. */
   fitCamera(keepAngle = false) {
     const distance = this.controls.fitTo(
       sceneBounds(this.view),
@@ -271,7 +275,7 @@ export class OrbitScene {
         aspect: this.width / this.height,
         visibleFraction: (this.height - this.bottomInset) / this.height,
       },
-      keepAngle,
+      keepAngle ? undefined : DEFAULT_ANGLES[this.view.skyFrame],
     );
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
@@ -300,6 +304,11 @@ export class OrbitScene {
     } catch (err) {
       console.warn("Couldn't load the star catalogue:", err);
     }
+  }
+
+  /** Turns the ring (a RingGeometry, which lies across +z) into the orbital plane. */
+  private orientRing() {
+    this.movingPlaneRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...this.plane.normal));
   }
 
   private createPlanet(config: PlanetConfig): PlanetObjects {
@@ -371,10 +380,11 @@ export class OrbitScene {
       ),
     );
 
+    const plane = this.plane;
     const earthCurve = new ParametricCurve((t, target) => {
       const yr = t * spanYears;
-      const [y, z] = orbitOffset(RADIUS_UNITS, yr, 1);
-      return target.set(sunX(frame, yr), y, z);
+      const [x, y, z] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
+      return target.set(sunX(frame, yr) + x, y, z);
     });
     this.helixGroup.add(
       makeCurveLine(earthCurve, clampSegments(spanYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution),
@@ -383,11 +393,13 @@ export class OrbitScene {
     if (showMoon) {
       const moonCurve = new ParametricCurve((t, target) => {
         const yr = t * spanYears;
-        const [ey, ez] = orbitOffset(RADIUS_UNITS, yr, 1);
-        const [my, mz] = orbitOffset(MOON_VISUAL_RADIUS_UNITS, yr, MOON_PERIOD_YR);
-        return target.set(sunX(frame, yr), ey + my, ez + mz);
+        const [ex, ey, ez] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
+        const [mx, my, mz] = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, yr, MOON_PERIOD_YR);
+        return target.set(sunX(frame, yr) + ex + mx, ey + my, ez + mz);
       });
-      const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 22, 480, 8000);
+      // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
+      // finely than a plain coil needs, so the loops stay round (until the caps, at long spans).
+      const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 48, 480, 16000);
       this.helixGroup.add(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78));
     }
 
@@ -396,10 +408,10 @@ export class OrbitScene {
       const radiusUnits = auToUnits(p.radiusAU);
       const curve = new ParametricCurve((t, target) => {
         const yr = t * spanYears;
-        const [y, z] = orbitOffset(radiusUnits, yr, p.periodYr, p.phaseOffset);
-        return target.set(sunX(frame, yr), y, z);
+        const [x, y, z] = orbitOffset(plane, radiusUnits, yr, p.periodYr, p.phaseOffset);
+        return target.set(sunX(frame, yr) + x, y, z);
       });
-      const segments = clampSegments((spanYears / p.periodYr) * 36, 200, 6000);
+      const segments = clampSegments((spanYears / p.periodYr) * 72, 200, 12000);
       this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
     }
   }
@@ -444,23 +456,26 @@ export class OrbitScene {
 
     const frame = helixFrame(view.pitchAU, view.spanYears);
     const x = sunX(frame, this.phase);
-    const [ey, ez] = orbitOffset(RADIUS_UNITS, this.phase, 1);
+    const plane = this.plane;
+    const [ex, ey, ez] = orbitOffset(plane, RADIUS_UNITS, this.phase, 1);
+    const earthX = x + ex;
 
     this.sunGroup.position.set(x, 0, 0);
     this.sunLight.position.set(x, 0, 0);
-    this.earthGroup.position.set(x, ey, ez);
+    this.earthGroup.position.set(earthX, ey, ez);
     this.movingPlaneRing.position.set(x, 0, 0);
-    setTether(this.earthTether, x, 0, 0, x, ey, ez);
+    setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
     this.moonGroup.visible = view.showMoon;
     this.moonTether.visible = view.showMoon;
     if (view.showMoon) {
-      const [dy, dz] = orbitOffset(MOON_VISUAL_RADIUS_UNITS, this.phase, MOON_PERIOD_YR);
+      const [dx, dy, dz] = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, this.phase, MOON_PERIOD_YR);
+      const mx = earthX + dx;
       const my = ey + dy;
       const mz = ez + dz;
-      this.moonGroup.position.set(x, my, mz);
-      setTether(this.moonTether, x, ey, ez, x, my, mz);
-      this.placeLabel("moon", x, my + 0.45, mz);
+      this.moonGroup.position.set(mx, my, mz);
+      setTether(this.moonTether, earthX, ey, ez, mx, my, mz);
+      this.placeLabel("moon", mx, my + 0.45, mz);
     } else {
       this.hideLabel("moon");
     }
@@ -473,14 +488,14 @@ export class OrbitScene {
         this.hideLabel(config.id);
         continue;
       }
-      const [py, pz] = orbitOffset(auToUnits(config.radiusAU), this.phase, config.periodYr, config.phaseOffset);
-      group.position.set(x, py, pz);
-      setTether(tether, x, 0, 0, x, py, pz);
-      this.placeLabel(config.id, x, py + config.sphereRadius + 0.65, pz);
+      const [px, py, pz] = orbitOffset(plane, auToUnits(config.radiusAU), this.phase, config.periodYr, config.phaseOffset);
+      group.position.set(x + px, py, pz);
+      setTether(tether, x, 0, 0, x + px, py, pz);
+      this.placeLabel(config.id, x + px, py + config.sphereRadius + 0.65, pz);
     }
 
     this.placeLabel("sun", x, -1.75, 0);
-    this.placeLabel("earth", x, ey + 1.05, ez);
+    this.placeLabel("earth", earthX, ey + 1.05, ez);
     this.placeApexLabel();
     this.applyLabels();
 

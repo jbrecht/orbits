@@ -1,6 +1,7 @@
 import { PLANETS } from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { axisOverhang, helixFrame, orbitOffset } from "./physics";
+import { axisOverhang, helixFrame, orbitOffset, sunX, type HelixFrame } from "./physics";
+import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { isPlanetVisible, type ViewState } from "./view";
 
 export type Vec3 = [number, number, number];
@@ -11,8 +12,8 @@ export interface Bounds {
 }
 
 /** Room for the bodies' spheres around their paths. Saturn's rings reach farthest: 2.35 × its 0.78 radius. */
-const SPHERE_PAD = 1.85;
-const ARC_SAMPLES = 48;
+export const SPHERE_PAD = 1.85;
+const ARC_SAMPLES = 96;
 
 /**
  * A box around everything the helix group draws for this view: the Sun's axis
@@ -21,33 +22,47 @@ const ARC_SAMPLES = 48;
  */
 export function sceneBounds(view: ViewState): Bounds {
   const frame = helixFrame(view.pitchAU, view.spanYears);
+  const plane = orbitalPlane(view.skyFrame);
   const xReach = frame.totalLength / 2 + axisOverhang(frame.totalLength);
   const bounds: Bounds = { min: [-xReach, -SPHERE_PAD, -SPHERE_PAD], max: [xReach, SPHERE_PAD, SPHERE_PAD] };
 
   const earthPad = SPHERE_PAD + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
-  addArc(bounds, RADIUS_UNITS, 1, 0, view.spanYears, earthPad);
+  addPath(bounds, frame, plane, RADIUS_UNITS, 1, 0, view.spanYears, earthPad);
   for (const p of PLANETS) {
-    if (isPlanetVisible(view, p)) addArc(bounds, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, view.spanYears, SPHERE_PAD);
+    if (!isPlanetVisible(view, p)) continue;
+    addPath(bounds, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, view.spanYears, SPHERE_PAD);
   }
   return bounds;
 }
 
-/** Grows `bounds` in Y and Z to cover a path's arc over the span, plus `pad`. */
-function addArc(bounds: Bounds, radius: number, periodYr: number, phaseOffset: number, spanYears: number, pad: number) {
-  const grow = (y: number, z: number) => {
-    bounds.min[1] = Math.min(bounds.min[1], y - pad);
-    bounds.max[1] = Math.max(bounds.max[1], y + pad);
-    bounds.min[2] = Math.min(bounds.min[2], z - pad);
-    bounds.max[2] = Math.max(bounds.max[2], z + pad);
-  };
-  if (spanYears >= periodYr) {
-    grow(-radius, -radius);
-    grow(radius, radius);
-    return;
-  }
-  for (let i = 0; i <= ARC_SAMPLES; i++) {
-    const [y, z] = orbitOffset(radius, (i / ARC_SAMPLES) * spanYears, periodYr, phaseOffset);
-    grow(y, z);
+/**
+ * Grows `bounds` to cover a path over the span, plus `pad`. Along the Sun's
+ * path a body gets one period further each orbit, so its path reaches farthest
+ * back in its first orbit and farthest forward in its last; across the path,
+ * any one orbit reaches as far as all of them. Sampling the first and last
+ * orbits (or the whole span, when it's shorter) covers every direction.
+ */
+function addPath(
+  bounds: Bounds,
+  frame: HelixFrame,
+  plane: OrbitalPlane,
+  radius: number,
+  periodYr: number,
+  phaseOffset: number,
+  spanYears: number,
+  pad: number,
+) {
+  const window = Math.min(periodYr, spanYears);
+  for (const start of [0, spanYears - window]) {
+    for (let i = 0; i <= ARC_SAMPLES; i++) {
+      const years = start + (i / ARC_SAMPLES) * window;
+      const offset = orbitOffset(plane, radius, years, periodYr, phaseOffset);
+      offset[0] += sunX(frame, years);
+      for (let axis = 0; axis < 3; axis++) {
+        bounds.min[axis] = Math.min(bounds.min[axis], offset[axis] - pad);
+        bounds.max[axis] = Math.max(bounds.max[axis], offset[axis] + pad);
+      }
+    }
   }
 }
 
