@@ -56,7 +56,8 @@ export function HelixVisualization() {
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
   // The view the camera is at, until the user turns it away.
   const [cameraView, setCameraView] = useState<CameraView | null>("angled");
-  const [helpOpen, setHelpOpen] = useState(false);
+  // How Help was opened, or null while it's closed.
+  const [helpOpenedBy, setHelpOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
   // The prerendered page assumes support; the browser corrects it after hydration.
   const webglAvailable = useSyncExternalStore(subscribeNever, supportsWebGL2, () => true);
 
@@ -106,7 +107,7 @@ export function HelixVisualization() {
   const togglePlay = () => setPlayChoice(!isPlaying);
 
   const runShortcut = useEffectEvent((shortcut: AppShortcut) => {
-    if (shortcut === "help") setHelpOpen(true);
+    if (shortcut === "help") setHelpOpenedBy("keyboard");
     else if (!webglAvailable) return;
     else if (shortcut === "togglePlay") togglePlay();
     else goToView(SHORTCUT_VIEWS[shortcut]);
@@ -146,7 +147,8 @@ export function HelixVisualization() {
 
       <button
         type="button"
-        onClick={() => setHelpOpen(true)}
+        // A click from Enter or Space has no click count.
+        onClick={(e) => setHelpOpenedBy(e.detail === 0 ? "keyboard" : "pointer")}
         className="glass-panel fixed top-3 right-3 z-20 flex size-9 items-center justify-center rounded-full text-sm font-bold text-slate-200 transition hover:border-slate-400/50 hover:text-white sm:top-5 sm:right-5"
         title={`Help (${SHORTCUT_KEYS.help})`}
         aria-label="Help"
@@ -154,7 +156,11 @@ export function HelixVisualization() {
       >
         ?
       </button>
-      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <HelpDialog
+        open={helpOpenedBy !== null}
+        openedByKeyboard={helpOpenedBy === "keyboard"}
+        onClose={() => setHelpOpenedBy(null)}
+      />
 
       <ControlBar
         ref={barRef}
