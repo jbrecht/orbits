@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SPAN_RANGE } from "@/lib/orbit/constants";
+import { REST_YEARS_PER_SECOND, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
-import { formatKms, PRESETS, type PresetId } from "@/lib/orbit/view";
+import { formatKms, PRESETS, type PresetId, type SkyFrameId } from "@/lib/orbit/view";
 import { Kbd } from "./Kbd";
 
 function preset(id: PresetId) {
   const p = PRESETS.find((x) => x.id === id)!;
-  return { ...p, kms: sunSpeedKms(p.pitchAU), tiltDeg: Math.round(orbitTiltDeg(id)) };
+  return { ...p, kms: sunSpeedKms(p.pitchAU) };
+}
+
+function skyPreset(id: SkyFrameId) {
+  return { ...preset(id), tiltDeg: Math.round(orbitTiltDeg(id)) };
 }
 
 const Code = ({ children, nowrap }: { children: ReactNode; nowrap?: boolean }) => (
@@ -53,8 +57,9 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const galactic = preset("galactic");
-  const lsr = preset("lsr");
+  const galactic = skyPreset("galactic");
+  const lsr = skyPreset("lsr");
+  const heliocentric = preset("heliocentric");
 
   return (
     <dialog
@@ -106,8 +111,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
                 </p>
                 <p className="mt-1.5 text-slate-400">
-                  The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring is Earth’s orbit
-                  around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
+                  The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring, shown while the
+                  Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
                   Earth.
                 </p>
                 <p className="mt-1.5 text-slate-400">
@@ -184,6 +189,11 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                     <span className="font-semibold text-slate-200">{lsr.label}:</span>{" "}
                     The Sun’s own motion relative to the stars around it (~{formatKms(lsr.kms)}, {lsr.pitchAU} AU/yr).
                   </li>
+                  <li>
+                    <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
+                    The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, no Moon path, keeping the last
+                    moving frame’s sky and dashed line (without its arrow).
+                  </li>
                 </ul>
               </section>
 
@@ -197,7 +207,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">Time Span:</span> Sets the total duration rendered along
-                    the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years.
+                    the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
+                    {heliocentric.label}, which plays a year every {1 / REST_YEARS_PER_SECOND} s.
                   </li>
                   <li>
                     Releasing either slider, or stepping it with the keyboard, reframes the camera to fit, keeping its
@@ -205,7 +216,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
-                    the path. The counter next to it shows how many years into the span the bodies are.
+                    the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the

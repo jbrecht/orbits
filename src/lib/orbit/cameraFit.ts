@@ -1,14 +1,25 @@
 import { PLANETS } from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { axisOverhang, helixFrame, orbitOffset, sunX, type HelixFrame } from "./physics";
+import { axisOverhang, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
-import { isPlanetVisible, type ViewState } from "./view";
+import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
 export type Vec3 = [number, number, number];
 
 export interface Bounds {
   min: Vec3;
   max: Vec3;
+  /**
+   * When set, the camera fits these points, each with room `pad` around it,
+   * rather than the box's corners. A box's corners reach far past a tilted
+   * ring, so a scene of closed rings would otherwise be framed small.
+   */
+  points?: FitPoint[];
+}
+
+export interface FitPoint {
+  p: Vec3;
+  pad: number;
 }
 
 /** Room for the bodies' spheres around their paths. Saturn's rings reach farthest: 2.35 × its 0.78 radius. */
@@ -19,23 +30,36 @@ const ARC_SAMPLES = 96;
  * A box around everything the helix group draws for this view: the Sun's axis
  * and arrow, and each visible path. A path shorter than one orbit only covers
  * its arc, so a short span with the outer planets isn't framed as full circles.
+ * With the Sun at rest every path is one full orbit and there's no arrow, and
+ * the box carries the points it was made from, for the camera to fit.
  * Without `axisBehind`, the box leaves out the axis behind the path's start:
  * looking down the path from behind, it's end-on and shows nothing, and
  * framing it would keep the nearest orbits small.
  */
 export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
+  const atRest = sunAtRest(view.pitchAU);
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const plane = orbitalPlane(view.skyFrame);
-  const xReach = frame.totalLength / 2 + axisOverhang(frame.totalLength);
+  const xReach = atRest ? restAxisReach(view) : frame.totalLength / 2 + axisOverhang(frame.totalLength);
   const xMin = axisBehind ? -xReach : -frame.totalLength / 2;
   const bounds: Bounds = { min: [xMin, -SPHERE_PAD, -SPHERE_PAD], max: [xReach, SPHERE_PAD, SPHERE_PAD] };
+  // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere.
+  const points: FitPoint[] | undefined = atRest
+    ? [
+        { p: [xMin, 0, 0], pad: 0 },
+        { p: [xReach, 0, 0], pad: 0 },
+        { p: [0, 0, 0], pad: SPHERE_PAD },
+      ]
+    : undefined;
 
   const earthPad = SPHERE_PAD + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
-  addPath(bounds, frame, plane, RADIUS_UNITS, 1, 0, view.spanYears, earthPad);
+  const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
+  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, 0, span(1), earthPad);
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
-    addPath(bounds, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, view.spanYears, SPHERE_PAD);
+    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, span(p.periodYr), SPHERE_PAD);
   }
+  if (points) bounds.points = points;
   return bounds;
 }
 
@@ -48,6 +72,7 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
  */
 function addPath(
   bounds: Bounds,
+  points: FitPoint[] | undefined,
   frame: HelixFrame,
   plane: OrbitalPlane,
   radius: number,
@@ -57,11 +82,12 @@ function addPath(
   pad: number,
 ) {
   const window = Math.min(periodYr, spanYears);
-  for (const start of [0, spanYears - window]) {
+  for (const start of window < spanYears ? [0, spanYears - window] : [0]) {
     for (let i = 0; i <= ARC_SAMPLES; i++) {
       const years = start + (i / ARC_SAMPLES) * window;
       const offset = orbitOffset(plane, radius, years, periodYr, phaseOffset);
       offset[0] += sunX(frame, years);
+      points?.push({ p: offset, pad });
       for (let axis = 0; axis < 3; axis++) {
         bounds.min[axis] = Math.min(bounds.min[axis], offset[axis] - pad);
         bounds.max[axis] = Math.max(bounds.max[axis], offset[axis] + pad);
@@ -86,7 +112,8 @@ export interface FitOptions {
 
 /**
  * The target (the box's centre) and camera distance at which every corner of
- * `bounds` falls inside the visible area, seen from the given angles.
+ * `bounds` (or every one of its points, with its pad) falls inside the
+ * visible area, seen from the given angles.
  */
 export function fitBounds(bounds: Bounds, o: FitOptions): { target: Vec3; distance: number } {
   const target: Vec3 = [0, 1, 2].map((i) => (bounds.min[i] + bounds.max[i]) / 2) as Vec3;
@@ -102,14 +129,21 @@ export function fitBounds(bounds: Bounds, o: FitOptions): { target: Vec3; distan
   const tanH = tanHalf * o.aspect;
 
   let distance = 0;
-  for (let corner = 0; corner < 8; corner++) {
-    const c: Vec3 = [0, 1, 2].map((i) => ((corner >> i) & 1 ? bounds.max[i] : bounds.min[i]) - target[i]) as Vec3;
-    const towardCamera = dot(c, back);
+  // A point's pad is a sphere around it: its near side, pad closer to the camera, must fit too.
+  const fit = (c: Vec3, pad: number) => {
+    const towardCamera = dot(c, back) + pad;
     distance = Math.max(
       distance,
-      towardCamera + Math.abs(dot(c, right)) / tanH,
-      towardCamera + Math.abs(dot(c, up)) / tanV,
+      towardCamera + (Math.abs(dot(c, right)) + pad) / tanH,
+      towardCamera + (Math.abs(dot(c, up)) + pad) / tanV,
     );
+  };
+  if (bounds.points) {
+    for (const { p, pad } of bounds.points) fit([p[0] - target[0], p[1] - target[1], p[2] - target[2]], pad);
+  } else {
+    for (let corner = 0; corner < 8; corner++) {
+      fit([0, 1, 2].map((i) => ((corner >> i) & 1 ? bounds.max[i] : bounds.min[i]) - target[i]) as Vec3, 0);
+    }
   }
   return { target, distance };
 }

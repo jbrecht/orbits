@@ -21,8 +21,10 @@ export const MOON_VISUAL_RADIUS_UNITS = 0.95;
 /** The Sun's speed around the galactic centre (~251 km/s), in AU per Earth year. */
 export const GALACTIC_PITCH_AU = 52.95;
 
-export const PITCH_RANGE = { min: 0.2, max: 60, step: 0.05 } as const;
+export const PITCH_RANGE = { min: 0, max: 60, step: 0.05 } as const;
 export const SPAN_RANGE = { min: 1, max: 100, step: 0.5 } as const;
 
 /** One sweep of the visible helix takes this long, whatever the span. */
 export const SWEEP_SECONDS = 10;
+/** With the Sun at rest there's no helix to sweep: playback runs at this fixed rate (Earth goes round in 5 s). */
+export const REST_YEARS_PER_SECOND = 0.2;

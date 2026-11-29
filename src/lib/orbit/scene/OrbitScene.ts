@@ -4,17 +4,17 @@ import {
   MOON_PERIOD_YR,
   MOON_VISUAL_RADIUS_UNITS,
   RADIUS_UNITS,
-  SWEEP_SECONDS,
   auToUnits,
 } from "../constants";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox } from "../labelLayout";
-import { advancePhase, axisExtension, helixFrame, orbitOffset, rescalePhase, sunX } from "../physics";
+import { advancePlayback, axisExtension, carryPhase, helixFrame, orbitOffset, restAxisReach, sunX } from "../physics";
 import {
   formatElapsed,
   helixInputsChanged,
   INITIAL_PHASE_YEARS,
   isPlanetVisible,
   labelsVisible,
+  sunAtRest,
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
@@ -258,9 +258,7 @@ export class OrbitScene {
   update(next: ViewState) {
     const prev = this.view;
     if (next === prev) return;
-    if (next.spanYears !== prev.spanYears) {
-      this.phase = rescalePhase(this.phase, prev.spanYears, next.spanYears);
-    }
+    this.phase = carryPhase(this.phase, prev, next);
     this.view = next;
     if (next.skyFrame !== prev.skyFrame) {
       this.sky.setFrame(next.skyFrame);
@@ -362,11 +360,17 @@ export class OrbitScene {
     this.helixGroup.clear();
 
     const { spanYears, showMoon } = this.view;
+    const atRest = sunAtRest(this.view.pitchAU);
     const frame = helixFrame(this.view.pitchAU, spanYears);
     const xEnd = frame.xStart + frame.totalLength;
+    // At rest playback runs on past the span, so each path is one full orbit for its body to stay on.
+    const pathYears = (periodYr: number) => (atRest ? periodYr : spanYears);
+    // It would sit on Earth's path.
+    this.movingPlaneRing.visible = !atRest;
 
-    // The Sun's straight-line path.
-    const { extend: axisExtend, arrowSize } = axisExtension(frame.totalLength);
+    // The Sun's straight-line path, and its arrow while it moves.
+    const { extend, arrowSize } = axisExtension(frame.totalLength);
+    const axisExtend = atRest ? restAxisReach(this.view) : extend;
     this.arrowTipX = xEnd + axisExtend + arrowSize / 2;
     this.arrowBackX = this.arrowTipX - arrowSize * 4;
     this.arrowRadius = arrowSize * ARROWHEAD_RADIUS;
@@ -377,25 +381,26 @@ export class OrbitScene {
         0.75,
         true,
       ),
-      makeArrowHead(
-        new THREE.Vector3(xEnd + axisExtend, 0, 0),
-        new THREE.Vector3(1, 0, 0),
-        0xfacc15,
-        arrowSize,
-      ),
     );
+    if (!atRest) {
+      this.helixGroup.add(
+        makeArrowHead(new THREE.Vector3(xEnd + axisExtend, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize),
+      );
+    }
 
     const plane = this.plane;
+    const earthYears = pathYears(1);
     const earthCurve = new ParametricCurve((t, target) => {
-      const yr = t * spanYears;
+      const yr = t * earthYears;
       const [x, y, z] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
       return target.set(sunX(frame, yr) + x, y, z);
     });
     this.helixGroup.add(
-      makeCurveLine(earthCurve, clampSegments(spanYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution),
+      makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution),
     );
 
-    if (showMoon) {
+    // At rest the Moon's path never closes, so the Moon would leave it as playback runs on.
+    if (showMoon && !atRest) {
       const moonCurve = new ParametricCurve((t, target) => {
         const yr = t * spanYears;
         const [ex, ey, ez] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
@@ -411,12 +416,13 @@ export class OrbitScene {
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
       const radiusUnits = auToUnits(p.radiusAU);
+      const years = pathYears(p.periodYr);
       const curve = new ParametricCurve((t, target) => {
-        const yr = t * spanYears;
+        const yr = t * years;
         const [x, y, z] = orbitOffset(plane, radiusUnits, yr, p.periodYr, p.phaseOffset);
         return target.set(sunX(frame, yr) + x, y, z);
       });
-      const segments = clampSegments((spanYears / p.periodYr) * 72, 200, 12000);
+      const segments = clampSegments((years / p.periodYr) * 72, 200, 12000);
       this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
     }
   }
@@ -451,7 +457,7 @@ export class OrbitScene {
 
     const view = this.view;
     if (view.isPlaying) {
-      this.phase = advancePhase(this.phase, dt, view.spanYears, SWEEP_SECONDS);
+      this.phase = advancePlayback(this.phase, dt, view);
     }
     const elapsed = formatElapsed(this.phase);
     if (elapsed !== this.elapsedText && this.overlays.elapsed) {
@@ -542,7 +548,7 @@ export class OrbitScene {
     const alongArrow = Math.abs(toTip.x) / toTip.length() > APEX_LABEL_HIDE_COS;
     const tip = this.tempVec.set(this.arrowTipX, 0, 0).project(this.camera);
     const back = this.tempVec2.set(this.arrowBackX, 0, 0).project(this.camera);
-    slot.shown = labelsVisible(this.view) && !alongArrow && tip.z <= 1 && back.z <= 1;
+    slot.shown = labelsVisible(this.view) && !sunAtRest(this.view.pitchAU) && !alongArrow && tip.z <= 1 && back.z <= 1;
     slot.depth = tip.z;
     const tipPx = { x: (tip.x * 0.5 + 0.5) * this.width, y: (-tip.y * 0.5 + 0.5) * this.height };
     const backPx = { x: (back.x * 0.5 + 0.5) * this.width, y: (-back.y * 0.5 + 0.5) * this.height };

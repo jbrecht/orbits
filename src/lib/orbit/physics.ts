@@ -1,10 +1,16 @@
+import { PLANETS } from "./bodies";
 import {
   AU_PER_YR_PER_KMS,
   auToUnits,
   GALACTIC_PITCH_AU,
+  MOON_VISUAL_RADIUS_UNITS,
+  RADIUS_UNITS,
+  REST_YEARS_PER_SECOND,
+  SWEEP_SECONDS,
 } from "./constants";
 import type { Vec3 } from "./cameraFit";
 import type { OrbitalPlane } from "./sky";
+import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
 export function sunSpeedKms(pitchAU: number): number {
   return pitchAU / AU_PER_YR_PER_KMS;
@@ -62,14 +68,47 @@ export function advancePhase(
   return (phase + (dtSeconds * spanYears) / sweepSeconds) % spanYears;
 }
 
+type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
+
+/**
+ * Moves playback on by `dtSeconds`. With the Sun at rest the span plays no
+ * part: playback runs at a fixed rate and never starts over.
+ */
+export function advancePlayback(phase: number, dtSeconds: number, view: PhaseInputs): number {
+  if (sunAtRest(view.pitchAU)) return phase + dtSeconds * REST_YEARS_PER_SECOND;
+  return advancePhase(phase, dtSeconds, view.spanYears, SWEEP_SECONDS);
+}
+
 /** Keeps the relative progress along the helix when the span changes. */
 export function rescalePhase(phase: number, prevSpan: number, nextSpan: number): number {
   return (phase / prevSpan) * nextSpan;
 }
 
+/**
+ * The phase once the speed or span changes. At rest it isn't a place along the
+ * span: it runs on unwrapped from wherever it was, so a span change leaves it
+ * be, and it folds back into the span once the Sun moves again.
+ */
+export function carryPhase(phase: number, prev: PhaseInputs, next: PhaseInputs): number {
+  if (sunAtRest(next.pitchAU)) return phase;
+  if (sunAtRest(prev.pitchAU)) return phase % next.spanYears;
+  if (next.spanYears !== prev.spanYears) return rescalePhase(phase, prev.spanYears, next.spanYears);
+  return phase;
+}
+
 /** How far the Sun's axis runs past each end of the helix, and its arrowhead's length. */
 export function axisExtension(totalLength: number): { extend: number; arrowSize: number } {
   return { extend: Math.max(5, totalLength * 0.03), arrowSize: Math.max(0.7, totalLength * 0.008) };
+}
+
+/**
+ * With the Sun at rest there's no helix for the axis to run past: it reaches a
+ * little beyond the outermost orbit drawn, each way, so it shows at any scale.
+ */
+export function restAxisReach(view: ViewState): number {
+  let radius = RADIUS_UNITS + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
+  for (const p of PLANETS) if (isPlanetVisible(view, p)) radius = Math.max(radius, auToUnits(p.radiusAU));
+  return Math.max(axisExtension(0).extend, radius * 1.15);
 }
 
 /** How far the axis and its arrowhead (centred on the axis's end) reach past the helix. */

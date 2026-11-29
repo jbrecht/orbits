@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PLANETS } from "./bodies";
 import { fitBounds, sceneBounds, SPHERE_PAD, type Bounds, type FitOptions, type Vec3 } from "./cameraFit";
 import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { axisOverhang, helixFrame, orbitOffset, sunX } from "./physics";
+import { axisExtension, axisOverhang, helixFrame, orbitOffset, restAxisReach, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
 import { INITIAL_VIEW, isPlanetVisible, type ViewState } from "./view";
 
@@ -12,6 +12,17 @@ const OPTIONS: FitOptions = { theta: 0.52, phi: 1.18, fovDeg: 45, aspect: 1.6, v
 /** Where each corner of `bounds` lands in normalized device coordinates, seen through a real three.js camera. */
 function projectCorners(bounds: Bounds, o: FitOptions): THREE.Vector3[] {
   const { target, distance } = fitBounds(bounds, o);
+  const camera = cameraAt(target, distance, o);
+  const corners: THREE.Vector3[] = [];
+  for (let c = 0; c < 8; c++) {
+    const p = [0, 1, 2].map((i) => ((c >> i) & 1 ? bounds.max[i] : bounds.min[i]));
+    corners.push(new THREE.Vector3(p[0], p[1], p[2]).project(camera));
+  }
+  return corners;
+}
+
+/** A real three.js camera at the fitted target and distance, seen from the options' angles. */
+function cameraAt(target: Vec3, distance: number, o: FitOptions): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(o.fovDeg, o.aspect, 0.1, 100000);
   const t = new THREE.Vector3(...target);
   camera.position.set(
@@ -21,12 +32,7 @@ function projectCorners(bounds: Bounds, o: FitOptions): THREE.Vector3[] {
   );
   camera.lookAt(t);
   camera.updateMatrixWorld();
-  const corners: THREE.Vector3[] = [];
-  for (let c = 0; c < 8; c++) {
-    const p = [0, 1, 2].map((i) => ((c >> i) & 1 ? bounds.max[i] : bounds.min[i]));
-    corners.push(new THREE.Vector3(p[0], p[1], p[2]).project(camera));
-  }
-  return corners;
+  return camera;
 }
 
 /** Points along every path the view draws, with the room each body's sphere needs around them. */
@@ -98,6 +104,17 @@ describe("sceneBounds", () => {
     expect(b.min[2]).toBeLessThan(-RADIUS_UNITS);
   });
 
+  it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow", () => {
+    const b = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true });
+    const neptune = auToUnits(30.047);
+    // Neptune's orbit is tilted out of the y–z plane, so it spans less than its diameter there, but far more than its 2-year arc.
+    expect(Math.min(b.max[1] - b.min[1], b.max[2] - b.min[2])).toBeGreaterThan(1.5 * neptune);
+    expect(sceneBounds({ ...INITIAL_VIEW, pitchAU: 0 }).max[0]).toBe(axisExtension(0).extend);
+    // At the outer planets' scale the axis reaches past Neptune's orbit, so it can still be seen.
+    expect(b.max[0]).toBe(restAxisReach({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true }));
+    expect(b.max[0]).toBeGreaterThan(neptune);
+  });
+
   it("covers only the arc an outer planet travels in a short span", () => {
     const b = sceneBounds({ ...INITIAL_VIEW, showOuterPlanets: true });
     const neptune = auToUnits(30.047);
@@ -145,6 +162,43 @@ describe("fitBounds", () => {
     }
     const tightest = Math.max(...corners.map((p) => Math.max(Math.abs(p.x) / xLimit, Math.abs(p.y) / yLimit)));
     expect(tightest).toBeCloseTo(1, 6);
+  });
+
+  describe("with the Sun at rest", () => {
+    const views = (["lsr", "galactic"] as const).flatMap((skyFrame) =>
+      [
+        ["Earth alone", {}],
+        ["every planet", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+      ].map(([name, extra]) => [`${name} (${skyFrame})`, { ...INITIAL_VIEW, ...(extra as object), pitchAU: 0, skyFrame }] as const),
+    );
+
+    it.each(views)("keeps every drawn point of %s, with room for its sphere, inside the visible area, near its edge", (_, view) => {
+      const bounds = sceneBounds(view);
+      const { target, distance } = fitBounds(bounds, OPTIONS);
+      const camera = cameraAt(target, distance, OPTIONS);
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const xLimit = OPTIONS.fill;
+      const yLimit = OPTIONS.fill * OPTIONS.visibleFraction;
+      let tightest = 0;
+      for (const { p, pad } of bounds.points!) {
+        const centre = new THREE.Vector3(...p);
+        for (const [dir, sign] of [[right, 1], [right, -1], [up, 1], [up, -1]] as const) {
+          const q = centre.clone().addScaledVector(dir, sign * pad).project(camera);
+          expect(Math.abs(q.x)).toBeLessThanOrEqual(xLimit + 1e-9);
+          expect(Math.abs(q.y)).toBeLessThanOrEqual(yLimit + 1e-9);
+          tightest = Math.max(tightest, Math.abs(q.x) / xLimit, Math.abs(q.y) / yLimit);
+        }
+      }
+      // Not quite 1: the fit allows for each sphere a little generously.
+      expect(tightest).toBeGreaterThan(0.85);
+    });
+
+    it.each(views)("frames %s closer than the corners of its box would", (_, view) => {
+      const bounds = sceneBounds(view);
+      const corners = fitBounds({ min: bounds.min, max: bounds.max }, OPTIONS).distance;
+      expect(fitBounds(bounds, OPTIONS).distance).toBeLessThan(0.8 * corners);
+    });
   });
 
   it("backs off further when the control bar covers more of the view", () => {

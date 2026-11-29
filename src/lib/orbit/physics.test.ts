@@ -7,12 +7,17 @@ import {
   MOON_VISUAL_RADIUS_UNITS,
   ORBIT_RADIUS_AU,
   RADIUS_UNITS,
+  REST_YEARS_PER_SECOND,
   SWEEP_SECONDS,
   auToUnits,
 } from "./constants";
 import {
   advancePhase,
+  advancePlayback,
   axialScale,
+  axisExtension,
+  carryPhase,
+  restAxisReach,
   helixFrame,
   orbitOffset,
   rescalePhase,
@@ -28,6 +33,7 @@ import {
   formatElapsed,
   formatKms,
   helixInputsChanged,
+  sunAtRest,
 } from "./view";
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -57,6 +63,16 @@ describe("presets", () => {
     const lsr = PRESETS.find((p) => p.id === "lsr")!;
     expect(INITIAL_VIEW.preset).toBe("lsr");
     expect(INITIAL_VIEW.pitchAU).toBe(lsr.pitchAU);
+  });
+
+  it("holds the Sun still at Heliocentric, keeping the last sky frame", () => {
+    const heliocentric = PRESETS.find((p) => p.id === "heliocentric")!;
+    expect(heliocentric.pitchAU).toBe(0);
+    expect(heliocentric.skyFrame).toBeNull();
+    expect(sunAtRest(heliocentric.pitchAU)).toBe(true);
+    expect(PRESETS.filter((p) => sunAtRest(p.pitchAU))).toEqual([heliocentric]);
+    expect(formatKms(sunSpeedKms(0))).toBe("0.0 km/s");
+    expect(axialScale(0).toFixed(2)).toBe("0.00");
   });
 
   it("puts the galactic preset at ~251 km/s and 1.00× scale", () => {
@@ -102,6 +118,43 @@ describe("helix geometry", () => {
   });
 });
 
+describe("the Sun at rest", () => {
+  it.each([1, 2.5, 100])("keeps the Sun at the origin over a %s-year span", (span) => {
+    const frame = helixFrame(0, span);
+    expect(frame.totalLength).toBe(0);
+    for (const years of [0, 0.3, span / 2, span]) expect(sunX(frame, years)).toBeCloseTo(0, 12);
+  });
+
+  it.each(BODIES.filter(([name]) => name !== "the Moon"))("closes %s's path into a ring: one period on, it's back where it started", (_, radius, period, phase) => {
+    const plane = orbitalPlane("lsr");
+    const frame = helixFrame(0, 2);
+    const at = (years: number) => {
+      const o = orbitOffset(plane, radius, years, period, phase);
+      return [o[0] + sunX(frame, years), o[1], o[2]];
+    };
+    const start = at(0.3);
+    at(0.3 + period).forEach((v, i) => expect(v).toBeCloseTo(start[i], 9));
+  });
+
+  it("keeps the axis at its shortest", () => {
+    expect(axisExtension(0)).toEqual({ extend: 5, arrowSize: 0.7 });
+  });
+
+  it("reaches the axis a little past the outermost orbit drawn, never shorter than its shortest", () => {
+    expect(restAxisReach(INITIAL_VIEW)).toBe(5);
+    const mars = auToUnits(PLANETS.find((p) => p.id === "mars")!.radiusAU);
+    expect(restAxisReach({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(mars * 1.15);
+    const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
+    expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.15);
+  });
+
+  it("rebuilds the paths on coming to rest and on moving again", () => {
+    const atRest = { ...INITIAL_VIEW, pitchAU: 0 };
+    expect(helixInputsChanged(INITIAL_VIEW, atRest)).toBe(true);
+    expect(helixInputsChanged(atRest, { ...atRest, pitchAU: 0.05 })).toBe(true);
+  });
+});
+
 describe("orbits in the ecliptic", () => {
   for (const frame of FRAMES) {
     const plane = orbitalPlane(frame);
@@ -139,8 +192,27 @@ describe("playback", () => {
     expect(advancePhase(9, SWEEP_SECONDS * 0.2, 10, SWEEP_SECONDS)).toBeCloseTo(1);
   });
 
+  it("sweeps the span as above while the Sun moves", () => {
+    expect(advancePlayback(9, SWEEP_SECONDS * 0.2, { pitchAU: 4.11, spanYears: 10 })).toBeCloseTo(1);
+  });
+
+  it.each([1, 2, 100])("with the Sun at rest, runs at a year every 5 s past the end of a %s-year span", (spanYears) => {
+    expect(REST_YEARS_PER_SECOND).toBe(0.2);
+    expect(advancePlayback(spanYears - 0.1, 5, { pitchAU: 0, spanYears })).toBeCloseTo(spanYears + 0.9);
+  });
+
   it("keeps relative progress when the span changes", () => {
     expect(rescalePhase(0.5, 2, 10)).toBe(2.5);
+    expect(carryPhase(0.5, { pitchAU: 4.11, spanYears: 2 }, { pitchAU: 4.11, spanYears: 10 })).toBe(2.5);
+  });
+
+  it("carries the phase on unchanged as the Sun stops, and through a span change at rest", () => {
+    expect(carryPhase(1.9, { pitchAU: 4.11, spanYears: 2 }, { pitchAU: 0, spanYears: 2 })).toBe(1.9);
+    expect(carryPhase(7.3, { pitchAU: 0, spanYears: 10 }, { pitchAU: 0, spanYears: 2 })).toBe(7.3);
+  });
+
+  it("folds the phase back into the span once the Sun moves again", () => {
+    expect(carryPhase(7.3, { pitchAU: 0, spanYears: 2 }, { pitchAU: 0.05, spanYears: 2 })).toBeCloseTo(1.3);
   });
 });
 
@@ -189,5 +261,15 @@ describe("describeScene", () => {
     expect(describeScene(view)).toBe(
       "Helical paths of Earth, the Moon, Mercury, Venus and Mars around the Sun’s straight path, over 2 years",
     );
+  });
+
+  it.each([
+    [INITIAL_VIEW, "Orbit of Earth around the Sun, which is held still"],
+    [
+      { ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true },
+      "Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still, with the Moon going round Earth",
+    ],
+  ])("describes closed orbits, not helices, with the Sun at rest", (view, expected) => {
+    expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);
   });
 });

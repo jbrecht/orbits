@@ -94,6 +94,23 @@ describe("camera refits", () => {
   });
 
   it.each([
+    ["at Angled, at first", [], "lsr", "angled", "Angled"],
+    ["at Side, after Galactic Orbit", ["Galactic Orbit", "Side"], "galactic", "side", "Side"],
+    ["at Along Path", ["Along Path"], "lsr", "alongPath", "Along Path"],
+  ] as const)(
+    "Heliocentric stops the Sun, keeps the sky frame and refits at the pressed view (%s)",
+    async (_, before, skyFrame, view, viewName) => {
+      await renderPage();
+      for (const name of before) fireEvent.click(screen.getByRole("button", { name }));
+      vi.clearAllMocks();
+      fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+      expect(lastView()).toMatchObject({ pitchAU: 0, preset: "heliocentric", skyFrame });
+      expectFitAfterUpdate(view);
+      expect(pressedViews()).toEqual([viewName]);
+    },
+  );
+
+  it.each([
     ["Angled", "angled"],
     ["Along Path", "alongPath"],
     ["Side", "side"],
@@ -135,6 +152,20 @@ describe("camera refits", () => {
     vi.clearAllMocks();
     fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
     expectFitAfterUpdate(null);
+  });
+});
+
+describe("Sun Speed slider", () => {
+  it("selects Heliocentric at 0 and goes back to a custom speed off it, never turning the sky", async () => {
+    await renderPage();
+    const slider = screen.getByLabelText("Sun Speed");
+    fireEvent.input(slider, { target: { value: "0" } });
+    expect(lastView()).toMatchObject({ pitchAU: 0, preset: "heliocentric", skyFrame: "lsr" });
+    expect(screen.getByRole("button", { name: "Heliocentric" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.input(slider, { target: { value: "0.05" } });
+    expect(lastView()).toMatchObject({ pitchAU: 0.05, preset: null, skyFrame: "lsr" });
+    expect(screen.getByRole("button", { name: "Heliocentric" }).getAttribute("aria-pressed")).toBe("false");
   });
 });
 

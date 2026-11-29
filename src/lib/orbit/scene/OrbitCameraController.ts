@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { fitBounds, sceneBounds, type Bounds, type FitOptions } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
-import type { PresetId, ViewState } from "../view";
+import type { SkyFrameId, ViewState } from "../view";
 
 export interface CameraAngles {
   theta: number;
@@ -15,7 +15,7 @@ export interface CameraAngles {
  * sees its plane open (about 36° and 31°) rather than edge-on. From further
  * behind, Earth's path would seem to loop back on itself where it doesn't.
  */
-export const DEFAULT_ANGLES: Record<PresetId, CameraAngles> = {
+export const DEFAULT_ANGLES: Record<SkyFrameId, CameraAngles> = {
   lsr: { theta: -0.2, phi: 1.18 },
   galactic: { theta: 0.52, phi: 1.18 },
 };
@@ -28,7 +28,7 @@ export type CameraView = "angled" | "alongPath" | "side";
  * sits behind the start of the Sun's path looking toward the apex, and Side on
  * +z with the arrow pointing right; both are level, so galactic north is up.
  */
-export function viewAngles(view: CameraView, frame: PresetId): CameraAngles {
+export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
   switch (view) {
     case "angled":
       return DEFAULT_ANGLES[frame];

@@ -1,20 +1,33 @@
 import { PLANETS, type PlanetConfig } from "./bodies";
 import { GALACTIC_PITCH_AU } from "./constants";
 
-export type PresetId = "galactic" | "lsr";
+/** The frames the sky can be turned to: each has an apex the Sun is heading for. */
+export type SkyFrameId = "galactic" | "lsr";
+export type PresetId = SkyFrameId | "heliocentric";
 
 export interface Preset {
   id: PresetId;
   label: string;
   pitchAU: number;
+  /** The sky frame the preset turns to; null keeps the last one. */
+  skyFrame: SkyFrameId | null;
 }
 
 const LSR_PITCH_AU = 4.11;
 
 export const PRESETS: readonly Preset[] = [
-  { id: "galactic", label: "Galactic Orbit", pitchAU: GALACTIC_PITCH_AU },
-  { id: "lsr", label: "Nearby Stars (LSR)", pitchAU: LSR_PITCH_AU },
+  { id: "galactic", label: "Galactic Orbit", pitchAU: GALACTIC_PITCH_AU, skyFrame: "galactic" },
+  { id: "lsr", label: "Nearby Stars (LSR)", pitchAU: LSR_PITCH_AU, skyFrame: "lsr" },
+  { id: "heliocentric", label: "Heliocentric", pitchAU: 0, skyFrame: null },
 ];
+
+/**
+ * The Sun held still (Heliocentric): each path is one closed orbit, the Moon's
+ * isn't drawn, the arrow is hidden and playback runs on without starting over.
+ */
+export function sunAtRest(pitchAU: number): boolean {
+  return pitchAU === 0;
+}
 
 export const CUSTOM_FRAME_NAME = "Custom Speed";
 
@@ -28,10 +41,10 @@ export interface ViewState {
   showOuterPlanets: boolean;
   showSymbols: boolean;
   showNames: boolean;
-  /** null once the pitch slider moves off a preset. */
+  /** null once the pitch slider moves off a preset; Heliocentric whenever it reaches 0. */
   preset: PresetId | null;
-  /** The frame the sky is turned to, so the arrow points at its apex. The last preset chosen. */
-  skyFrame: PresetId;
+  /** The frame the sky is turned to, so the arrow points at its apex: the last preset chosen that has one. */
+  skyFrame: SkyFrameId;
 }
 
 export const INITIAL_VIEW: ViewState = {
@@ -76,12 +89,18 @@ export function isPlanetVisible(view: ViewState, planet: PlanetConfig): boolean 
   return planet.group === "inner" ? view.showInnerPlanets : view.showOuterPlanets;
 }
 
-/** The scene's accessible name: which bodies' paths are drawn. */
+/** The scene's accessible name: which bodies are drawn, and their paths. */
 export function describeScene(view: ViewState): string {
+  const atRest = sunAtRest(view.pitchAU);
   const bodies = ["Earth"];
-  if (view.showMoon) bodies.push("the Moon");
+  // At rest the Moon's path isn't drawn, and it goes round Earth, not the Sun.
+  if (view.showMoon && !atRest) bodies.push("the Moon");
   for (const p of PLANETS) if (isPlanetVisible(view, p)) bodies.push(p.name);
   const list = bodies.length === 1 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
+  if (atRest) {
+    const moon = view.showMoon ? ", with the Moon going round Earth" : "";
+    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}`;
+  }
   const paths = bodies.length === 1 ? "path" : "paths";
   return `Helical ${paths} of ${list} around the Sun’s straight path, over ${view.spanYears} ${view.spanYears === 1 ? "year" : "years"}`;
 }

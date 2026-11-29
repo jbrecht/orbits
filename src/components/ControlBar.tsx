@@ -3,7 +3,7 @@ import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { axialScale, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import { CUSTOM_FRAME_NAME, formatKms, PRESETS, type PresetId, type ViewState } from "@/lib/orbit/view";
+import { CUSTOM_FRAME_NAME, formatKms, PRESETS, sunAtRest, type PresetId, type ViewState } from "@/lib/orbit/view";
 
 export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames";
 
@@ -32,6 +32,8 @@ interface ControlBarProps {
   onCameraView: (view: CameraView) => void;
   onToggle: (key: ToggleKey) => void;
 }
+
+const REST_SPAN_NOTE = "Off in Heliocentric";
 
 const BUTTON = "rounded-lg py-1.5 text-xs transition disabled:opacity-50";
 const IDLE = "border border-slate-700 bg-slate-800/90 hover:border-slate-600 hover:bg-slate-700";
@@ -69,6 +71,7 @@ export function ControlBar({
               label="Sun Speed"
               valueText={`${formatKms(kms)} · ${axialScale(view.pitchAU).toFixed(2)}×`}
               valueColor="text-slate-200"
+              note={view.preset === null ? CUSTOM_FRAME_NAME : undefined}
               range={PITCH_RANGE}
               value={view.pitchAU}
               onChange={onPitch}
@@ -91,11 +94,6 @@ export function ControlBar({
                   </button>
                 );
               })}
-              {view.preset === null && (
-                <span className="px-1 text-xs font-medium text-slate-400 italic">
-                  {CUSTOM_FRAME_NAME}
-                </span>
-              )}
             </div>
           </div>
 
@@ -106,6 +104,9 @@ export function ControlBar({
               valueText={`${view.spanYears.toFixed(1)} yrs`}
               valueColor="text-slate-200"
               range={SPAN_RANGE}
+              // With the Sun at rest every path is one full orbit and playback runs at a fixed rate, so the span changes nothing.
+              disabled={sunAtRest(view.pitchAU)}
+              note={sunAtRest(view.pitchAU) ? REST_SPAN_NOTE : undefined}
               value={view.spanYears}
               onChange={onSpan}
               onCommit={onSliderCommit}
@@ -173,7 +174,9 @@ function Slider({
   label,
   valueText,
   valueColor,
+  note,
   range,
+  disabled = false,
   value,
   onChange,
   onCommit,
@@ -182,6 +185,9 @@ function Slider({
   label: string;
   valueText: string;
   valueColor: string;
+  /** Shown beside the label. */
+  note?: string;
+  disabled?: boolean;
   range: { min: number; max: number; step: number };
   value: number;
   onChange: (value: number) => void;
@@ -190,6 +196,8 @@ function Slider({
   // React's onChange fires on every input event; the native change event fires only once the value is let go of.
   const inputRef = useRef<HTMLInputElement>(null);
   const commit = useEffectEvent(onCommit);
+  // The note, which says why, stays at full strength.
+  const dimmed = disabled ? "opacity-50" : "";
   useEffect(() => {
     const input = inputRef.current!;
     const onNativeChange = () => commit();
@@ -200,10 +208,17 @@ function Slider({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex justify-between gap-2 text-xs">
-        <label htmlFor={id} className="font-medium text-slate-300">
-          {label}
-        </label>
-        <span className={`shrink-0 font-mono font-semibold tabular-nums ${valueColor}`}>{valueText}</span>
+        <span className="flex items-baseline gap-2">
+          <label htmlFor={id} className={`font-medium text-slate-300 ${dimmed}`}>
+            {label}
+          </label>
+          {note && (
+            <span id={`${id}-note`} className="pr-0.5 font-medium text-slate-400 italic">
+              {note}
+            </span>
+          )}
+        </span>
+        <span className={`shrink-0 font-mono font-semibold tabular-nums ${valueColor} ${dimmed}`}>{valueText}</span>
       </div>
       <input
         ref={inputRef}
@@ -214,8 +229,10 @@ function Slider({
         step={range.step}
         value={value}
         aria-valuetext={valueText}
+        aria-describedby={note ? `${id}-note` : undefined}
+        disabled={disabled}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="my-1.5 w-full"
+        className={`my-1.5 w-full ${dimmed}`}
       />
     </div>
   );
