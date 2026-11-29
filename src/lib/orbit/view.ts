@@ -85,7 +85,7 @@ export function formatKms(kms: number): string {
   return `${kms >= 100 ? kms.toFixed(0) : kms.toFixed(1)} km/s`;
 }
 
-export function isPlanetVisible(view: ViewState, planet: PlanetConfig): boolean {
+export function isPlanetVisible(view: Pick<ViewState, "showInnerPlanets" | "showOuterPlanets">, planet: PlanetConfig): boolean {
   return planet.group === "inner" ? view.showInnerPlanets : view.showOuterPlanets;
 }
 

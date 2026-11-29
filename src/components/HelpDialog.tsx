@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { REST_YEARS_PER_SECOND, SPAN_RANGE } from "@/lib/orbit/constants";
+import { MAX_ORBITS_PER_SECOND, REST_YEARS_PER_SECOND, SPAN_RANGE, SWEEP_SECONDS } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
@@ -239,6 +239,10 @@ export function HelpDialog({
                   <li>
                     <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
                     the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
+                    Playback crosses the span in {SWEEP_SECONDS} s, or more slowly when that would spin a body shown
+                    more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So
+                    showing the Moon or the inner planets slows it at longer spans, and a note after the counter says
+                    which body.
                   </li>
                   <li>
                     <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the

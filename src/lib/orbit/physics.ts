@@ -3,6 +3,8 @@ import {
   AU_PER_YR_PER_KMS,
   auToUnits,
   GALACTIC_PITCH_AU,
+  MAX_ORBITS_PER_SECOND,
+  MOON_PERIOD_YR,
   MOON_VISUAL_RADIUS_UNITS,
   RADIUS_UNITS,
   REST_YEARS_PER_SECOND,
@@ -58,25 +60,45 @@ export function orbitOffset(
   return [c * u[0] + s * v[0], c * u[1] + s * v[1], c * u[2] + s * v[2]];
 }
 
-/** Playback speed scales with the span so one sweep takes `sweepSeconds`. */
-export function advancePhase(
-  phase: number,
-  dtSeconds: number,
-  spanYears: number,
-  sweepSeconds: number,
-): number {
-  return (phase + (dtSeconds * spanYears) / sweepSeconds) % spanYears;
+type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
+type PlaybackInputs = PhaseInputs & Pick<ViewState, "showMoon" | "showInnerPlanets" | "showOuterPlanets">;
+
+/** The body drawn with the shortest period (in Earth years): Earth, unless the Moon or a faster planet is shown. */
+export function fastestBody(view: PlaybackInputs): { name: string; periodYr: number } {
+  let body = view.showMoon ? { name: "the Moon", periodYr: MOON_PERIOD_YR } : { name: "Earth", periodYr: 1 };
+  for (const p of PLANETS) if (isPlanetVisible(view, p) && p.periodYr < body.periodYr) body = p;
+  return body;
 }
 
-type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
+function uncappedRate(view: PlaybackInputs): number {
+  return sunAtRest(view.pitchAU) ? REST_YEARS_PER_SECOND : view.spanYears / SWEEP_SECONDS;
+}
+
+function rateCap(view: PlaybackInputs): number {
+  return MAX_ORBITS_PER_SECOND * fastestBody(view).periodYr;
+}
 
 /**
- * Moves playback on by `dtSeconds`. With the Sun at rest the span plays no
- * part: playback runs at a fixed rate and never starts over.
+ * Earth years played a second. One sweep of the span takes `SWEEP_SECONDS`
+ * (with the Sun at rest, a year takes 1 / `REST_YEARS_PER_SECOND` s), slowed
+ * so the fastest body drawn never turns more than `MAX_ORBITS_PER_SECOND`.
  */
-export function advancePlayback(phase: number, dtSeconds: number, view: PhaseInputs): number {
-  if (sunAtRest(view.pitchAU)) return phase + dtSeconds * REST_YEARS_PER_SECOND;
-  return advancePhase(phase, dtSeconds, view.spanYears, SWEEP_SECONDS);
+export function playbackRate(view: PlaybackInputs): number {
+  return Math.min(uncappedRate(view), rateCap(view));
+}
+
+/** The name of the body playback is slowed for, or null when it runs at its usual rate. */
+export function playbackSlowedFor(view: PlaybackInputs): string | null {
+  return uncappedRate(view) > rateCap(view) ? fastestBody(view).name : null;
+}
+
+/**
+ * Moves playback on by `dtSeconds`, starting the span over at its end. With
+ * the Sun at rest the span plays no part, and playback never starts over.
+ */
+export function advancePlayback(phase: number, dtSeconds: number, view: PlaybackInputs): number {
+  const next = phase + dtSeconds * playbackRate(view);
+  return sunAtRest(view.pitchAU) ? next : next % view.spanYears;
 }
 
 /** Keeps the relative progress along the helix when the span changes. */

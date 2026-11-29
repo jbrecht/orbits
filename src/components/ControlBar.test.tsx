@@ -99,6 +99,20 @@ describe("ControlBar play button", () => {
     expect(playButton()).toHaveProperty("disabled", true);
     expect(playButton().getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("says which body playback is slowed for, and describes the button with it", () => {
+    renderBar({ view: { spanYears: 20, showMoon: true } });
+    expect(screen.getByText("Slowed for the Moon").id).toBe(playButton().getAttribute("aria-describedby"));
+  });
+
+  it.each([
+    ["at the default span", {}, true],
+    ["without a scene", { spanYears: 20, showMoon: true }, false],
+  ])("shows no note %s", (_, view, sceneAvailable) => {
+    renderBar({ view, sceneAvailable });
+    expect(screen.queryByText(/^Slowed for/)).toBeNull();
+    expect(playButton().hasAttribute("aria-describedby")).toBe(false);
+  });
 });
 
 describe("ControlBar View buttons", () => {

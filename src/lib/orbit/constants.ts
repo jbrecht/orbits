@@ -24,7 +24,9 @@ export const GALACTIC_PITCH_AU = 52.95;
 export const PITCH_RANGE = { min: 0, max: 60, step: 0.05 } as const;
 export const SPAN_RANGE = { min: 1, max: 100, step: 0.5 } as const;
 
-/** One sweep of the visible helix takes this long, whatever the span. */
+/** One sweep of the visible helix takes this long, unless that would turn a body faster than `MAX_ORBITS_PER_SECOND`. */
 export const SWEEP_SECONDS = 10;
+/** Faster than this (under 20 frames an orbit at 60 fps), a body jumps rather than moves; nearer half the frame rate it seems to turn backwards. */
+export const MAX_ORBITS_PER_SECOND = 3;
 /** With the Sun at rest there's no helix to sweep: playback runs at this fixed rate (Earth goes round in 5 s). */
 export const REST_YEARS_PER_SECOND = 0.2;
