@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneBounds, type Bounds } from "../cameraFit";
-import { RADIUS_UNITS } from "../constants";
+import { PLANETS } from "../bodies";
+import { RADIUS_UNITS, auToUnits } from "../constants";
 import { helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
-import { INITIAL_VIEW, PRESETS } from "../view";
-import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds } from "./OrbitCameraController";
+import { drawnPoints } from "../drawnPoints.testing";
+import { INITIAL_VIEW, PRESETS, isPlanetVisible, type ViewState } from "../view";
+import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
 
@@ -180,7 +182,7 @@ describe("viewAngles", () => {
     expect(viewAngles("angled", frame)).toEqual(DEFAULT_ANGLES[frame]);
   });
 
-  const VIEWS = ["angled", "alongPath", "side"] as const;
+  const VIEWS = ["angled", "side"] as const;
   it.each(VIEWS.flatMap((v) => (["lsr", "galactic"] as const).map((f) => [v, f] as const)))(
     "frames every corner of the box in the %s view, %s frame, over a short span and the longest helix",
     (cameraView, frame) => {
@@ -192,30 +194,87 @@ describe("viewAngles", () => {
       }
     },
   );
+});
 
-  // The axis behind the path's start is end-on from here; framing it would keep the rings small.
+describe("the views' fits", () => {
   // Heliocentric keeps the last moving frame's sky, so it's tried under each.
   const presetsBySky = PRESETS.flatMap((p) =>
     (["lsr", "galactic"] as const)
       .filter((sky) => (p.skyFrame ?? sky) === sky)
       .map((sky) => [p.skyFrame ? p.id : `${p.id} (${sky})`, sky, p.pitchAU] as const),
   );
-  it.each(presetsBySky.flatMap(([name, sky, pitchAU]) => [2, 100].map((span) => [name, span, sky, pitchAU] as const)))(
-    "fills the view with Earth's nearest orbit in Along Path at the %s preset over %s years",
-    (_, spanYears, frame, pitchAU) => {
-      const view = { ...INITIAL_VIEW, skyFrame: frame, pitchAU, spanYears };
-      controls.fitTo(viewBounds(view, "alongPath"), VIEWPORT, viewAngles("alongPath", frame));
-      camera.updateMatrixWorld();
-      const helix = helixFrame(pitchAU, spanYears);
-      const plane = orbitalPlane(frame);
-      let reach = 0;
-      for (let i = 0; i <= 400; i++) {
-        const years = i / 400;
-        const [x, y, z] = orbitOffset(plane, RADIUS_UNITS, years, 1);
-        const p = new THREE.Vector3(sunX(helix, years) + x, y, z).project(camera);
-        reach = Math.max(reach, Math.abs(p.y) / (FIT_FILL * VIEWPORT.visibleFraction));
-      }
-      expect(reach).toBeGreaterThan(0.5);
+  const bodies = [
+    ["Earth alone", {}],
+    ["the Moon", { showMoon: true }],
+    ["the inner planets", { showInnerPlanets: true }],
+    ["the outer planets", { showOuterPlanets: true }],
+    ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+  ] as const;
+  const cases = presetsBySky.flatMap(([name, skyFrame, pitchAU]) =>
+    [2, 100].flatMap((spanYears) =>
+      bodies.map(([shown, extra]) => [name, spanYears, shown, { ...INITIAL_VIEW, ...extra, skyFrame, pitchAU, spanYears }] as const),
+    ),
+  );
+
+  /**
+   * Fits the view (Along Path unless told otherwise) and returns, for each drawn point, how far toward the fitted
+   * area's nearest edge its centre lands (1 is on it), and whether its sphere
+   * stays inside: its centre at least its pad inside each side of the view.
+   */
+  function fitView(view: ViewState, cameraView: CameraView = "alongPath") {
+    controls.fitTo(viewBounds(view, cameraView), VIEWPORT, viewAngles(cameraView, view.skyFrame));
+    camera.updateMatrixWorld();
+    // The slopes of the fitted area's sides, from the camera's own projection.
+    const slopeX = FIT_FILL / camera.projectionMatrix.elements[0];
+    const slopeY = (FIT_FILL * VIEWPORT.visibleFraction) / camera.projectionMatrix.elements[5];
+    return drawnPoints(view).map(({ orbit, p, pad }) => {
+      const c = new THREE.Vector3(...p).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -c.z;
+      const inside = Math.min(
+        (slopeX * depth - Math.abs(c.x)) / Math.hypot(1, slopeX),
+        (slopeY * depth - Math.abs(c.y)) / Math.hypot(1, slopeY),
+      );
+      return { orbit, reach: Math.max(Math.abs(c.x) / (slopeX * depth), Math.abs(c.y) / (slopeY * depth)), clearance: inside - pad };
+    });
+  }
+
+  // Most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
+  // galactic sky with the inner planets (its path 0.69), and Earth's at rest (0.71–0.74). Earth alone in the
+  // galactic sky is framed by the ring of its orbit at the path's start, which sits nearer the camera than its
+  // first coil, so its path reaches 0.75 and the ring 0.98.
+  it.each(cases)("fills the view with the orbit that reaches farthest at the %s preset over %s years with %s", (_, __, ___, view) => {
+    const reach = new Map<string, number>();
+    for (const { orbit, reach: r } of fitView(view)) {
+      if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
+    }
+    expect(Math.max(...reach.values())).toBeGreaterThan(0.7);
+    expect(Math.max(...[...reach].filter(([orbit]) => orbit !== "ring").map(([, r]) => r))).toBeGreaterThan(0.65);
+  });
+
+  it.each(cases)("keeps every path and sphere inside the fitted area at the %s preset over %s years with %s", (_, __, ___, view) => {
+    // The fit samples each orbit 96 times, and its chords fall up to 0.05% of the radius inside the circle.
+    const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => auToUnits(p.radiusAU)));
+    let tightest = Infinity;
+    for (const { clearance } of fitView(view)) tightest = Math.min(tightest, clearance);
+    expect(tightest).toBeGreaterThan(-0.001 * largest);
+  });
+
+  it.each(cases)("keeps the camera on the axis line, behind the path, at the %s preset over %s years with %s", (_, __, ___, view) => {
+    fitView(view);
+    expect(Math.hypot(camera.position.y, camera.position.z)).toBeLessThan(1e-9);
+    expect(controls.target.y ** 2 + controls.target.z ** 2).toBeLessThan(1e-18);
+    for (const { p } of drawnPoints(view)) expect(camera.position.x).toBeLessThan(p[0]);
+  });
+
+  // A label is centred on its anchor, so with the anchor inside, the margin past the fitted area holds the label.
+  const views = ["angled", "alongPath", "side"] as const;
+  it.each(views.flatMap((v) => cases.filter(([, span]) => span === 2).map(([name, , shown, view]) => [v, name, shown, view] as const)))(
+    "keeps every label's anchor inside the fitted area in the %s view at the %s preset with %s",
+    (cameraView, _, __, view) => {
+      const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => auToUnits(p.radiusAU)));
+      let tightest = Infinity;
+      for (const { orbit, clearance } of fitView(view, cameraView)) if (orbit === "label") tightest = Math.min(tightest, clearance);
+      expect(tightest).toBeGreaterThan(-0.001 * largest);
     },
   );
 });
