@@ -44,6 +44,32 @@ export const PLANETS: readonly PlanetConfig[] = [
   { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", radiusAU: 30.047, periodYr: 164.79, phaseOffset: 3.7, sphereRadius: 0.6, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
 ];
 
+/** The Sun's glow, Earth's glow and the Moon's sphere, in world units. */
+export const SUN_GLOW_RADIUS = 1.55;
+export const EARTH_GLOW_RADIUS = 0.62;
+export const MOON_SPHERE_RADIUS = 0.18;
+/** Half the width of the ring that shows Earth's orbit around where the Sun is now. */
+export const EARTH_RING_HALF_WIDTH = 0.04;
+/** How far Jupiter's band and Saturn's rings reach from the planet's centre, in sphere radii. */
+export const JUPITER_BAND_OUTER = 1.42;
+export const SATURN_RINGS_OUTER = 2.35;
+
+/**
+ * Where each body's label is anchored, above its centre (the Sun's below), in
+ * world units. A label is centred on its anchor.
+ */
+export const SUN_LABEL_DROP = 1.75;
+export const EARTH_LABEL_LIFT = 1.05;
+export const MOON_LABEL_LIFT = 0.45;
+/** A planet's label sits this far above the top of its sphere. */
+export const PLANET_LABEL_GAP = 0.65;
+
+/** How far a planet's sphere, band or rings reach from its centre. */
+export function planetReach(p: PlanetConfig): number {
+  const scale = p.id === "saturn" ? SATURN_RINGS_OUTER : p.id === "jupiter" ? JUPITER_BAND_OUTER : 1;
+  return p.sphereRadius * scale;
+}
+
 export interface BodyLabelInfo {
   id: BodyId;
   name: string;

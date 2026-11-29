@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PLANETS } from "./bodies";
-import { fitBounds, sceneBounds, SPHERE_PAD, type Bounds, type FitOptions, type Vec3 } from "./cameraFit";
-import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { axisExtension, axisOverhang, helixFrame, orbitOffset, restAxisReach, sunX } from "./physics";
-import { orbitalPlane } from "./sky";
-import { INITIAL_VIEW, isPlanetVisible, type ViewState } from "./view";
+import { fitBounds, sceneBounds, type Bounds, type FitOptions, type Vec3 } from "./cameraFit";
+import { RADIUS_UNITS, auToUnits } from "./constants";
+import { drawnPoints } from "./drawnPoints.testing";
+import { axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
+import { INITIAL_VIEW, isPlanetVisible } from "./view";
 
 const OPTIONS: FitOptions = { theta: 0.52, phi: 1.18, fovDeg: 45, aspect: 1.6, visibleFraction: 0.8, fill: 0.92 };
 
@@ -35,29 +35,6 @@ function cameraAt(target: Vec3, distance: number, o: FitOptions): THREE.Perspect
   return camera;
 }
 
-/** Points along every path the view draws, with the room each body's sphere needs around them. */
-function pathPoints(view: ViewState, samples = 4000): { p: Vec3; pad: number }[] {
-  const frame = helixFrame(view.pitchAU, view.spanYears);
-  const plane = orbitalPlane(view.skyFrame);
-  const points: { p: Vec3; pad: number }[] = [];
-  for (let i = 0; i <= samples; i++) {
-    const years = (i / samples) * view.spanYears;
-    const sun = sunX(frame, years);
-    const earth = orbitOffset(plane, RADIUS_UNITS, years, 1);
-    points.push({ p: [sun + earth[0], earth[1], earth[2]], pad: SPHERE_PAD });
-    if (view.showMoon) {
-      const moon = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, years, MOON_PERIOD_YR);
-      points.push({ p: [sun + earth[0] + moon[0], earth[1] + moon[1], earth[2] + moon[2]], pad: SPHERE_PAD });
-    }
-    for (const planet of PLANETS) {
-      if (!isPlanetVisible(view, planet)) continue;
-      const o = orbitOffset(plane, auToUnits(planet.radiusAU), years, planet.periodYr, planet.phaseOffset);
-      points.push({ p: [sun + o[0], o[1], o[2]], pad: SPHERE_PAD });
-    }
-  }
-  return points;
-}
-
 describe("sceneBounds", () => {
   const outer = { ...INITIAL_VIEW, showOuterPlanets: true };
   const all = { ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true };
@@ -71,12 +48,12 @@ describe("sceneBounds", () => {
       ["every body over 2 years", all],
       ["every body over 100 years at galactic speed", { ...all, pitchAU: 52.95, spanYears: 100 }],
       ["the Sun at rest", { ...all, pitchAU: 0 }],
-    ])(`covers every tilted path in %s, with room for its spheres (${skyFrame})`, (_, view) => {
+    ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
       const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => auToUnits(p.radiusAU)));
       for (const b of [sceneBounds(v), sceneBounds(v, false)]) {
-        for (const { p, pad } of pathPoints(v)) {
+        for (const { p, pad } of drawnPoints(v)) {
           for (let axis = 0; axis < 3; axis++) {
             expect(p[axis] - pad).toBeGreaterThanOrEqual(b.min[axis] - slack);
             expect(p[axis] + pad).toBeLessThanOrEqual(b.max[axis] + slack);
@@ -190,7 +167,7 @@ describe("fitBounds", () => {
           tightest = Math.max(tightest, Math.abs(q.x) / xLimit, Math.abs(q.y) / yLimit);
         }
       }
-      // Not quite 1: the fit allows for each sphere a little generously.
+      // Not quite 1: a point moved its pad along right or up falls just short of its sphere's edge on screen.
       expect(tightest).toBeGreaterThan(0.85);
     });
 

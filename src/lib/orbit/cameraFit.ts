@@ -1,4 +1,15 @@
-import { PLANETS } from "./bodies";
+import {
+  EARTH_GLOW_RADIUS,
+  EARTH_LABEL_LIFT,
+  EARTH_RING_HALF_WIDTH,
+  MOON_LABEL_LIFT,
+  MOON_SPHERE_RADIUS,
+  PLANET_LABEL_GAP,
+  PLANETS,
+  SUN_GLOW_RADIUS,
+  SUN_LABEL_DROP,
+  planetReach,
+} from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
 import { axisOverhang, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
@@ -22,49 +33,86 @@ export interface FitPoint {
   pad: number;
 }
 
-/** Room for the bodies' spheres around their paths. Saturn's rings reach farthest: 2.35 × its 0.78 radius. */
-export const SPHERE_PAD = 1.85;
 const ARC_SAMPLES = 96;
 
 /**
- * A box around everything the helix group draws for this view: the Sun's axis
- * and arrow, and each visible path. A path shorter than one orbit only covers
- * its arc, so a short span with the outer planets isn't framed as full circles.
- * With the Sun at rest every path is one full orbit and there's no arrow, and
- * the box carries the points it was made from, for the camera to fit.
+ * A box around everything drawn for this view: the Sun's axis and arrow, each
+ * visible path, the bodies' spheres on them and their labels' anchors, and the
+ * ring of Earth's orbit that moves with the Sun. A path shorter than one orbit
+ * only covers its arc, so a short span with the outer planets isn't framed as
+ * full circles. A label reaches past its anchor by about half its height, which
+ * the margin `FIT_FILL` leaves holds.
+ * With `samplePoints` (by default with the Sun at rest), the box also carries the
+ * points it was made from, for the camera to fit in place of its corners.
  * Without `axisBehind`, the box leaves out the axis behind the path's start:
  * looking down the path from behind, it's end-on and shows nothing, and
  * framing it would keep the nearest orbits small.
  */
-export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
+export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = sunAtRest(view.pitchAU)): Bounds {
   const atRest = sunAtRest(view.pitchAU);
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const plane = orbitalPlane(view.skyFrame);
   const xReach = atRest ? restAxisReach(view) : frame.totalLength / 2 + axisOverhang(frame.totalLength);
-  const xMin = axisBehind ? -xReach : -frame.totalLength / 2;
-  const bounds: Bounds = { min: [xMin, -SPHERE_PAD, -SPHERE_PAD], max: [xReach, SPHERE_PAD, SPHERE_PAD] };
-  // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere.
-  const points: FitPoint[] | undefined = atRest
+  const xMin = axisBehind ? -xReach : frame.xStart;
+  const bounds: Bounds = {
+    min: [Math.min(xMin, frame.xStart - SUN_GLOW_RADIUS), -SUN_GLOW_RADIUS, -SUN_GLOW_RADIUS],
+    max: [xReach, SUN_GLOW_RADIUS, SUN_GLOW_RADIUS],
+  };
+  // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts.
+  const points: FitPoint[] | undefined = samplePoints
     ? [
         { p: [xMin, 0, 0], pad: 0 },
         { p: [xReach, 0, 0], pad: 0 },
-        { p: [0, 0, 0], pad: SPHERE_PAD },
+        { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS },
       ]
     : undefined;
+  const sunEnd = atRest ? frame.xStart : frame.xStart + frame.totalLength;
+  for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0);
 
-  const earthPad = SPHERE_PAD + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
+  // With the Moon on, Earth's room covers the Moon, and its label, wherever it is around Earth.
+  const earthPad = view.showMoon ? Math.max(EARTH_GLOW_RADIUS, MOON_VISUAL_RADIUS_UNITS + MOON_SPHERE_RADIUS) : EARTH_GLOW_RADIUS;
+  const earthLabels: Label[] = [{ lift: EARTH_LABEL_LIFT, pad: 0 }];
+  if (view.showMoon) earthLabels.push({ lift: MOON_LABEL_LIFT, pad: MOON_VISUAL_RADIUS_UNITS });
   const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
-  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, 0, span(1), earthPad);
+  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, 0, span(1), earthPad, earthLabels);
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
-    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, span(p.periodYr), SPHERE_PAD);
+    const labels = [{ lift: p.sphereRadius + PLANET_LABEL_GAP, pad: 0 }];
+    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, span(p.periodYr), planetReach(p), labels);
+  }
+  // The ring reaches farthest back where the Sun's path starts and farthest forward where it ends.
+  if (!atRest) {
+    for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane);
   }
   if (points) bounds.points = points;
   return bounds;
 }
 
+function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane) {
+  for (let i = 0; i < ARC_SAMPLES; i++) {
+    const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
+    offset[0] += x;
+    addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH);
+  }
+}
+
+function addPoint(bounds: Bounds, points: FitPoint[] | undefined, p: Vec3, pad: number) {
+  points?.push({ p, pad });
+  for (let axis = 0; axis < 3; axis++) {
+    bounds.min[axis] = Math.min(bounds.min[axis], p[axis] - pad);
+    bounds.max[axis] = Math.max(bounds.max[axis], p[axis] + pad);
+  }
+}
+
+/** A label's anchor, `lift` above a body, with room `pad` around it for wherever the label may be. */
+interface Label {
+  lift: number;
+  pad: number;
+}
+
 /**
- * Grows `bounds` to cover a path over the span, plus `pad`. Along the Sun's
+ * Grows `bounds` to cover a path over the span, plus `pad`, and the labels'
+ * anchors all along it. Along the Sun's
  * path a body gets one period further each orbit, so its path reaches farthest
  * back in its first orbit and farthest forward in its last; across the path,
  * any one orbit reaches as far as all of them. Sampling the first and last
@@ -80,6 +128,7 @@ function addPath(
   phaseOffset: number,
   spanYears: number,
   pad: number,
+  labels: Label[],
 ) {
   const window = Math.min(periodYr, spanYears);
   for (const start of window < spanYears ? [0, spanYears - window] : [0]) {
@@ -87,11 +136,8 @@ function addPath(
       const years = start + (i / ARC_SAMPLES) * window;
       const offset = orbitOffset(plane, radius, years, periodYr, phaseOffset);
       offset[0] += sunX(frame, years);
-      points?.push({ p: offset, pad });
-      for (let axis = 0; axis < 3; axis++) {
-        bounds.min[axis] = Math.min(bounds.min[axis], offset[axis] - pad);
-        bounds.max[axis] = Math.max(bounds.max[axis], offset[axis] + pad);
-      }
+      addPoint(bounds, points, offset, pad);
+      for (const label of labels) addPoint(bounds, points, [offset[0], offset[1] + label.lift, offset[2]], label.pad);
     }
   }
 }
@@ -129,13 +175,16 @@ export function fitBounds(bounds: Bounds, o: FitOptions): { target: Vec3; distan
   const tanH = tanHalf * o.aspect;
 
   let distance = 0;
-  // A point's pad is a sphere around it: its near side, pad closer to the camera, must fit too.
+  // A point's pad is a sphere around it, which fits when its centre is at least
+  // `pad` inside each side of the view: a plane through the camera at slope `tan`.
+  const padH = Math.sqrt(1 + tanH * tanH);
+  const padV = Math.sqrt(1 + tanV * tanV);
   const fit = (c: Vec3, pad: number) => {
-    const towardCamera = dot(c, back) + pad;
+    const towardCamera = dot(c, back);
     distance = Math.max(
       distance,
-      towardCamera + (Math.abs(dot(c, right)) + pad) / tanH,
-      towardCamera + (Math.abs(dot(c, up)) + pad) / tanV,
+      towardCamera + (Math.abs(dot(c, right)) + pad * padH) / tanH,
+      towardCamera + (Math.abs(dot(c, up)) + pad * padV) / tanV,
     );
   };
   if (bounds.points) {

@@ -1,5 +1,19 @@
 import * as THREE from "three";
-import { PLANETS, type BodyId, type PlanetConfig } from "../bodies";
+import {
+  EARTH_GLOW_RADIUS,
+  EARTH_LABEL_LIFT,
+  EARTH_RING_HALF_WIDTH,
+  JUPITER_BAND_OUTER,
+  MOON_LABEL_LIFT,
+  MOON_SPHERE_RADIUS,
+  PLANET_LABEL_GAP,
+  PLANETS,
+  SATURN_RINGS_OUTER,
+  SUN_GLOW_RADIUS,
+  SUN_LABEL_DROP,
+  type BodyId,
+  type PlanetConfig,
+} from "../bodies";
 import {
   MOON_PERIOD_YR,
   MOON_VISUAL_RADIUS_UNITS,
@@ -166,7 +180,7 @@ export class OrbitScene {
     this.sunGroup.add(
       new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
       new THREE.Mesh(
-        new THREE.SphereGeometry(1.55, 32, 32),
+        new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32),
         new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 }),
       ),
     );
@@ -184,7 +198,7 @@ export class OrbitScene {
         }),
       ),
       new THREE.Mesh(
-        new THREE.SphereGeometry(0.62, 24, 24),
+        new THREE.SphereGeometry(EARTH_GLOW_RADIUS, 24, 24),
         new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.25 }),
       ),
     );
@@ -192,7 +206,7 @@ export class OrbitScene {
 
     this.moonGroup.add(
       new THREE.Mesh(
-        new THREE.SphereGeometry(0.18, 20, 20),
+        new THREE.SphereGeometry(MOON_SPHERE_RADIUS, 20, 20),
         new THREE.MeshStandardMaterial({
           color: 0xe2e8f0,
           emissive: 0x64748b,
@@ -215,7 +229,7 @@ export class OrbitScene {
 
     // Earth's orbit around where the Sun is now, in the tilted orbital plane.
     this.movingPlaneRing = new THREE.Mesh(
-      new THREE.RingGeometry(RADIUS_UNITS - 0.04, RADIUS_UNITS + 0.04, 64),
+      new THREE.RingGeometry(RADIUS_UNITS - EARTH_RING_HALF_WIDTH, RADIUS_UNITS + EARTH_RING_HALF_WIDTH, 64),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }),
     );
     this.orientRing();
@@ -330,7 +344,7 @@ export class OrbitScene {
 
     if (config.id === "jupiter") {
       const band = new THREE.Mesh(
-        new THREE.RingGeometry(config.sphereRadius * 1.25, config.sphereRadius * 1.42, 48),
+        new THREE.RingGeometry(config.sphereRadius * 1.25, config.sphereRadius * JUPITER_BAND_OUTER, 48),
         new THREE.MeshBasicMaterial({ color: 0xfdba74, side: THREE.DoubleSide, transparent: true, opacity: 0.32 }),
       );
       band.rotation.x = Math.PI * 0.45;
@@ -339,7 +353,7 @@ export class OrbitScene {
 
     if (config.id === "saturn") {
       const rings = new THREE.Mesh(
-        new THREE.RingGeometry(config.sphereRadius * 1.35, config.sphereRadius * 2.35, 64),
+        new THREE.RingGeometry(config.sphereRadius * 1.35, config.sphereRadius * SATURN_RINGS_OUTER, 64),
         new THREE.MeshBasicMaterial({ color: 0xfde68a, side: THREE.DoubleSide, transparent: true, opacity: 0.62 }),
       );
       rings.rotation.x = Math.PI * 0.38;
@@ -486,7 +500,7 @@ export class OrbitScene {
       const mz = ez + dz;
       this.moonGroup.position.set(mx, my, mz);
       setTether(this.moonTether, earthX, ey, ez, mx, my, mz);
-      this.placeLabel("moon", mx, my + 0.45, mz);
+      this.placeLabel("moon", mx, my + MOON_LABEL_LIFT, mz);
     } else {
       this.hideLabel("moon");
     }
@@ -502,11 +516,11 @@ export class OrbitScene {
       const [px, py, pz] = orbitOffset(plane, auToUnits(config.radiusAU), this.phase, config.periodYr, config.phaseOffset);
       group.position.set(x + px, py, pz);
       setTether(tether, x, 0, 0, x + px, py, pz);
-      this.placeLabel(config.id, x + px, py + config.sphereRadius + 0.65, pz);
+      this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
     }
 
-    this.placeLabel("sun", x, -1.75, 0);
-    this.placeLabel("earth", earthX, ey + 1.05, ez);
+    this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
+    this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
     this.placeApexLabel();
     this.applyLabels();
 

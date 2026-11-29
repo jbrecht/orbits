@@ -43,11 +43,13 @@ export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
  * The box a fit looking from `cameraView` frames (null: from wherever the
  * camera is). Along Path leaves out the axis behind the path's start, which it
  * sees end-on, and centres the box on the axis, so the camera sits on the axis
- * line rather than beside it, where the line would streak across the view.
+ * line rather than beside it, where the line would streak across the view. It
+ * fits the paths' sampled points rather than the box's corners: seen end-on,
+ * the corners reach about √2 times as far from the axis as the rings do.
  */
 export function viewBounds(view: ViewState, cameraView: CameraView | null): Bounds {
   if (cameraView !== "alongPath") return sceneBounds(view);
-  const b = sceneBounds(view, false);
+  const b = sceneBounds(view, false, true);
   for (const axis of [1, 2]) {
     const reach = Math.max(-b.min[axis], b.max[axis]);
     b.min[axis] = -reach;
