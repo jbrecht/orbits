@@ -3,6 +3,7 @@ import { PLANETS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import {
   CIRCUMFERENCE_AU,
+  MAX_ORBITS_PER_SECOND,
   MOON_PERIOD_YR,
   MOON_VISUAL_RADIUS_UNITS,
   ORBIT_RADIUS_AU,
@@ -12,11 +13,13 @@ import {
   auToUnits,
 } from "./constants";
 import {
-  advancePhase,
   advancePlayback,
   axialScale,
   axisExtension,
   carryPhase,
+  fastestBody,
+  playbackRate,
+  playbackSlowedFor,
   restAxisReach,
   helixFrame,
   orbitOffset,
@@ -184,21 +187,52 @@ describe("orbits in the ecliptic", () => {
 });
 
 describe("playback", () => {
-  it.each([1, 2, 100])("sweeps a %s-year span in SWEEP_SECONDS", (span) => {
-    expect(advancePhase(0, SWEEP_SECONDS / 2, span, SWEEP_SECONDS)).toBeCloseTo(span / 2);
+  const earthOnly = { ...INITIAL_VIEW, showMoon: false, showInnerPlanets: false, showOuterPlanets: false };
+  const mercury = PLANETS.find((p) => p.id === "mercury")!;
+
+  it.each([1, 2, 30])("sweeps a %s-year span in SWEEP_SECONDS while Earth turns slowly enough", (spanYears) => {
+    expect(advancePlayback(0, SWEEP_SECONDS / 2, { ...earthOnly, spanYears })).toBeCloseTo(spanYears / 2);
   });
 
   it("wraps back to the start of the span", () => {
-    expect(advancePhase(9, SWEEP_SECONDS * 0.2, 10, SWEEP_SECONDS)).toBeCloseTo(1);
+    expect(advancePlayback(9, SWEEP_SECONDS * 0.2, { ...earthOnly, spanYears: 10 })).toBeCloseTo(1);
   });
 
-  it("sweeps the span as above while the Sun moves", () => {
-    expect(advancePlayback(9, SWEEP_SECONDS * 0.2, { pitchAU: 4.11, spanYears: 10 })).toBeCloseTo(1);
+  it("leaves the default span's speed alone, even with the Moon shown", () => {
+    expect(playbackRate({ ...INITIAL_VIEW, showMoon: true })).toBeCloseTo(INITIAL_VIEW.spanYears / SWEEP_SECONDS);
+    expect(playbackSlowedFor({ ...INITIAL_VIEW, showMoon: true })).toBeNull();
+  });
+
+  it.each([
+    ["Earth", earthOnly, 1],
+    ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercury.periodYr],
+    ["the Moon", { ...earthOnly, showInnerPlanets: true, showMoon: true }, MOON_PERIOD_YR],
+  ])("slows a 100-year span so %s turns at most MAX_ORBITS_PER_SECOND", (name, view, periodYr) => {
+    expect(fastestBody(view)).toMatchObject({ name, periodYr });
+    const rate = playbackRate({ ...view, spanYears: 100 });
+    expect(rate).toBeLessThan(100 / SWEEP_SECONDS);
+    expect(rate / periodYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+    expect(playbackSlowedFor({ ...view, spanYears: 100 })).toBe(name);
+  });
+
+  it("says playback is slowed only once the cap applies", () => {
+    expect(playbackSlowedFor({ ...earthOnly, spanYears: 30 })).toBeNull();
+    expect(playbackSlowedFor({ ...earthOnly, spanYears: 30.5 })).toBe("Earth");
+  });
+
+  it("isn't slowed by the outer planets, which all turn slower than Earth", () => {
+    expect(fastestBody({ ...earthOnly, showOuterPlanets: true }).name).toBe("Earth");
   });
 
   it.each([1, 2, 100])("with the Sun at rest, runs at a year every 5 s past the end of a %s-year span", (spanYears) => {
     expect(REST_YEARS_PER_SECOND).toBe(0.2);
-    expect(advancePlayback(spanYears - 0.1, 5, { pitchAU: 0, spanYears })).toBeCloseTo(spanYears + 0.9);
+    expect(advancePlayback(spanYears - 0.1, 5, { ...earthOnly, pitchAU: 0, spanYears })).toBeCloseTo(spanYears + 0.9);
+  });
+
+  it("with the Sun at rest, plays at REST_YEARS_PER_SECOND even with the Moon shown, which keeps it under the cap", () => {
+    expect(playbackRate({ ...earthOnly, pitchAU: 0, showMoon: true })).toBe(REST_YEARS_PER_SECOND);
+    expect(playbackSlowedFor({ ...earthOnly, pitchAU: 0, showMoon: true })).toBeNull();
+    expect(REST_YEARS_PER_SECOND / MOON_PERIOD_YR).toBeLessThanOrEqual(MAX_ORBITS_PER_SECOND);
   });
 
   it("keeps relative progress when the span changes", () => {

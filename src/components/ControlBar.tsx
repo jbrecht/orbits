@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from "react";
 import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
-import { axialScale, sunSpeedKms } from "@/lib/orbit/physics";
+import { axialScale, playbackSlowedFor, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { CUSTOM_FRAME_NAME, formatKms, PRESETS, sunAtRest, type PresetId, type ViewState } from "@/lib/orbit/view";
 
@@ -57,6 +57,7 @@ export function ControlBar({
   const kms = sunSpeedKms(view.pitchAU);
   // Without a scene nothing moves, so the disabled button mustn't claim it's playing.
   const playing = sceneAvailable && view.isPlaying;
+  const slowedFor = sceneAvailable ? playbackSlowedFor(view) : null;
 
   return (
     <footer
@@ -121,10 +122,16 @@ export function ControlBar({
                 aria-pressed={playing}
                 title={`Play/Pause (${SHORTCUT_KEYS.togglePlay})`}
                 aria-keyshortcuts={SHORTCUT_KEYS.togglePlay}
+                aria-describedby={slowedFor ? "playback-note" : undefined}
               >
                 <PlayPauseIcon playing={playing} />
               </button>
-              <span ref={elapsedRef} role="timer" className="ml-1.5 font-mono text-xs text-slate-300 tabular-nums" />
+              <span ref={elapsedRef} role="timer" className="ml-1.5 inline-block min-w-[13ch] font-mono text-xs text-slate-300 tabular-nums" />
+              {slowedFor && (
+                <span id="playback-note" className="ml-1.5 text-xs font-medium text-slate-400 italic">
+                  Slowed for {slowedFor}
+                </span>
+              )}
             </div>
           </div>
         </div>
