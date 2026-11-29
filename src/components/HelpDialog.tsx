@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MAX_ORBITS_PER_SECOND, REST_YEARS_PER_SECOND, SPAN_RANGE, SWEEP_SECONDS } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
@@ -21,10 +21,18 @@ const Code = ({ children, nowrap }: { children: ReactNode; nowrap?: boolean }) =
 
 /**
  * A native modal <dialog>: the browser traps focus, closes it on Escape and
- * returns focus to the Help button. Every way of closing it goes through the
+ * returns focus to where it was. Every way of closing it goes through the
  * dialog's own `close` event, which reports back through `onClose`.
  */
-export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function HelpDialog({
+  open,
+  openedByKeyboard,
+  onClose,
+}: {
+  open: boolean;
+  openedByKeyboard: boolean;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -51,11 +59,24 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
     const dialog = ref.current!;
     if (open && !dialog.open) {
       dialog.showModal();
+      const close = closeRef.current!;
+      // Safari rings an element a script focuses after a click, since clicking a
+      // button doesn't focus it (and it ignores `focusVisible: false`). So after a
+      // click the ring stays off until a key is pressed, as in Chrome, which
+      // ignores keys held with Cmd, Ctrl or Option. Option-Tab still counts:
+      // it's how Safari tabs to buttons.
+      if (openedByKeyboard) delete close.dataset.quietRing;
+      else close.dataset.quietRing = "";
       // The browser would focus the scroll area first when the content overflows.
-      closeRef.current!.focus();
+      close.focus();
     }
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, openedByKeyboard]);
+
+  const ringOn = (e: KeyboardEvent<HTMLDialogElement>) => {
+    if ((e.metaKey || e.ctrlKey || e.altKey) && e.key !== "Tab") return;
+    delete closeRef.current!.dataset.quietRing;
+  };
 
   const galactic = skyPreset("galactic");
   const lsr = skyPreset("lsr");
@@ -66,6 +87,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
       ref={ref}
       aria-labelledby="help-title"
       onClose={onClose}
+      onKeyDown={ringOn}
       // Only presses on the backdrop land on the <dialog> itself. Checking both
       // ends keeps a drag from inside the panel (e.g. its scrollbar) open.
       onMouseDown={(e) => {

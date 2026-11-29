@@ -192,6 +192,55 @@ describe("shortcuts", () => {
   });
 });
 
+describe("Help's Close button", () => {
+  const helpButton = () => screen.getByRole("button", { name: "Help" });
+  const closeButton = () => screen.getByRole("button", { name: "Close Help" });
+  const ringQuiet = () => closeButton().hasAttribute("data-quiet-ring");
+  const closeHelp = () => act(() => helpDialog().close());
+
+  it("is focused with its ring quiet after a click, until a key is pressed", async () => {
+    await renderPage();
+    fireEvent.click(helpButton(), { detail: 1 });
+    expect(helpDialog().open).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(ringQuiet()).toBe(true);
+
+    // As when the window loses focus: Safari would ring Close again when it comes back.
+    fireEvent.blur(closeButton());
+    expect(ringQuiet()).toBe(true);
+
+    fireEvent.keyDown(closeButton(), { key: "Shift" });
+    expect(ringQuiet()).toBe(false);
+  });
+
+  it("stays quiet through keys held with Cmd, Ctrl or Option, except Option-Tab", async () => {
+    await renderPage();
+    fireEvent.click(helpButton(), { detail: 1 });
+    fireEvent.keyDown(closeButton(), { key: "Meta", metaKey: true });
+    fireEvent.keyDown(closeButton(), { key: "c", metaKey: true });
+    fireEvent.keyDown(closeButton(), { key: "Control", ctrlKey: true });
+    fireEvent.keyDown(closeButton(), { key: "Alt", altKey: true });
+    expect(ringQuiet()).toBe(true);
+
+    fireEvent.keyDown(closeButton(), { key: "Tab", altKey: true });
+    expect(ringQuiet()).toBe(false);
+  });
+
+  it.each([
+    ["the ? key", () => press("?")],
+    ["Enter or Space on the Help button", () => fireEvent.click(helpButton(), { detail: 0 })],
+  ])("is focused with its ring on when Help opens with %s, even after a click opened it before", async (_, open) => {
+    await renderPage();
+    fireEvent.click(helpButton(), { detail: 1 });
+    closeHelp();
+
+    open();
+    expect(helpDialog().open).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+    expect(ringQuiet()).toBe(false);
+  });
+});
+
 describe("without WebGL 2", () => {
   it("says so, creates no scene and disables playback and camera buttons", async () => {
     await renderPage({ webgl: false });
