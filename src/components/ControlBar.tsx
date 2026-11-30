@@ -3,7 +3,15 @@ import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { axialScale, playbackSlowedFor, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import { CUSTOM_FRAME_NAME, formatKms, PRESETS, sunAtRest, type PresetId, type ViewState } from "@/lib/orbit/view";
+import {
+  CUSTOM_FRAME_NAME,
+  formatKms,
+  formatPlaybackSpeed,
+  PRESETS,
+  sunAtRest,
+  type PresetId,
+  type ViewState,
+} from "@/lib/orbit/view";
 
 export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames";
 
@@ -27,6 +35,8 @@ interface ControlBarProps {
   /** Called once a slider's new value is let go of: on pointer release, or after each keyboard step. */
   onSliderCommit: () => void;
   onTogglePlay: () => void;
+  /** Steps the playback speed up (1) or down (−1), going round at the ends. */
+  onStepSpeed: (by: 1 | -1) => void;
   /** The view the camera is at, or null once it's been turned away. */
   cameraView: CameraView | null;
   onCameraView: (view: CameraView) => void;
@@ -50,6 +60,7 @@ export function ControlBar({
   onSpan,
   onSliderCommit,
   onTogglePlay,
+  onStepSpeed,
   cameraView,
   onCameraView,
   onToggle,
@@ -117,7 +128,7 @@ export function ControlBar({
                 type="button"
                 onClick={onTogglePlay}
                 disabled={!sceneAvailable}
-                className={`${BUTTON} ${IDLE} inline-flex w-10 justify-center text-slate-200`}
+                className={`${BUTTON} ${IDLE} inline-flex w-10 shrink-0 justify-center text-slate-200`}
                 aria-label="Play"
                 aria-pressed={playing}
                 title={`Play/Pause (${SHORTCUT_KEYS.togglePlay})`}
@@ -126,9 +137,26 @@ export function ControlBar({
               >
                 <PlayPauseIcon playing={playing} />
               </button>
-              <span ref={elapsedRef} role="timer" className="ml-1.5 inline-block min-w-[13ch] font-mono text-xs text-slate-300 tabular-nums" />
+              <span ref={elapsedRef} role="timer" className="inline-block min-w-[13ch] font-mono text-xs text-slate-300 tabular-nums" />
+              <button
+                type="button"
+                onClick={(e) => onStepSpeed(e.shiftKey ? -1 : 1)}
+                disabled={!sceneAvailable}
+                className={`${BUTTON} ${IDLE} inline-flex items-center px-2 whitespace-nowrap`}
+                title={`Playback speed: click for faster, Shift-click for slower (${SHORTCUT_KEYS.slower} and ${SHORTCUT_KEYS.faster})`}
+                aria-keyshortcuts={`${SHORTCUT_KEYS.slower} ${SHORTCUT_KEYS.faster}`}
+                aria-describedby={slowedFor ? "playback-note" : undefined}
+              >
+                {/* Fixed width, since ¼ and ½ are wider than the digits and would move the note as it steps. */}
+                <span className="inline-block w-[1.75em] text-right font-semibold text-slate-200">
+                  {formatPlaybackSpeed(view.playbackSpeed)}
+                </span>
+                &nbsp;<span className="font-medium text-slate-400">speed</span>
+                {/* After the visible text, so the name contains it (label in name). */}
+                <span className="sr-only"> of playback</span>
+              </button>
               {slowedFor && (
-                <span id="playback-note" className="ml-1.5 text-xs font-medium text-slate-400 italic">
+                <span id="playback-note" className="text-xs font-medium whitespace-nowrap text-slate-400 italic">
                   Slowed for {slowedFor}
                 </span>
               )}

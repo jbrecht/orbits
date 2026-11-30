@@ -61,7 +61,7 @@ export function orbitOffset(
 }
 
 type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
-type PlaybackInputs = PhaseInputs & Pick<ViewState, "showMoon" | "showInnerPlanets" | "showOuterPlanets">;
+type PlaybackInputs = PhaseInputs & Pick<ViewState, "playbackSpeed" | "showMoon" | "showInnerPlanets" | "showOuterPlanets">;
 
 /** The body drawn with the shortest period (in Earth years): Earth, unless the Moon or a faster planet is shown. */
 export function fastestBody(view: PlaybackInputs): { name: string; periodYr: number } {
@@ -79,17 +79,20 @@ function rateCap(view: PlaybackInputs): number {
 }
 
 /**
- * Earth years played a second. One sweep of the span takes `SWEEP_SECONDS`
- * (with the Sun at rest, a year takes 1 / `REST_YEARS_PER_SECOND` s), slowed
- * so the fastest body drawn never turns more than `MAX_ORBITS_PER_SECOND`.
+ * Earth years played a second. At 1× one sweep of the span takes
+ * `SWEEP_SECONDS` (with the Sun at rest, a year takes 1 / `REST_YEARS_PER_SECOND` s),
+ * slowed so the fastest body drawn never turns more than `MAX_ORBITS_PER_SECOND`.
+ * Other speeds scale that, so a slower one always slows what 1× plays, and a
+ * faster one stops at the cap.
  */
 export function playbackRate(view: PlaybackInputs): number {
-  return Math.min(uncappedRate(view), rateCap(view));
+  const cap = rateCap(view);
+  return Math.min(Math.min(uncappedRate(view), cap) * view.playbackSpeed, cap);
 }
 
-/** The name of the body playback is slowed for, or null when it runs at its usual rate. */
+/** The name of the body playback is slowed for, or null when it runs at the speed chosen. */
 export function playbackSlowedFor(view: PlaybackInputs): string | null {
-  return uncappedRate(view) > rateCap(view) ? fastestBody(view).name : null;
+  return uncappedRate(view) * view.playbackSpeed > playbackRate(view) ? fastestBody(view).name : null;
 }
 
 /**
