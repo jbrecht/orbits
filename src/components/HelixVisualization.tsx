@@ -67,6 +67,8 @@ export function HelixVisualization() {
   const barRef = useRef<HTMLElement>(null);
   const elapsedRef = useRef<HTMLSpanElement>(null);
   const apexRef = useRef<HTMLDivElement>(null);
+  const infoRef = useRef<HTMLElement>(null);
+  const helpButtonRef = useRef<HTMLButtonElement>(null);
   const appliedFit = useRef<FitRequest | null>(null);
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export function HelixVisualization() {
       bottomBar: barRef.current,
       elapsed: elapsedRef.current,
       apexLabel: apexRef.current,
+      obstacles: [infoRef.current, helpButtonRef.current],
       onOrbit: () => setCameraView(null),
     });
     sceneRef.current = scene;
@@ -143,9 +146,10 @@ export function HelixVisualization() {
         className="fixed inset-0 z-[1] touch-none [&>canvas]:block [&>canvas]:size-full"
       />
       <BodyLabels view={view} labelRefs={labelsRef} apexRef={apexRef} />
-      <InfoPanel webglAvailable={webglAvailable} />
+      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} />
 
       <button
+        ref={helpButtonRef}
         type="button"
         // A click from Enter or Space has no click count.
         onClick={(e) => setHelpOpenedBy(e.detail === 0 ? "keyboard" : "pointer")}

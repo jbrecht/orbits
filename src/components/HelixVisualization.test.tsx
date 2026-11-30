@@ -60,6 +60,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("apex label", () => {
+  it("is kept clear of the info panel and the Help button", async () => {
+    await renderPage();
+    expect(scene.overlays.obstacles).toEqual([screen.getByRole("banner"), screen.getByRole("button", { name: "Help" })]);
+  });
+});
+
 describe("camera refits", () => {
   it.each([
     ["Sun Speed", "pitchAU"],

@@ -1,9 +1,10 @@
+import type { Ref } from "react";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { Kbd } from "./Kbd";
 
-export function InfoPanel({ webglAvailable }: { webglAvailable: boolean }) {
+export function InfoPanel({ webglAvailable, ref }: { webglAvailable: boolean; ref?: Ref<HTMLElement> }) {
   return (
-    <header className="glass-panel fixed top-3 left-3 z-20 max-w-[min(20rem,calc(100%-4.5rem))] rounded-2xl p-3.5 sm:top-5 sm:left-5 sm:max-w-sm sm:p-4">
+    <header ref={ref} className="glass-panel fixed top-3 left-3 z-20 max-w-[min(20rem,calc(100%-4.5rem))] rounded-2xl p-3.5 sm:top-5 sm:left-5 sm:max-w-sm sm:p-4">
       <div className="mb-1 text-xs font-semibold tracking-wider text-slate-400 uppercase">Planetary orbits as the Sun moves</div>
       <h1 className="text-lg leading-tight font-bold text-white sm:text-2xl">Helical Trajectories</h1>
       {webglAvailable ? (
