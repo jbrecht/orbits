@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MAX_ORBITS_PER_SECOND, REST_YEARS_PER_SECOND, SPAN_RANGE, SWEEP_SECONDS } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
@@ -13,6 +13,20 @@ function preset(id: PresetId) {
 
 function skyPreset(id: SkyFrameId) {
   return { ...preset(id), tiltDeg: Math.round(orbitTiltDeg(id)) };
+}
+
+const TABS = [
+  { id: "seeing", label: "What You’re Seeing" },
+  { id: "controls", label: "Controls" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+/** The tab an arrow, Home or End key moves to from `from`, or null for any other key. Left and right wrap round. */
+function tabAfterKey(key: string, from: TabId): TabId | null {
+  const i = TABS.findIndex((t) => t.id === from);
+  const n = TABS.length;
+  const to: number | undefined = { ArrowLeft: (i - 1 + n) % n, ArrowRight: (i + 1) % n, Home: 0, End: n - 1 }[key];
+  return to === undefined ? null : TABS[to].id;
 }
 
 const Code = ({ children, nowrap }: { children: ReactNode; nowrap?: boolean }) => (
@@ -38,6 +52,9 @@ export function HelpDialog({
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const pressedBackdrop = useRef(false);
+  const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const ids = useId();
+  const [tab, setTab] = useState<TabId>(TABS[0].id);
   // True while some of the help is below the bottom edge: the edge fades out.
   const [more, setMore] = useState(false);
 
@@ -78,6 +95,30 @@ export function HelpDialog({
     delete closeRef.current!.dataset.quietRing;
   };
 
+  const moveBetweenTabs = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const to = tabAfterKey(e.key, tab);
+    if (!to) return;
+    e.preventDefault();
+    setTab(to);
+    tabRefs.current[to]!.focus();
+  };
+
+  const panel = (id: TabId, children: ReactNode) => {
+    const selected = id === tab;
+    return (
+      <div
+        role="tabpanel"
+        id={`${ids}-panel-${id}`}
+        aria-labelledby={`${ids}-tab-${id}`}
+        inert={!selected}
+        className={`col-start-1 row-start-1 grid gap-4 md:grid-cols-2 md:items-start md:gap-x-8${selected ? "" : " invisible"}`}
+      >
+        {children}
+      </div>
+    );
+  };
+
   const galactic = skyPreset("galactic");
   const lsr = skyPreset("lsr");
   const heliocentric = preset("heliocentric");
@@ -86,7 +127,11 @@ export function HelpDialog({
     <dialog
       ref={ref}
       aria-labelledby="help-title"
-      onClose={onClose}
+      onClose={() => {
+        // However it was closed, Help opens again on the first tab.
+        setTab(TABS[0].id);
+        onClose();
+      }}
       onKeyDown={ringOn}
       // Only presses on the backdrop land on the <dialog> itself. Checking both
       // ends keeps a drag from inside the panel (e.g. its scrollbar) open.
@@ -106,13 +151,10 @@ export function HelpDialog({
         className="max-h-[90vh] overflow-y-auto p-5 data-more:fade-bottom"
       >
         <div ref={contentRef}>
-          <div className="flex items-center justify-between border-b border-slate-700/70 pb-3">
-            <div>
-              <span className="text-xs font-semibold tracking-wider text-slate-400 uppercase">Controls & Concepts</span>
-              <h2 id="help-title" className="text-base font-bold text-white sm:text-lg">
-                Reading the Helices
-              </h2>
-            </div>
+          <div className="flex items-center justify-between pb-2">
+            <h2 id="help-title" className="text-base font-bold text-white sm:text-lg">
+              Reading the Helices
+            </h2>
             <button
               type="button"
               ref={closeRef}
@@ -124,158 +166,214 @@ export function HelpDialog({
             </button>
           </div>
 
-          <div className="mt-4 grid gap-4 text-xs leading-relaxed text-slate-300 md:grid-cols-2 md:items-start md:gap-x-8">
-            <div className="space-y-4">
-              <section>
-                <h3 className="mb-1 font-semibold text-white">What You’re Seeing</h3>
-                <p className="text-slate-400">
-                  The Sun moves through space and carries the planets with it. Each planet keeps circling the Sun, so its
-                  path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
-                </p>
-                <p className="mt-1.5 text-slate-400">
-                  The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring, shown while the
-                  Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
-                  Earth.
-                </p>
-                <p className="mt-1.5 text-slate-400">
-                  The stars are the real night sky, the ones bright enough to see by eye, turned so the arrow points where
-                  the Sun is heading: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus as it orbits
-                  the galaxy.
-                </p>
-                <p className="mt-1.5 text-slate-400">
-                  The orbits lie in the ecliptic, tilted as it really is against these stars: about {lsr.tiltDeg}° from
-                  perpendicular to the Sun’s path relative to nearby stars, and about {galactic.tiltDeg}° as it orbits the
-                  galaxy. So each planet swings forward and back along the path as it goes round. At slow speeds, like the
-                  Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year (from some angles, and
-                  over longer spans, that looks like a small loop), and Mercury and Venus, which move faster, really do
-                  loop back.
-                </p>
-                <p className="mt-1.5 text-slate-400">
-                  From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}
-                  {galactic.label}, so the planets seem to go round in opposite directions.
-                </p>
-              </section>
+          <div
+            role="tablist"
+            aria-label="Help topics"
+            onKeyDown={moveBetweenTabs}
+            className="mt-1 flex gap-2 border-b border-slate-700/70"
+          >
+            {TABS.map(({ id, label }) => {
+              const selected = id === tab;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`${ids}-tab-${id}`}
+                  aria-selected={selected}
+                  aria-controls={`${ids}-panel-${id}`}
+                  tabIndex={selected ? 0 : -1}
+                  ref={(el) => {
+                    tabRefs.current[id] = el;
+                  }}
+                  onClick={() => setTab(id)}
+                  className={`-mb-px border-b-2 px-1.5 py-2 first:-ml-1.5 text-sm font-semibold transition focus-visible:rounded-md focus-visible:outline-offset-[-2px] ${
+                    selected ? "border-slate-200 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
-              <section>
-                <h3 className="mb-1 font-semibold text-white">Camera & Keyboard</h3>
-                <dl className="grid grid-cols-[auto_1fr] md:grid-cols-[minmax(0,1fr)_1.3fr] gap-x-4 gap-y-1 text-slate-400">
-                  <dt className="font-medium text-slate-200">
-                    Drag, or <Kbd>←</Kbd> <Kbd>→</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd>
-                  </dt>
-                  <dd>Orbit around the Sun’s path</dd>
-                  <dt className="font-medium text-slate-200">
-                    Scroll or pinch, or <Kbd>+</Kbd> <Kbd>−</Kbd>
-                  </dt>
-                  <dd>Zoom in and out</dd>
-                  <dt className="font-medium text-slate-200">
-                    Shift‑drag or right‑drag, or{" "}
-                    <span className="whitespace-nowrap">
-                      <Kbd>Shift</Kbd> + arrows
-                    </span>
-                  </dt>
-                  <dd>Pan the view</dd>
-                  <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.togglePlay}</Kbd>
-                  </dt>
-                  <dd>Play or pause</dd>
-                  <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.angledView}</Kbd> or <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
-                  </dt>
-                  <dd>Angled: the starting view</dd>
-                  <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.pathView}</Kbd>
-                  </dt>
-                  <dd>Along Path: down the Sun’s path</dd>
-                  <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.sideView}</Kbd>
-                  </dt>
-                  <dd>Side: across the path, north up</dd>
-                  <dt className="font-medium text-slate-200">
-                    <Kbd>{SHORTCUT_KEYS.help}</Kbd>
-                  </dt>
-                  <dd>Open this help</dd>
-                </dl>
-              </section>
-            </div>
+          {/* Both panels share one cell, so the dialog keeps the taller one's height and doesn't jump between tabs. */}
+          <div className="mt-4 grid text-xs leading-relaxed text-slate-300">
+            {panel(
+              "seeing",
+              <>
+                <div className="space-y-4">
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">The Helices</h3>
+                    <p className="text-slate-400">
+                      The Sun moves through space and carries the planets with it. Each planet keeps circling the Sun, so its
+                      path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring, shown while the
+                      Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
+                      Earth.
+                    </p>
+                  </section>
 
-            <div className="space-y-4">
-              <section>
-                <h3 className="mb-1 font-semibold text-white">Reference Frames</h3>
-                <ul className="space-y-1.5 text-slate-400">
-                  <li>
-                    <span className="font-semibold text-slate-200">{galactic.label}:</span>{" "}
-                    True scale of the Sun orbiting the Milky Way center at ~{formatKms(galactic.kms)} (
-                    {galactic.pitchAU} AU/yr).
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">{lsr.label}:</span>{" "}
-                    The Sun’s own motion relative to the stars around it (~{formatKms(lsr.kms)}, {lsr.pitchAU} AU/yr).
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
-                    The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, no Moon path, keeping the last
-                    moving frame’s sky and dashed line (without its arrow).
-                  </li>
-                </ul>
-              </section>
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">The Sky</h3>
+                    <p className="text-slate-400">
+                      The stars are the real night sky, the ones bright enough to see by eye, turned so the arrow points where
+                      the Sun is heading: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus as it orbits
+                      the galaxy.
+                    </p>
+                  </section>
+                </div>
+                <div className="space-y-4">
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">The Tilt</h3>
+                    <p className="text-slate-400">
+                      The orbits lie in the ecliptic, tilted as it really is against these stars: about {lsr.tiltDeg}° from
+                      perpendicular to the Sun’s path relative to nearby stars, and about {galactic.tiltDeg}° as it orbits the
+                      galaxy. So each planet swings forward and back along the path as it goes round. At slow speeds, like the
+                      Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year (from some angles, and
+                      over longer spans, that looks like a small loop), and Mercury and Venus, which move faster, really do
+                      loop back.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}
+                      {galactic.label}, so the planets seem to go round in opposite directions.
+                    </p>
+                  </section>
 
-              <section>
-                <h3 className="mb-1 font-semibold text-white">Sliders, Playback & View</h3>
-                <ul className="space-y-1.5 text-slate-400">
-                  <li>
-                    <span className="font-semibold text-slate-200">Sun Speed:</span> Adjusts the Sun’s forward speed,
-                    which stretches or compresses the helices along its path. <Code>1.00×</Code> is the true galactic
-                    speed.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">Time Span:</span> Sets the total duration rendered along
-                    the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
-                    {heliocentric.label}, which plays a year every {1 / REST_YEARS_PER_SECOND} s.
-                  </li>
-                  <li>
-                    Releasing either slider, or stepping it with the keyboard, reframes the camera to fit, keeping its
-                    angle.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
-                    the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
-                    Playback crosses the span in {SWEEP_SECONDS} s, or more slowly when that would spin a body shown
-                    more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So
-                    showing the Moon or the inner planets slows it at longer spans, and a note after the counter says
-                    which body.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the
-                    camera and fit the visible orbits: Along Path shows each helix as rings, Side its full length.
-                    The chosen view stays highlighted until you orbit the camera; a reference frame refits at it, or
-                    keeps your angle if none is.
-                  </li>
-                </ul>
-              </section>
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">Reference Frames</h3>
+                    <ul className="space-y-1.5 text-slate-400">
+                      <li>
+                        <span className="font-semibold text-slate-200">{galactic.label}:</span>{" "}
+                        True scale of the Sun orbiting the Milky Way center at ~{formatKms(galactic.kms)} (
+                        {galactic.pitchAU} AU/yr).
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">{lsr.label}:</span>{" "}
+                        The Sun’s own motion relative to the stars around it (~{formatKms(lsr.kms)}, {lsr.pitchAU} AU/yr).
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
+                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, no Moon path, keeping the last
+                        moving frame’s sky and dashed line (without its arrow).
+                      </li>
+                    </ul>
+                  </section>
+                </div>
+              </>,
+            )}
+            {panel(
+              "controls",
+              <>
+                <div className="space-y-4">
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">Camera & Keyboard</h3>
+                    <dl className="grid grid-cols-[auto_1fr] md:grid-cols-[minmax(0,1fr)_1.3fr] gap-x-4 gap-y-1 text-slate-400">
+                      <dt className="font-medium text-slate-200">
+                        Drag, or <Kbd>←</Kbd> <Kbd>→</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd>
+                      </dt>
+                      <dd>Orbit around the Sun’s path</dd>
+                      <dt className="font-medium text-slate-200">
+                        Scroll or pinch, or <Kbd>+</Kbd> <Kbd>−</Kbd>
+                      </dt>
+                      <dd>Zoom in and out</dd>
+                      <dt className="font-medium text-slate-200">
+                        Shift‑drag or right‑drag, or{" "}
+                        <span className="whitespace-nowrap">
+                          <Kbd>Shift</Kbd> + arrows
+                        </span>
+                      </dt>
+                      <dd>Pan the view</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.togglePlay}</Kbd>
+                      </dt>
+                      <dd>Play or pause</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.angledView}</Kbd> or <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
+                      </dt>
+                      <dd>Angled: the starting view</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.pathView}</Kbd>
+                      </dt>
+                      <dd>Along Path: down the Sun’s path</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.sideView}</Kbd>
+                      </dt>
+                      <dd>Side: across the path, north up</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.help}</Kbd>
+                      </dt>
+                      <dd>Open this help</dd>
+                    </dl>
+                  </section>
 
-              <section>
-                <h3 className="mb-1 font-semibold text-white">Bodies & Labels</h3>
-                <ul className="space-y-1.5 text-slate-400">
-                  <li>
-                    <span className="font-semibold text-slate-200">Moon:</span> Toggles Earth’s Moon (27.32-day period,
-                    ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
-                    races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars at their
-                    true orbital radii and speeds.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">Outer Planets:</span> Toggles Jupiter, Saturn, Uranus, and
-                    Neptune at their true orbital radii and speeds.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-slate-200">Symbols / Names:</span> Independently toggle
-                    astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full body names.
-                  </li>
-                </ul>
-              </section>
-            </div>
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">Bodies & Labels</h3>
+                    <ul className="space-y-1.5 text-slate-400">
+                      <li>
+                        <span className="font-semibold text-slate-200">Moon:</span> Toggles Earth’s Moon (27.32-day period,
+                        ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
+                        races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars at their
+                        true orbital radii and speeds.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Outer Planets:</span> Toggles Jupiter, Saturn, Uranus, and
+                        Neptune at their true orbital radii and speeds.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Symbols / Names:</span> Independently toggle
+                        astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full body names.
+                      </li>
+                    </ul>
+                  </section>
+                </div>
+                <div className="space-y-4">
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">Sliders, Playback & View</h3>
+                    <ul className="space-y-1.5 text-slate-400">
+                      <li>
+                        <span className="font-semibold text-slate-200">Sun Speed:</span> Adjusts the Sun’s forward speed,
+                        which stretches or compresses the helices along its path. <Code>1.00×</Code> is the true galactic
+                        speed.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Reference Frame:</span> {galactic.label},{" "}
+                        {lsr.label} and {heliocentric.label} set the Sun Speed; the first two also turn the sky and the
+                        orbits’ tilt to match. What You’re Seeing describes each.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Time Span:</span> Sets the total duration rendered along
+                        the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
+                        {heliocentric.label}, which plays a year every {1 / REST_YEARS_PER_SECOND} s.
+                      </li>
+                      <li>
+                        Releasing either slider, or stepping it with the keyboard, reframes the camera to fit, keeping its
+                        angle.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
+                        the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
+                        Playback crosses the span in {SWEEP_SECONDS} s, or more slowly when that would spin a body shown
+                        more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So
+                        showing the Moon or the inner planets slows it at longer spans, and a note after the counter says
+                        which body.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the
+                        camera and fit the visible orbits: Along Path shows each helix as rings, Side its full length.
+                        The chosen view stays highlighted until you orbit the camera; a reference frame refits at it, or
+                        keeps your angle if none is.
+                      </li>
+                    </ul>
+                  </section>
+                </div>
+              </>,
+            )}
           </div>
         </div>
       </div>
