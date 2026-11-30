@@ -4,7 +4,7 @@ import { bodyPoints, sceneBounds, type Bounds, type FitPoint, type Vec3 } from "
 import { PLANETS, SUN_GLOW_RADIUS } from "../bodies";
 import { RADIUS_UNITS, auToUnits } from "../constants";
 import { startLongitudes } from "../ephemeris";
-import { bodyOffset, helixFrame, sunX } from "../physics";
+import { bodyOffset, helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
 import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, type ViewState } from "../view";
