@@ -11,8 +11,10 @@ const press = (key: string, mods: Partial<KeyInput> = {}): KeyInput => ({
 });
 
 describe("appShortcut", () => {
-  it("maps Space, 1, 2, 3, R and ? to playback, the three views, reset and help", () => {
+  it("maps Space, [, ], 1, 2, 3, R and ? to playback, its speed, the three views, reset and help", () => {
     expect(appShortcut(press(" "))).toBe("togglePlay");
+    expect(appShortcut(press("["))).toBe("slower");
+    expect(appShortcut(press("]"))).toBe("faster");
     expect(appShortcut(press("1"))).toBe("angledView");
     expect(appShortcut(press("2"))).toBe("pathView");
     expect(appShortcut(press("3"))).toBe("sideView");
@@ -32,6 +34,13 @@ describe("appShortcut", () => {
     expect(appShortcut(press("r", { metaKey: true }))).toBeNull();
     expect(appShortcut(press("r", { ctrlKey: true }))).toBeNull();
     expect(appShortcut(press(" ", { altKey: true }))).toBeNull();
+    expect(appShortcut(press("[", { metaKey: true }))).toBeNull();
+    expect(appShortcut(press("]", { ctrlKey: true }))).toBeNull();
+  });
+
+  it("keeps [ and ] with Option, which German and French Mac layouts type them with", () => {
+    expect(appShortcut(press("[", { altKey: true }))).toBe("slower");
+    expect(appShortcut(press("]", { altKey: true, shiftKey: true }))).toBe("faster");
   });
 });
 

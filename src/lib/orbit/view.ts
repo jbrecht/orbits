@@ -36,6 +36,8 @@ export interface ViewState {
   pitchAU: number;
   spanYears: number;
   isPlaying: boolean;
+  /** How fast playback runs, as a multiple of its usual rate: one of `PLAYBACK_SPEEDS`. */
+  playbackSpeed: number;
   showMoon: boolean;
   showInnerPlanets: boolean;
   showOuterPlanets: boolean;
@@ -52,6 +54,7 @@ export const INITIAL_VIEW: ViewState = {
   pitchAU: LSR_PITCH_AU,
   spanYears: 2,
   isPlaying: true,
+  playbackSpeed: 1,
   showMoon: false,
   showInnerPlanets: false,
   showOuterPlanets: false,
@@ -62,6 +65,23 @@ export const INITIAL_VIEW: ViewState = {
 };
 
 export const INITIAL_PHASE_YEARS = 0.35;
+
+/** The playback speeds offered, slowest first. */
+export const PLAYBACK_SPEEDS: readonly number[] = [0.25, 0.5, 1, 2, 4];
+
+/** The next speed up (`by` 1) or down (−1), staying at the fastest or slowest; with `wrap`, going round to the other end. */
+export function stepPlaybackSpeed(speed: number, by: 1 | -1, wrap = false): number {
+  const n = PLAYBACK_SPEEDS.length;
+  const i = PLAYBACK_SPEEDS.indexOf(speed) + by;
+  if (wrap) return PLAYBACK_SPEEDS[(i + n) % n];
+  return PLAYBACK_SPEEDS[Math.min(Math.max(i, 0), n - 1)];
+}
+
+const SPEED_FRACTIONS: Record<number, string> = { 0.25: "¼", 0.5: "½" };
+
+export function formatPlaybackSpeed(speed: number): string {
+  return `${SPEED_FRACTIONS[speed] ?? speed}×`;
+}
 
 /** Whether the paths must be rebuilt: the pitch, span, visibility or the sky frame they're tilted to changed. */
 export function helixInputsChanged(a: ViewState, b: ViewState): boolean {

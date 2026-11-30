@@ -36,7 +36,10 @@ import {
   formatBodyLabel,
   formatElapsed,
   formatKms,
+  formatPlaybackSpeed,
   helixInputsChanged,
+  PLAYBACK_SPEEDS,
+  stepPlaybackSpeed,
   sunAtRest,
   type ViewState,
 } from "./view";
@@ -250,6 +253,37 @@ describe("playback", () => {
     expect(REST_YEARS_PER_SECOND / MOON_PERIOD_YR).toBeLessThanOrEqual(MAX_ORBITS_PER_SECOND);
   });
 
+  it.each([0.25, 0.5, 2, 4])("advances the phase at %s× the usual rate", (playbackSpeed) => {
+    const view = { ...earthOnly, spanYears: 2 };
+    expect(advancePlayback(0, 1, { ...view, playbackSpeed })).toBeCloseTo(advancePlayback(0, 1, view) * playbackSpeed);
+    expect(playbackSlowedFor({ ...view, playbackSpeed })).toBeNull();
+  });
+
+  it("scales the Sun-at-rest rate too", () => {
+    expect(playbackRate({ ...earthOnly, pitchAU: 0, playbackSpeed: 0.5 })).toBeCloseTo(REST_YEARS_PER_SECOND / 2);
+  });
+
+  it("slows what 1× plays even when the cap holds it", () => {
+    const capped = { ...earthOnly, showMoon: true, spanYears: 100 };
+    expect(playbackRate({ ...capped, playbackSpeed: 0.25 })).toBeCloseTo(playbackRate(capped) / 4);
+    expect(playbackSlowedFor({ ...capped, playbackSpeed: 0.25 })).toBe("the Moon");
+  });
+
+  it("stops a faster speed at the cap, and says which body holds it there", () => {
+    const view = { ...earthOnly, showMoon: true, spanYears: 2 };
+    expect(playbackSlowedFor(view)).toBeNull();
+    const rate = playbackRate({ ...view, playbackSpeed: 4 });
+    expect(rate).toBeLessThan(playbackRate(view) * 4);
+    expect(rate / MOON_PERIOD_YR).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+    expect(playbackSlowedFor({ ...view, playbackSpeed: 4 })).toBe("the Moon");
+  });
+
+  it("doesn't rebuild the paths or move the phase when only the playback speed changes", () => {
+    expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, playbackSpeed: 4 })).toBe(false);
+    const faster: ViewState = { ...INITIAL_VIEW, playbackSpeed: 4 };
+    expect(carryPhase(1.3, INITIAL_VIEW, faster)).toBe(1.3);
+  });
+
   it("keeps relative progress when the span changes", () => {
     expect(rescalePhase(0.5, 2, 10)).toBe(2.5);
     expect(carryPhase(0.5, { pitchAU: 4.11, spanYears: 2 }, { pitchAU: 4.11, spanYears: 10 })).toBe(2.5);
@@ -273,6 +307,26 @@ describe("labels", () => {
     [false, false, ""],
   ])("symbols=%s names=%s → %j", (showSymbols, showNames, expected) => {
     expect(formatBodyLabel({ ...INITIAL_VIEW, showSymbols, showNames }, "☉", "Sun")).toBe(expected);
+  });
+});
+
+describe("playback speeds", () => {
+  it("offers ¼× to 4×, starting at 1×", () => {
+    expect(PLAYBACK_SPEEDS.map(formatPlaybackSpeed)).toEqual(["¼×", "½×", "1×", "2×", "4×"]);
+    expect(INITIAL_VIEW.playbackSpeed).toBe(1);
+  });
+
+  it("steps up and down, staying at the ends", () => {
+    expect(stepPlaybackSpeed(1, 1)).toBe(2);
+    expect(stepPlaybackSpeed(1, -1)).toBe(0.5);
+    expect(stepPlaybackSpeed(4, 1)).toBe(4);
+    expect(stepPlaybackSpeed(0.25, -1)).toBe(0.25);
+  });
+
+  it("goes round to the other end when wrapping", () => {
+    expect(stepPlaybackSpeed(4, 1, true)).toBe(0.25);
+    expect(stepPlaybackSpeed(0.25, -1, true)).toBe(4);
+    expect(stepPlaybackSpeed(2, 1, true)).toBe(4);
   });
 });
 

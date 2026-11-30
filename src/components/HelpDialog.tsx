@@ -3,7 +3,7 @@ import { MAX_ORBITS_PER_SECOND, REST_YEARS_PER_SECOND, SPAN_RANGE, SWEEP_SECONDS
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
-import { formatKms, PRESETS, type PresetId, type SkyFrameId } from "@/lib/orbit/view";
+import { formatKms, formatPlaybackSpeed, PLAYBACK_SPEEDS, PRESETS, type PresetId, type SkyFrameId } from "@/lib/orbit/view";
 import { Kbd } from "./Kbd";
 
 function preset(id: PresetId) {
@@ -298,6 +298,13 @@ export function HelpDialog({
                       </dt>
                       <dd>Play or pause</dd>
                       <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.slower}</Kbd> <Kbd>{SHORTCUT_KEYS.faster}</Kbd>
+                      </dt>
+                      <dd>
+                        Play slower or faster ({formatPlaybackSpeed(PLAYBACK_SPEEDS[0])} to{" "}
+                        {formatPlaybackSpeed(PLAYBACK_SPEEDS.at(-1)!)})
+                      </dd>
+                      <dt className="font-medium text-slate-200">
                         <Kbd>{SHORTCUT_KEYS.angledView}</Kbd> or <Kbd>{SHORTCUT_KEYS.resetView}</Kbd>
                       </dt>
                       <dd>Angled: the starting view</dd>
@@ -361,7 +368,7 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">Time Span:</span> Sets the total duration rendered along
                         the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
-                        {heliocentric.label}, which plays a year every {1 / REST_YEARS_PER_SECOND} s.
+                        {heliocentric.label}, which at 1× plays a year every {1 / REST_YEARS_PER_SECOND} s.
                       </li>
                       <li>
                         Releasing either slider, or stepping it with the keyboard, reframes the camera to fit, keeping its
@@ -370,10 +377,17 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
                         the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
-                        Playback crosses the span in {SWEEP_SECONDS} s, or more slowly when that would spin a body shown
-                        more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So
-                        showing the Moon or the inner planets slows it at longer spans, and a note after the counter says
-                        which body.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Playback Speed:</span> The button after the
+                        counter, or <Kbd>{SHORTCUT_KEYS.slower}</Kbd> and <Kbd>{SHORTCUT_KEYS.faster}</Kbd>, sets how fast
+                        time runs on screen, from {formatPlaybackSpeed(PLAYBACK_SPEEDS[0])} to{" "}
+                        {formatPlaybackSpeed(PLAYBACK_SPEEDS.at(-1)!)}; click it for faster and Shift‑click for slower,
+                        going round at the ends. It changes only how fast you watch, not the Sun’s speed or the shape of
+                        the paths. At 1×, playback crosses the span in {SWEEP_SECONDS} s. It never spins a body shown
+                        more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So at
+                        longer spans or higher speeds, sooner with the Moon or the inner planets shown, it plays slower
+                        than chosen, and a note after the button says which body.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the

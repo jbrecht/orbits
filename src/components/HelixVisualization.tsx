@@ -5,7 +5,15 @@ import type { BodyId } from "@/lib/orbit/bodies";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene } from "@/lib/orbit/scene/OrbitScene";
-import { describeScene, INITIAL_VIEW, PRESETS, sunAtRest, type PresetId, type ViewState } from "@/lib/orbit/view";
+import {
+  describeScene,
+  INITIAL_VIEW,
+  PRESETS,
+  stepPlaybackSpeed,
+  sunAtRest,
+  type PresetId,
+  type ViewState,
+} from "@/lib/orbit/view";
 import { BodyLabels } from "./BodyLabels";
 import { ControlBar, type ToggleKey } from "./ControlBar";
 import { HelpDialog } from "./HelpDialog";
@@ -33,7 +41,7 @@ interface FitRequest {
 /** The toggles that show bodies, whose paths can reach past the view. */
 const BODY_TOGGLES: ReadonlySet<ToggleKey> = new Set(["showMoon", "showInnerPlanets", "showOuterPlanets"]);
 
-const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "help">, CameraView> = {
+const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "slower" | "faster" | "help">, CameraView> = {
   angledView: "angled",
   pathView: "alongPath",
   sideView: "side",
@@ -119,11 +127,15 @@ export function HelixVisualization() {
   };
 
   const togglePlay = () => setPlayChoice(!isPlaying);
+  const stepSpeed = (by: 1 | -1, wrap = false) =>
+    setView((v) => ({ ...v, playbackSpeed: stepPlaybackSpeed(v.playbackSpeed, by, wrap) }));
 
   const runShortcut = useEffectEvent((shortcut: AppShortcut) => {
     if (shortcut === "help") setHelpOpenedBy("keyboard");
     else if (!webglAvailable) return;
     else if (shortcut === "togglePlay") togglePlay();
+    else if (shortcut === "slower") stepSpeed(-1);
+    else if (shortcut === "faster") stepSpeed(1);
     else goToView(SHORTCUT_VIEWS[shortcut]);
   });
   useEffect(() => {
@@ -187,6 +199,7 @@ export function HelixVisualization() {
         onSpan={(spanYears) => patch({ spanYears })}
         onSliderCommit={refit}
         onTogglePlay={togglePlay}
+        onStepSpeed={(by) => stepSpeed(by, true)}
         cameraView={cameraView}
         onCameraView={goToView}
         onToggle={toggle}

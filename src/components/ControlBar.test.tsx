@@ -21,6 +21,7 @@ function renderBar({
     onSpan: vi.fn(),
     onSliderCommit: vi.fn(),
     onTogglePlay: vi.fn(),
+    onStepSpeed: vi.fn(),
     cameraView,
     onCameraView: vi.fn(),
     onToggle: vi.fn(),
@@ -112,6 +113,45 @@ describe("ControlBar play button", () => {
     renderBar({ view, sceneAvailable });
     expect(screen.queryByText(/^Slowed for/)).toBeNull();
     expect(playButton().hasAttribute("aria-describedby")).toBe(false);
+  });
+});
+
+describe("ControlBar playback speed button", () => {
+  const speedButton = () => screen.getByRole("button", { name: /speed of playback$/ });
+
+  it.each([
+    [0.25, "¼×\u00a0speed"],
+    [1, "1×\u00a0speed"],
+    [4, "4×\u00a0speed"],
+  ])("shows %s× as its visible value, and its name starts with what it shows", (playbackSpeed, visible) => {
+    renderBar({ view: { playbackSpeed } });
+    expect(speedButton().textContent).toBe(`${visible} of playback`);
+    expect(screen.getByRole("button", { name: `${visible.replace("\u00a0", " ")} of playback` })).toBe(speedButton());
+  });
+
+  it("isn't a toggle, names its keys and says it's playback speed, not the Sun's", () => {
+    renderBar();
+    expect(speedButton().hasAttribute("aria-pressed")).toBe(false);
+    expect(speedButton().getAttribute("aria-keyshortcuts")).toBe("[ ]");
+    expect(speedButton().title).toBe("Playback speed: click for faster, Shift-click for slower ([ and ])");
+  });
+
+  it("steps faster on click and slower on Shift-click", () => {
+    const props = renderBar();
+    fireEvent.click(speedButton());
+    expect(props.onStepSpeed).toHaveBeenLastCalledWith(1);
+    fireEvent.click(speedButton(), { shiftKey: true });
+    expect(props.onStepSpeed).toHaveBeenLastCalledWith(-1);
+  });
+
+  it("is described by the note when a faster speed is held at the cap", () => {
+    renderBar({ view: { showMoon: true, playbackSpeed: 4 } });
+    expect(screen.getByText("Slowed for the Moon").id).toBe(speedButton().getAttribute("aria-describedby"));
+  });
+
+  it("is disabled without a scene", () => {
+    renderBar({ sceneAvailable: false });
+    expect(speedButton()).toHaveProperty("disabled", true);
   });
 });
 

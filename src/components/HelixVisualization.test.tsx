@@ -234,6 +234,36 @@ describe("shortcuts", () => {
     expect(lastView().isPlaying).toBe(true);
   });
 
+  it("[ and ] step the playback speed, stopping at ¼× and 4× and ignoring key repeat", async () => {
+    await renderPage();
+    expect(lastView().playbackSpeed).toBe(1);
+
+    press("]");
+    expect(lastView().playbackSpeed).toBe(2);
+    press("]", { repeat: true });
+    expect(lastView().playbackSpeed).toBe(2);
+    press("]");
+    press("]");
+    expect(lastView().playbackSpeed).toBe(4);
+
+    for (let i = 0; i < 5; i++) press("[");
+    expect(lastView().playbackSpeed).toBe(0.25);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+  });
+
+  it("the speed button goes round from 4× to ¼× on click, and back on Shift-click", async () => {
+    await renderPage();
+    const speed = screen.getByRole("button", { name: /speed of playback$/ });
+    fireEvent.click(speed);
+    fireEvent.click(speed);
+    expect(lastView().playbackSpeed).toBe(4);
+    fireEvent.click(speed);
+    expect(lastView().playbackSpeed).toBe(0.25);
+    fireEvent.click(speed, { shiftKey: true });
+    expect(lastView().playbackSpeed).toBe(4);
+    expect(lastView().isPlaying).toBe(true);
+  });
+
   it("? opens the help dialog", async () => {
     await renderPage();
     expect(helpDialog().open).toBe(false);
