@@ -26,7 +26,12 @@ function supportsWebGL2(): boolean {
 interface FitRequest {
   /** The view to look from, or null to keep the camera's angle. */
   view: CameraView | null;
+  /** The view before bodies were shown: refit only if showing them puts something drawn out of view. */
+  shownFrom?: ViewState;
 }
+
+/** The toggles that show bodies, whose paths can reach past the view. */
+const BODY_TOGGLES: ReadonlySet<ToggleKey> = new Set(["showMoon", "showInnerPlanets", "showOuterPlanets"]);
 
 const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "help">, CameraView> = {
   angledView: "angled",
@@ -93,7 +98,8 @@ export function HelixVisualization() {
     scene.update(view);
     if (fitRequest && fitRequest !== appliedFit.current) {
       appliedFit.current = fitRequest;
-      scene.fitCamera(fitRequest.view);
+      if (fitRequest.shownFrom) scene.fitCamera(fitRequest.view, { shownFrom: fitRequest.shownFrom });
+      else scene.fitCamera(fitRequest.view);
     }
   }, [view, fitRequest]);
 
@@ -105,7 +111,12 @@ export function HelixVisualization() {
   // At the pressed view, which is the camera's angle until it's turned away (Angled re-angled for a new
   // frame), or at the camera's angle once it has been. Along Path's fit also leaves out the axis behind it.
   const refit = () => setFitRequest({ view: cameraView });
-  const toggle = (key: ToggleKey) => setView((v) => ({ ...v, [key]: !v[key] }));
+  const toggle = (key: ToggleKey) => {
+    setView((v) => ({ ...v, [key]: !v[key] }));
+    // Showing bodies makes room for them if they'd be off screen, unless the user's zoom or pan already left
+    // something off; hiding them leaves the camera alone.
+    if (BODY_TOGGLES.has(key) && !chosenView[key]) setFitRequest({ view: cameraView, shownFrom: chosenView });
+  };
 
   const togglePlay = () => setPlayChoice(!isPlaying);
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fitBounds, sceneBounds, type Bounds, type FitOptions } from "../cameraFit";
+import { bodyPoints, fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
 import type { SkyFrameId, ViewState } from "../view";
 
@@ -177,6 +177,40 @@ export class OrbitCameraController {
     }
     this.update();
     return this.radius;
+  }
+
+  /**
+   * Whether every one of `points`, with a sphere of its pad around it, is in
+   * front of the camera and inside the top `visibleFraction` of the view, the
+   * part the control bar doesn't cover.
+   */
+  shows(points: readonly FitPoint[], visibleFraction: number): boolean {
+    this.camera.updateMatrixWorld();
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const back = new THREE.Vector3();
+    this.camera.matrixWorld.extractBasis(right, up, back);
+    const bottom = 1 - 2 * visibleFraction;
+    const ndc = new THREE.Vector3();
+    const inside = (p: Vec3, axis: THREE.Vector3, d: number) => {
+      ndc.set(...p).addScaledVector(axis, d).project(this.camera);
+      return Math.abs(ndc.x) <= 1 && ndc.y <= 1 && ndc.y >= bottom && Math.abs(ndc.z) <= 1;
+    };
+    // A sphere's edges on screen, near enough: its pad either way across and up the view, and its near side.
+    return points.every(
+      ({ p, pad }) => inside(p, right, pad) && inside(p, right, -pad) && inside(p, up, pad) && inside(p, up, -pad) && inside(p, back, pad),
+    );
+  }
+
+  /**
+   * Whether showing bodies, going from `before` to `after`, takes one off
+   * screen: the Sun and every path for `before` are in view, and not all of
+   * them for `after`. The axis, labels and Earth's moving ring don't count:
+   * zooming in pushes them out of view first, which would leave new bodies off screen.
+   */
+  pushedOffScreen(before: ViewState, after: ViewState, visibleFraction: number): boolean {
+    const shows = (view: ViewState) => this.shows(bodyPoints(view), visibleFraction);
+    return shows(before) && !shows(after);
   }
 
   private update() {

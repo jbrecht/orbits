@@ -31,6 +31,8 @@ export interface Bounds {
 export interface FitPoint {
   p: Vec3;
   pad: number;
+  /** What the point is on, for `bodyPoints`. */
+  on?: "axis" | "sun" | "path" | "label" | "ring";
 }
 
 const ARC_SAMPLES = 96;
@@ -61,13 +63,13 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
   // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts.
   const points: FitPoint[] | undefined = samplePoints
     ? [
-        { p: [xMin, 0, 0], pad: 0 },
-        { p: [xReach, 0, 0], pad: 0 },
-        { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS },
+        { p: [xMin, 0, 0], pad: 0, on: "axis" },
+        { p: [xReach, 0, 0], pad: 0, on: "axis" },
+        { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" },
       ]
     : undefined;
   const sunEnd = atRest ? frame.xStart : frame.xStart + frame.totalLength;
-  for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0);
+  for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0, "label");
 
   // With the Moon on, Earth's room covers the Moon, and its label, wherever it is around Earth.
   const earthPad = view.showMoon ? Math.max(EARTH_GLOW_RADIUS, MOON_VISUAL_RADIUS_UNITS + MOON_SPHERE_RADIUS) : EARTH_GLOW_RADIUS;
@@ -88,16 +90,30 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
   return bounds;
 }
 
+/**
+ * Points on the Sun's sphere where its path starts and ends, and on each
+ * visible path with the room its body needs: what `sceneBounds` samples, less
+ * the axis, the labels' anchors and Earth's moving ring.
+ */
+export function bodyPoints(view: ViewState): FitPoint[] {
+  const points = sceneBounds(view, true, true).points!.filter((q) => q.on === "sun" || q.on === "path");
+  if (!sunAtRest(view.pitchAU)) {
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    points.push({ p: [frame.xStart + frame.totalLength, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
+  }
+  return points;
+}
+
 function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane) {
   for (let i = 0; i < ARC_SAMPLES; i++) {
     const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
     offset[0] += x;
-    addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH);
+    addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH, "ring");
   }
 }
 
-function addPoint(bounds: Bounds, points: FitPoint[] | undefined, p: Vec3, pad: number) {
-  points?.push({ p, pad });
+function addPoint(bounds: Bounds, points: FitPoint[] | undefined, p: Vec3, pad: number, on: FitPoint["on"]) {
+  points?.push({ p, pad, on });
   for (let axis = 0; axis < 3; axis++) {
     bounds.min[axis] = Math.min(bounds.min[axis], p[axis] - pad);
     bounds.max[axis] = Math.max(bounds.max[axis], p[axis] + pad);
@@ -136,8 +152,8 @@ function addPath(
       const years = start + (i / ARC_SAMPLES) * window;
       const offset = orbitOffset(plane, radius, years, periodYr, phaseOffset);
       offset[0] += sunX(frame, years);
-      addPoint(bounds, points, offset, pad);
-      for (const label of labels) addPoint(bounds, points, [offset[0], offset[1] + label.lift, offset[2]], label.pad);
+      addPoint(bounds, points, offset, pad, "path");
+      for (const label of labels) addPoint(bounds, points, [offset[0], offset[1] + label.lift, offset[2]], label.pad, "label");
     }
   }
 }

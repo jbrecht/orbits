@@ -10,7 +10,7 @@ const scene = vi.hoisted(() => ({
   /** The last scene's overlays, kept past `vi.clearAllMocks`. */
   overlays: {} as SceneOverlays,
   update: vi.fn<(view: ViewState) => void>(),
-  fitCamera: vi.fn<(view: CameraView | null) => void>(),
+  fitCamera: vi.fn<(view: CameraView | null, options?: { shownFrom?: ViewState }) => void>(),
   dispose: vi.fn(),
 }));
 
@@ -159,6 +159,49 @@ describe("camera refits", () => {
     vi.clearAllMocks();
     fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
     expectFitAfterUpdate(null);
+  });
+});
+
+describe("showing bodies", () => {
+  const toggle = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const fitShownFrom = () => scene.fitCamera.mock.lastCall![1]!.shownFrom!;
+
+  it.each([
+    ["Moon", "showMoon"],
+    ["Inner Planets", "showInnerPlanets"],
+    ["Outer Planets", "showOuterPlanets"],
+  ] as const)("turning on %s asks for a refit at the pressed view from the view before, and turning it off doesn't", async (name, key) => {
+    await renderPage();
+    fireEvent.click(viewButton("Side"));
+    vi.clearAllMocks();
+    toggle(name);
+    expect(scene.fitCamera).toHaveBeenCalledExactlyOnceWith("side", { shownFrom: expect.objectContaining({ [key]: false }) });
+    expect(lastView()[key]).toBe(true);
+    expect(scene.update.mock.invocationCallOrder.at(-1)!).toBeLessThan(scene.fitCamera.mock.invocationCallOrder[0]);
+    expect(pressedViews()).toEqual(["Side"]);
+
+    vi.clearAllMocks();
+    toggle(name);
+    expect(lastView()[key]).toBe(false);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+  });
+
+  it("keeps the camera's angle once it's been turned, and compares with the view just before", async () => {
+    await renderPage();
+    toggle("Moon");
+    orbitCamera();
+    vi.clearAllMocks();
+    toggle("Outer Planets");
+    expect(scene.fitCamera).toHaveBeenCalledExactlyOnceWith(null, expect.anything());
+    expect(fitShownFrom()).toMatchObject({ showMoon: true, showOuterPlanets: false });
+  });
+
+  it.each(["Symbols", "Names"])("turning %s on or off leaves the camera alone", async (name) => {
+    await renderPage();
+    vi.clearAllMocks();
+    toggle(name);
+    toggle(name);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
   });
 });
 
