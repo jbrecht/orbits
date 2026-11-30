@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+import { orbitTiltDeg } from "@/lib/orbit/sky";
+import { PRESETS } from "@/lib/orbit/view";
 import { HelpDialog } from "./HelpDialog";
 
 /** Help as the page wires it: open until the dialog reports that it closed. */
@@ -134,5 +136,20 @@ describe("Help's account of the Sun's motions", () => {
       expect(link.rel).toBe("noopener noreferrer");
       expect(link.textContent).toContain("(opens in a new tab)");
     }
+  });
+});
+
+describe("Help's Face-on claims", () => {
+  // The Tilt section says that, Face-on at Nearby Stars, Earth's path draws loops but never moves backward along the Sun's path.
+  const lsr = PRESETS.find((p) => p.id === "lsr")!;
+  const sinTilt = Math.sin((orbitTiltDeg("lsr") * Math.PI) / 180);
+  const earthAUPerYear = 2 * Math.PI;
+
+  it("loops: less of the Sun's motion crosses the screen than Earth's speed round the Sun", () => {
+    expect(lsr.pitchAU * sinTilt).toBeLessThan(earthAUPerYear);
+  });
+
+  it("never moves backward: Earth's fastest motion against the Sun's path is slower than the Sun", () => {
+    expect(earthAUPerYear * sinTilt).toBeLessThan(lsr.pitchAU);
   });
 });

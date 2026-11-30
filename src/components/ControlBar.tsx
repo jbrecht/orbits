@@ -20,6 +20,7 @@ const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[
   { id: "angled", label: "Angled", does: "the starting view", keys: [SHORTCUT_KEYS.angledView, SHORTCUT_KEYS.resetView] },
   { id: "alongPath", label: "Along Path", does: "look down the Sun’s path", keys: [SHORTCUT_KEYS.pathView] },
   { id: "side", label: "Side", does: "look across the Sun’s path", keys: [SHORTCUT_KEYS.sideView] },
+  { id: "faceOn", label: "Face-on", does: "look straight down onto the orbits’ plane", keys: [SHORTCUT_KEYS.faceOnView] },
 ];
 
 interface ControlBarProps {
@@ -73,7 +74,7 @@ export function ControlBar({
   return (
     <footer
       ref={ref}
-      className="glass-panel fixed right-3 bottom-3 left-3 z-20 rounded-2xl p-3 sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[94%] sm:max-w-3xl sm:-translate-x-1/2 sm:p-4"
+      className="glass-panel fixed right-3 bottom-3 left-3 z-20 rounded-2xl p-3 sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[94%] sm:max-w-[52rem] sm:-translate-x-1/2 sm:p-4"
     >
       <div className="flex flex-col gap-2.5">
         <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">

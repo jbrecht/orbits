@@ -125,6 +125,7 @@ describe("camera refits", () => {
     ["at Angled, at first", [], "lsr", "angled", "Angled"],
     ["at Side, after Galactic Orbit", ["Galactic Orbit", "Side"], "galactic", "side", "Side"],
     ["at Along Path", ["Along Path"], "lsr", "alongPath", "Along Path"],
+    ["at Face-on, after Galactic Orbit", ["Galactic Orbit", "Face-on"], "galactic", "faceOn", "Face-on"],
   ] as const)(
     "Heliocentric stops the Sun, keeps the sky frame and refits at the pressed view (%s)",
     async (_, before, skyFrame, view, viewName) => {
@@ -142,6 +143,7 @@ describe("camera refits", () => {
     ["Angled", "angled"],
     ["Along Path", "alongPath"],
     ["Side", "side"],
+    ["Face-on", "faceOn"],
   ] as const)("the %s button refits at that view and shows it pressed", async (name, view) => {
     await renderPage();
     fireEvent.click(viewButton(name));
@@ -153,6 +155,7 @@ describe("camera refits", () => {
     ["1", "angled", "Angled"],
     ["2", "alongPath", "Along Path"],
     ["3", "side", "Side"],
+    ["4", "faceOn", "Face-on"],
     ["r", "angled", "Angled"],
   ] as const)("%s goes to the %s view", async (key, view, name) => {
     await renderPage();
@@ -348,7 +351,7 @@ describe("without WebGL 2", () => {
     expect(screen.getByRole("alert").textContent).toContain("WebGL 2");
     expect(scene.created).not.toHaveBeenCalled();
     expect(playButton()).toHaveProperty("disabled", true);
-    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", true);
+    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) expect(viewButton(name)).toHaveProperty("disabled", true);
     expect(pressedViews()).toEqual([]);
   });
 
@@ -365,6 +368,6 @@ describe("with WebGL 2", () => {
     expect(scene.created).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(playButton()).toHaveProperty("disabled", false);
-    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", false);
+    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) expect(viewButton(name)).toHaveProperty("disabled", false);
   });
 });
