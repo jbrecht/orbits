@@ -1,0 +1,113 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import { HelpDialog } from "./HelpDialog";
+
+/** Help as the page wires it: open until the dialog reports that it closed. */
+function Harness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      <HelpDialog open={open} openedByKeyboard onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const dialog = () => document.querySelector("dialog")!;
+const tab = (name: string) => screen.getByRole("tab", { name });
+const seeing = () => tab("What You’re Seeing");
+const controls = () => tab("Controls");
+const panelOf = (t: HTMLElement) => document.getElementById(t.getAttribute("aria-controls")!)!;
+const selectedTab = () => screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")!;
+const openHelp = () => fireEvent.click(screen.getByRole("button", { name: "Open" }));
+const pressOn = (el: HTMLElement, key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(el, { key, ...init });
+
+function renderOpen() {
+  render(<Harness />);
+  openHelp();
+}
+
+afterEach(cleanup);
+
+describe("Help's tabs", () => {
+  it("opens on What You’re Seeing, with focus on Close", () => {
+    renderOpen();
+    expect(dialog().open).toBe(true);
+    expect(selectedTab()).toBe(seeing());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close Help" }));
+  });
+
+  it("is a labelled tablist whose tabs each control a panel labelled by that tab", () => {
+    renderOpen();
+    expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("Help topics");
+    for (const t of [seeing(), controls()]) {
+      const panel = panelOf(t);
+      expect(panel.getAttribute("role")).toBe("tabpanel");
+      expect(panel.getAttribute("aria-labelledby")).toBe(t.id);
+    }
+  });
+
+  it("shows only the selected tab's panel and keeps only that tab in the Tab order", () => {
+    renderOpen();
+    expect(panelOf(seeing()).inert).toBe(false);
+    expect(panelOf(controls()).inert).toBe(true);
+    expect([seeing().tabIndex, controls().tabIndex]).toEqual([0, -1]);
+
+    fireEvent.click(controls());
+    expect(selectedTab()).toBe(controls());
+    expect(panelOf(seeing()).inert).toBe(true);
+    expect(panelOf(controls()).inert).toBe(false);
+    expect([seeing().tabIndex, controls().tabIndex]).toEqual([-1, 0]);
+  });
+
+  it("puts each topic in its own tab", () => {
+    renderOpen();
+    const headings = (t: HTMLElement) => [...panelOf(t).querySelectorAll("h3")].map((h) => h.textContent);
+    expect(headings(seeing())).toEqual(["The Helices", "The Sky", "The Tilt", "Reference Frames"]);
+    expect(headings(controls())).toEqual(["Camera & Keyboard", "Bodies & Labels", "Sliders, Playback & View"]);
+  });
+
+  it.each([
+    ["ArrowRight", "Controls"],
+    ["ArrowLeft", "Controls"],
+    ["End", "Controls"],
+  ])("%s from the first tab selects and focuses %s", (key, name) => {
+    renderOpen();
+    seeing().focus();
+    pressOn(seeing(), key);
+    expect(selectedTab()).toBe(tab(name));
+    expect(document.activeElement).toBe(tab(name));
+  });
+
+  it.each([["ArrowRight"], ["ArrowLeft"], ["Home"]])("%s from the last tab selects and focuses the first", (key) => {
+    renderOpen();
+    fireEvent.click(controls());
+    controls().focus();
+    pressOn(controls(), key);
+    expect(selectedTab()).toBe(seeing());
+    expect(document.activeElement).toBe(seeing());
+  });
+
+  it.each([["shiftKey"], ["metaKey"], ["ctrlKey"], ["altKey"]])("leaves arrows held with %s alone", (modifier) => {
+    renderOpen();
+    seeing().focus();
+    pressOn(seeing(), "ArrowRight", { [modifier]: true });
+    expect(selectedTab()).toBe(seeing());
+  });
+
+  it("opens on the first tab again after it was closed on Controls", () => {
+    renderOpen();
+    fireEvent.click(controls());
+    act(() => dialog().close());
+    expect(dialog().open).toBe(false);
+
+    openHelp();
+    expect(dialog().open).toBe(true);
+    expect(selectedTab()).toBe(seeing());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close Help" }));
+  });
+});

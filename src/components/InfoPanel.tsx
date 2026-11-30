@@ -11,7 +11,7 @@ export function InfoPanel({ webglAvailable, ref }: { webglAvailable: boolean; re
         <p className="mt-1 text-xs leading-relaxed text-slate-400">
           Drag to orbit • Scroll or pinch to zoom • Shift‑drag to pan
           <br />
-          Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for keyboard shortcuts
+          Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
         </p>
       ) : (
         <p role="alert" className="mt-1 text-xs leading-relaxed text-amber-300">
