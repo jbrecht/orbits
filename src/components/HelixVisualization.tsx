@@ -5,6 +5,7 @@ import type { BodyId } from "@/lib/orbit/bodies";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene } from "@/lib/orbit/scene/OrbitScene";
+import type { VelocityId } from "@/lib/orbit/velocities";
 import {
   describeScene,
   INITIAL_VIEW,
@@ -81,6 +82,7 @@ export function HelixVisualization() {
   const barRef = useRef<HTMLElement>(null);
   const elapsedRef = useRef<HTMLSpanElement>(null);
   const apexRef = useRef<HTMLDivElement>(null);
+  const velocityLabelsRef = useRef<Partial<Record<VelocityId, HTMLElement | null>>>({});
   const infoRef = useRef<HTMLElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const appliedFit = useRef<FitRequest | null>(null);
@@ -91,6 +93,7 @@ export function HelixVisualization() {
       bottomBar: barRef.current,
       elapsed: elapsedRef.current,
       apexLabel: apexRef.current,
+      velocityLabels: velocityLabelsRef.current,
       obstacles: [infoRef.current, helpButtonRef.current],
       onOrbit: () => setCameraView(null),
     });
@@ -169,7 +172,7 @@ export function HelixVisualization() {
         aria-label={describeScene(view)}
         className="fixed inset-0 z-[1] touch-none [&>canvas]:block [&>canvas]:size-full"
       />
-      <BodyLabels view={view} labelRefs={labelsRef} apexRef={apexRef} />
+      <BodyLabels view={view} labelRefs={labelsRef} apexRef={apexRef} velocityRefs={velocityLabelsRef} />
       <InfoPanel ref={infoRef} webglAvailable={webglAvailable} />
 
       <button

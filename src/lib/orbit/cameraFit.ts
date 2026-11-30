@@ -1,4 +1,5 @@
 import {
+  ARROWHEAD_RADIUS,
   EARTH_GLOW_RADIUS,
   EARTH_LABEL_LIFT,
   EARTH_RING_HALF_WIDTH,
@@ -13,6 +14,7 @@ import {
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
 import { axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
+import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
 export type Vec3 = [number, number, number];
@@ -32,15 +34,16 @@ export interface FitPoint {
   p: Vec3;
   pad: number;
   /** What the point is on, for `bodyPoints`. */
-  on?: "axis" | "sun" | "path" | "label" | "ring" | "disc";
+  on?: "axis" | "sun" | "path" | "label" | "ring" | "disc" | "arrow";
 }
 
 const ARC_SAMPLES = 96;
 
 /**
- * A box around everything drawn for this view: the Sun's axis and arrow, each
+ * A box around everything drawn for this view: the Sun's axis and arrow (or,
+ * with the Sun at rest, its velocity arrows and room for their labels), each
  * visible path, the bodies' spheres on them and their labels' anchors, and the
- * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the rim
+ * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the edge
  * of the ecliptic's disc instead). A path shorter than one orbit
  * only covers its arc, so a short span with the outer planets isn't framed as
  * full circles. A label reaches past its anchor by about half its height, which
@@ -87,7 +90,11 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
   if (!atRest) {
     for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane);
   } else {
-    addDiscRim(bounds, points, frame.xStart, plane, eclipticDiscRadius(view));
+    for (const { tip, dir, headLength } of velocityArrows(view.skyFrame)) {
+      addPoint(bounds, points, tip, headLength * ARROWHEAD_RADIUS, "arrow");
+      addPoint(bounds, points, tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH) as Vec3, 0, "label");
+    }
+    addDiscEdge(bounds, points, frame.xStart, plane, eclipticDiscRadius(view));
   }
   if (points) bounds.points = points;
   return bounds;
@@ -96,7 +103,7 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
 /**
  * Points on the Sun's sphere where its path starts and ends, and on each
  * visible path with the room its body needs: what `sceneBounds` samples, less
- * the axis, the labels' anchors, Earth's moving ring and the ecliptic's disc.
+ * the axis, the labels' anchors, Earth's moving ring, the ecliptic's disc and the velocity arrows.
  */
 export function bodyPoints(view: ViewState): FitPoint[] {
   const points = sceneBounds(view, true, true).points!.filter((q) => q.on === "sun" || q.on === "path");
@@ -115,8 +122,8 @@ function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plan
   }
 }
 
-/** The ecliptic's disc, drawn with the Sun at rest, is a little wider than the outermost orbit. */
-function addDiscRim(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane, radius: number) {
+/** The edge of the ecliptic's disc, drawn with the Sun at rest, about a fifth wider than the outermost orbit. */
+function addDiscEdge(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane, radius: number) {
   for (let i = 0; i < ARC_SAMPLES; i++) {
     const offset = orbitOffset(plane, radius, i / ARC_SAMPLES, 1);
     offset[0] += x;

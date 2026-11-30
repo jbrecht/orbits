@@ -6,7 +6,7 @@ import { RADIUS_UNITS, auToUnits } from "../constants";
 import { helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
-import { INITIAL_VIEW, PRESETS, isPlanetVisible, type ViewState } from "../view";
+import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, type ViewState } from "../view";
 import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
@@ -284,19 +284,26 @@ describe("the views' fits", () => {
   }
 
   // In Along Path most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
-  // galactic sky with the inner planets (its path 0.69), and Earth's at rest (0.71–0.74). Earth alone in the
-  // galactic sky is framed by the ring of its orbit at the path's start, which sits nearer the camera than its
-  // first coil, so its path reaches 0.75 and the ring 0.98. The ring and, at rest, the rim of the ecliptic's
-  // disc aren't a body's path, so the second check leaves them out. Face-on's cases clear the same floors.
+  // galactic sky with the inner planets (its path 0.69). Earth alone in the galactic sky is framed by the ring of
+  // its orbit at the path's start, which sits nearer the camera than its first coil, so its path reaches 0.75 and
+  // the ring 0.98. At rest, unless the outer planets are shown, the CMB arrow (three Earth orbit radii past the
+  // Sun's glow) sets the fit, reaching about 0.93, and the paths fill less of the view. The ring, the rim of the
+  // ecliptic's disc and the arrows aren't a body's path, so the paths' check leaves them out. Face-on's cases
+  // clear the same floors.
   const fittedViews = (["alongPath", "faceOn"] as const).flatMap((v) => cases.map(([name, span, shown, view]) => [v, name, span, shown, view] as const));
 
-  it.each(fittedViews)("fills the %s view with the orbit that reaches farthest at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
+  it.each(fittedViews)("fills the %s view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
     const reach = new Map<string, number>();
     for (const { orbit, reach: r } of fitView(view, cameraView)) {
       if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
     }
-    expect(Math.max(...reach.values())).toBeGreaterThan(0.7);
-    expect(Math.max(...[...reach].filter(([orbit]) => orbit !== "ring" && orbit !== "disc").map(([, r]) => r))).toBeGreaterThan(0.65);
+    const farthest = (counts: (orbit: string) => boolean) => Math.max(...[...reach].filter(([o]) => counts(o)).map(([, r]) => r));
+    expect(farthest(() => true)).toBeGreaterThan(0.7);
+    if (sunAtRest(view.pitchAU) && !view.showOuterPlanets) {
+      expect(reach.get("arrow")).toBeGreaterThan(0.85);
+    } else {
+      expect(farthest((o) => o !== "ring" && o !== "disc" && o !== "arrow")).toBeGreaterThan(0.65);
+    }
   });
 
   it.each(fittedViews)("keeps every path and sphere inside the fitted area in the %s view at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
@@ -410,9 +417,12 @@ describe("OrbitCameraController.pushedOffScreen", () => {
     expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
   });
 
-  // A zoom pushes these out of view before any body: a label's anchor at Heliocentric, Earth's ring from Side.
+  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the CMB arrow and
+  // the room for its label; Earth's ring from Side.
+  const heliocentricGalactic = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
-    ["labels' anchors", "Heliocentric Angled", { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const }, DEFAULT_ANGLES.lsr, "label"],
+    ["labels' anchors", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "label"],
+    ["the velocity arrows", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "arrow"],
     ["Earth's moving ring", "LSR Side", INITIAL_VIEW, viewAngles("side", "lsr"), "ring"],
   ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
     controls.fitTo(sceneBounds(view), VIEWPORT, angles);
