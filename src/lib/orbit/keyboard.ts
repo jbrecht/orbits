@@ -1,7 +1,7 @@
 /** The parts of a `KeyboardEvent` the shortcuts read, so they can be tested without a DOM. */
 export type KeyInput = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
 
-export type AppShortcut = "togglePlay" | "angledView" | "pathView" | "sideView" | "resetView" | "help";
+export type AppShortcut = "togglePlay" | "slower" | "faster" | "angledView" | "pathView" | "sideView" | "resetView" | "help";
 
 /** A camera movement held down: each axis is −1, 0 or 1. */
 export interface CameraKey {
@@ -14,10 +14,14 @@ export interface CameraKey {
  * The app's shortcut keys, in `aria-keyshortcuts` form. `appShortcut` matches
  * them, and the help, the info panel and the buttons' tooltips show them, so a
  * key changed here changes everywhere.
- * Each is one key with no modifier; letters match either case.
+ * Each is one key with no modifier, except that `[` and `]` allow Option
+ * (`TYPED_WITH_OPTION`); letters match either case.
  */
 export const SHORTCUT_KEYS: Record<AppShortcut, string> = {
   togglePlay: "Space",
+  /** Playback speed, not the Sun's. */
+  slower: "[",
+  faster: "]",
   angledView: "1",
   pathView: "2",
   sideView: "3",
@@ -33,17 +37,20 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
-/** Ctrl, Cmd and Alt belong to the browser and OS (Cmd+R, Ctrl+−), so any of them turns the shortcuts off. */
+/** Ctrl, Cmd and Alt belong to the browser and OS (Cmd+R, Ctrl+−), so any of them turns the camera keys off. */
 const hasCommandModifier = (e: KeyInput) => e.ctrlKey || e.metaKey || e.altKey;
 
 /** Whether a `KeyboardEvent.key` is the key named in `aria-keyshortcuts` form. */
 const isShortcutKey = (key: string, name: string) =>
   name === "Space" ? key === " " : key.toLowerCase() === name.toLowerCase();
 
+/** Some layouts (German and French Macs) type [ and ] with Option, so Option alone leaves those two on. */
+const TYPED_WITH_OPTION: ReadonlySet<AppShortcut> = new Set(["slower", "faster"]);
+
 export function appShortcut(e: KeyInput): AppShortcut | null {
-  if (hasCommandModifier(e)) return null;
+  if (e.ctrlKey || e.metaKey) return null;
   for (const id of Object.keys(SHORTCUT_KEYS) as AppShortcut[]) {
-    if (isShortcutKey(e.key, SHORTCUT_KEYS[id])) return id;
+    if (isShortcutKey(e.key, SHORTCUT_KEYS[id])) return e.altKey && !TYPED_WITH_OPTION.has(id) ? null : id;
   }
   return null;
 }
