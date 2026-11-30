@@ -20,7 +20,7 @@ import {
   RADIUS_UNITS,
   auToUnits,
 } from "../constants";
-import { apexLabelCentre, fadeOverlappingLabels, type LabelBox } from "../labelLayout";
+import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
 import { advancePlayback, axisExtension, carryPhase, helixFrame, orbitOffset, restAxisReach, sunX } from "../physics";
 import {
   formatElapsed,
@@ -70,6 +70,8 @@ export interface SceneOverlays {
   elapsed?: HTMLElement | null;
   /** Says where among the stars the arrow points; placed just past its tip. */
   apexLabel?: HTMLElement | null;
+  /** Panels over the view that the apex label keeps clear of. */
+  obstacles?: readonly (HTMLElement | null)[];
   /** Called when the user turns the camera away from the view a fit last set. */
   onOrbit?: () => void;
 }
@@ -82,7 +84,7 @@ interface LabelSlot extends LabelBox {
 const FADED_LABEL_OPACITY = 0.2;
 /** The apex label is hidden within this angle (as a cosine, about 20°) of looking along the arrow. */
 const APEX_LABEL_HIDE_COS = Math.cos((20 * Math.PI) / 180);
-/** How far the apex label keeps from the edges of the view, and from the control bar. */
+/** How far the apex label keeps from the edges of the view, the control bar and the other panels. */
 const APEX_LABEL_MARGIN_PX = 12;
 
 interface PlanetObjects {
@@ -140,6 +142,8 @@ export class OrbitScene {
   private elapsedText = "";
   /** CSS pixels at the bottom of the view covered by the control bar. */
   private bottomInset = 0;
+  /** The `obstacles` overlays' boxes in the view, grown by `APEX_LABEL_MARGIN_PX`. */
+  private obstacleRects: ScreenRect[] = [];
   private readonly tempVec = new THREE.Vector3();
   private readonly tempVec2 = new THREE.Vector3();
   /** The canvas size in CSS pixels, which line-mode orbit paths need for their width. */
@@ -261,6 +265,7 @@ export class OrbitScene {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     if (overlays.bottomBar) this.resizeObserver.observe(overlays.bottomBar);
+    for (const el of overlays.obstacles ?? []) if (el) this.resizeObserver.observe(el);
     this.resize();
 
     this.rebuildHelix();
@@ -446,8 +451,20 @@ export class OrbitScene {
     this.height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = this.width / this.height;
     const bar = this.overlays.bottomBar?.getBoundingClientRect();
-    const bottom = this.container.getBoundingClientRect().bottom;
-    this.bottomInset = bar ? Math.min(Math.max(0, bottom - bar.top), this.height / 2) : 0;
+    const view = this.container.getBoundingClientRect();
+    this.bottomInset = bar ? Math.min(Math.max(0, view.bottom - bar.top), this.height / 2) : 0;
+    const m = APEX_LABEL_MARGIN_PX;
+    this.obstacleRects = [];
+    for (const el of this.overlays.obstacles ?? []) {
+      const r = el?.getBoundingClientRect();
+      if (!r || r.width === 0 || r.height === 0) continue;
+      this.obstacleRects.push({
+        left: r.left - view.left - m,
+        top: r.top - view.top - m,
+        right: r.right - view.left + m,
+        bottom: r.bottom - view.top + m,
+      });
+    }
     // Render a window shifted down by half the inset, which moves the scene's centre up by as much.
     if (this.bottomInset > 0) {
       this.camera.setViewOffset(this.width, this.height, 0, this.bottomInset / 2, this.width, this.height);
@@ -553,7 +570,7 @@ export class OrbitScene {
   /**
    * Puts the apex label just past the arrow's tip, along the arrow's direction on
    * screen, or beside the arrowhead when there's no room past it; kept inside the
-   * view. Hidden when looking nearly along the arrow, where its tip lies behind the Sun.
+   * view and off the panels over it. Hidden when looking nearly along the arrow, where its tip lies behind the Sun.
    */
   private placeApexLabel() {
     const slot = this.apexSlot;
@@ -566,10 +583,17 @@ export class OrbitScene {
     slot.depth = tip.z;
     const tipPx = { x: (tip.x * 0.5 + 0.5) * this.width, y: (-tip.y * 0.5 + 0.5) * this.height };
     const backPx = { x: (back.x * 0.5 + 0.5) * this.width, y: (-back.y * 0.5 + 0.5) * this.height };
+    // The arrowhead's base is a quarter of the way back from the tip.
+    const base = this.tempVec2.set(this.arrowTipX - (this.arrowTipX - this.arrowBackX) / 4, 0, 0).project(this.camera);
+    const baseX = (base.x * 0.5 + 0.5) * this.width;
+    const baseY = (-base.y * 0.5 + 0.5) * this.height;
     // Roughly the arrowhead's radius on screen: its share of the tip-to-back distance, exact side-on and
     // smaller as the arrow turns toward the camera, which the label's gap covers at ordinary zoom.
-    const clearPx =
-      (Math.hypot(tipPx.x - backPx.x, tipPx.y - backPx.y) * this.arrowRadius) / (this.arrowTipX - this.arrowBackX);
+    const radiusPerLength = this.arrowRadius / (this.arrowTipX - this.arrowBackX);
+    const clearPx = Math.hypot(tipPx.x - backPx.x, tipPx.y - backPx.y) * radiusPerLength;
+    // The arrowhead's outline: its tip and the rim of its base, `clearPx` either side of the axis.
+    const rimX = Math.abs(tipPx.y - backPx.y) * radiusPerLength;
+    const rimY = Math.abs(tipPx.x - backPx.x) * radiusPerLength;
     const m = APEX_LABEL_MARGIN_PX;
     const at = apexLabelCentre(
       tipPx,
@@ -578,6 +602,15 @@ export class OrbitScene {
       slot.height,
       { left: m, top: m, right: this.width - m, bottom: this.height - this.bottomInset - m },
       clearPx,
+      {
+        obstacles: this.obstacleRects,
+        arrowhead: {
+          left: Math.min(tipPx.x, baseX - rimX),
+          top: Math.min(tipPx.y, baseY - rimY),
+          right: Math.max(tipPx.x, baseX + rimX),
+          bottom: Math.max(tipPx.y, baseY + rimY),
+        },
+      },
     );
     slot.x = at.x;
     slot.y = at.y;
