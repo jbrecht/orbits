@@ -48,7 +48,7 @@ Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, `three` from npm.
 
 The roadmap is GitHub issues, managed with the `kit:roadmap` skill. Each kind of decision lives in
 exactly one place:
-- **Labels** say what kind of work: `bug`/`enhancement` plus areas `physics`, `scene`, `ui` (and `accessibility`). Never priority.
+- **Labels** say what kind of work: `bug`/`enhancement` plus areas `physics`, `scene`, `ui` (and `accessibility`), and a bug's severity (`severity: breaks`/`wrong`/`minor`): how bad, never when. Never priority.
 - **Milestones** are goals worked through in order: Polished on desktop → True to the sky. No milestone means backlog.
 - **Owner:** John, who sets Priority and milestones and approves new issues.
 - **The "Orbits Roadmap" Project** (https://github.com/users/jbrecht/projects/11) holds **Priority** (Now/Next/Later) and
