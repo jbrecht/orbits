@@ -287,15 +287,17 @@ export class OrbitScene {
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
 
-  /** Reframes the camera around the whole visible helix, looking from `view`, or from where it is when `view` is null. */
-  fitCamera(view: CameraView | null = "angled") {
+  /**
+   * Reframes the camera around the whole visible helix, looking from `view`,
+   * or from where it is when `view` is null. Given `shownFrom`, the view before
+   * bodies were shown, it refits only when showing them took something off screen.
+   */
+  fitCamera(view: CameraView | null = "angled", { shownFrom }: { shownFrom?: ViewState } = {}) {
+    const visibleFraction = (this.height - this.bottomInset) / this.height;
+    if (shownFrom && !this.controls.pushedOffScreen(shownFrom, this.view, visibleFraction)) return;
     const distance = this.controls.fitTo(
       viewBounds(this.view, view),
-      {
-        fovDeg: this.camera.fov,
-        aspect: this.width / this.height,
-        visibleFraction: (this.height - this.bottomInset) / this.height,
-      },
+      { fovDeg: this.camera.fov, aspect: this.width / this.height, visibleFraction },
       view === null ? undefined : viewAngles(view, this.view.skyFrame),
     );
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.

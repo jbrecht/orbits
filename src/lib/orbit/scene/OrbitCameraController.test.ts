@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sceneBounds, type Bounds } from "../cameraFit";
-import { PLANETS } from "../bodies";
+import { bodyPoints, sceneBounds, type Bounds, type FitPoint, type Vec3 } from "../cameraFit";
+import { PLANETS, SUN_GLOW_RADIUS } from "../bodies";
 import { RADIUS_UNITS, auToUnits } from "../constants";
 import { helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
@@ -70,6 +70,14 @@ function expectFramed(bounds: Bounds) {
     tightest = Math.max(tightest, Math.abs(ndc.x) / xLimit, Math.abs(ndc.y) / yLimit);
   }
   expect(tightest).toBeCloseTo(1, 6);
+}
+
+/** Shifts the view as OrbitScene does for the control bar, so the area above it is centred where a fit centres. */
+function offsetForBar() {
+  const height = 1000;
+  const inset = height * (1 - VIEWPORT.visibleFraction);
+  camera.setViewOffset(height * VIEWPORT.aspect, height, 0, inset / 2, height * VIEWPORT.aspect, height);
+  camera.updateProjectionMatrix();
 }
 
 /** The longest helix the sliders allow: top Sun Speed over the longest span. */
@@ -277,6 +285,137 @@ describe("the views' fits", () => {
       expect(tightest).toBeGreaterThan(-0.001 * largest);
     },
   );
+});
+
+describe("OrbitCameraController.shows", () => {
+  beforeEach(offsetForBar);
+  const VF = VIEWPORT.visibleFraction;
+  const OUTER_VIEW = { ...INITIAL_VIEW, showOuterPlanets: true };
+  /** A point (no pad) at NDC (x, y), halfway into the depth range. */
+  const atNdc = (x: number, y: number): FitPoint => {
+    camera.updateMatrixWorld();
+    return { p: new THREE.Vector3(x, y, 0.5).unproject(camera).toArray(), pad: 0 };
+  };
+
+  it("sees what a fit framed, but not the outer planets' paths reaching past it", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    expect(controls.shows(bodyPoints(INITIAL_VIEW), VF)).toBe(true);
+    expect(controls.shows(bodyPoints(OUTER_VIEW), VF)).toBe(false);
+    controls.fitTo(sceneBounds(OUTER_VIEW), VIEWPORT);
+    expect(controls.shows(bodyPoints(OUTER_VIEW), VF)).toBe(true);
+  });
+
+  // The box's corners reach past anything drawn, so they leave the view first.
+  it("still sees every path after zooming in a notch, though the fitted box's corners leave the view", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    element.listeners.get("wheel")!({ deltaY: -100, preventDefault() {} });
+    const corners = Array.from({ length: 8 }, (_, c): FitPoint => ({
+      p: [0, 1, 2].map((i) => ((c >> i) & 1 ? BOUNDS.max[i] : BOUNDS.min[i])) as Vec3,
+      pad: 0,
+    }));
+    expect(controls.shows(corners, VF)).toBe(false);
+    expect(controls.shows(bodyPoints({ ...INITIAL_VIEW, showInnerPlanets: true }), VF)).toBe(true);
+  });
+
+  it("counts what's under the control bar as out of view, up to its edge", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const edge = 1 - 2 * VF;
+    expect(controls.shows([atNdc(0, edge + 0.02)], VF)).toBe(true);
+    expect(controls.shows([atNdc(0, edge - 0.02)], VF)).toBe(false);
+    expect(controls.shows([atNdc(0.99, 0.99)], VF)).toBe(true);
+    expect(controls.shows([atNdc(1.01, 0)], VF)).toBe(false);
+  });
+
+  it("counts a point's pad, and what's behind the camera", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const nearEdge = atNdc(0.98, 0);
+    expect(controls.shows([nearEdge], VF)).toBe(true);
+    expect(controls.shows([{ ...nearEdge, pad: 2 }], VF)).toBe(false);
+
+    const behind = camera.position.clone().addScaledVector(viewDirection(), 10);
+    expect(controls.shows([{ p: behind.toArray(), pad: 0 }], VF)).toBe(false);
+  });
+});
+
+describe("OrbitCameraController.pushedOffScreen", () => {
+  beforeEach(offsetForBar);
+  const VF = VIEWPORT.visibleFraction;
+  const zoomIn = (notches: number) => {
+    for (let i = 0; i < notches; i++) element.listeners.get("wheel")!({ deltaY: -100, preventDefault() {} });
+  };
+  const withMoon = { ...INITIAL_VIEW, showMoon: true };
+  const withOuter = { ...INITIAL_VIEW, showOuterPlanets: true };
+
+  it("is true when the outer planets reach past a fitted view", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    expect(controls.pushedOffScreen(INITIAL_VIEW, withOuter, VF)).toBe(true);
+  });
+
+  it("is false when what's shown fits, after a notch of zoom", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    zoomIn(1);
+    expect(controls.pushedOffScreen(INITIAL_VIEW, withMoon, VF)).toBe(false);
+  });
+
+  // Looking from behind the Sun (LSR) the axis behind the path leaves first; from ahead of it (Galactic), the arrow's end.
+  it.each([
+    ["lsr", "behind the path", 3, "min"],
+    ["galactic", "at the arrow", 1, "max"],
+  ] as const)("ignores the axis (%s Angled: its end %s, after %s notches)", (frame, _, notches, end) => {
+    const view = { ...INITIAL_VIEW, pitchAU: PRESETS.find((p) => p.id === frame)!.pitchAU, skyFrame: frame };
+    const box = sceneBounds(view);
+    controls.fitTo(box, VIEWPORT, DEFAULT_ANGLES[frame]);
+    zoomIn(notches);
+    expect(controls.shows([{ p: [box[end][0], 0, 0], pad: 0 }], VF)).toBe(false);
+    expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
+  });
+
+  // A zoom pushes these out of view before any body: a label's anchor at Heliocentric, Earth's ring from Side.
+  it.each([
+    ["labels' anchors", "Heliocentric Angled", { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const }, DEFAULT_ANGLES.lsr, "label"],
+    ["Earth's moving ring", "LSR Side", INITIAL_VIEW, viewAngles("side", "lsr"), "ring"],
+  ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
+    controls.fitTo(sceneBounds(view), VIEWPORT, angles);
+    const tagged = sceneBounds(view, true, true).points!.filter((q) => q.on === on);
+    for (let notches = 0; notches < 10 && controls.shows(tagged, VF); notches++) zoomIn(1);
+    expect(controls.shows(tagged, VF)).toBe(false);
+    expect(controls.shows(bodyPoints(view), VF)).toBe(true);
+    expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
+  });
+
+  it("is false once the user's zoom has left a path off screen", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    zoomIn(10);
+    expect(controls.shows(bodyPoints(INITIAL_VIEW), VF)).toBe(false);
+    expect(controls.pushedOffScreen(INITIAL_VIEW, withOuter, VF)).toBe(false);
+  });
+});
+
+describe("bodyPoints", () => {
+  it("take in the Sun's sphere where its path starts and ends, and nothing but it and the paths", () => {
+    const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
+    const points = bodyPoints({ ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true });
+    for (const x of [frame.xStart, frame.xStart + frame.totalLength]) {
+      expect(points).toContainEqual({ p: [x, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
+    }
+    expect(new Set(points.map((q) => q.on))).toEqual(new Set(["sun", "path"]));
+  });
+
+  it.each([
+    ["the opening view", INITIAL_VIEW],
+    ["Heliocentric", { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric", showOuterPlanets: true }],
+  ] as const)("lie inside the scene's box for %s, short of the axis's ends", (_, view) => {
+    const box = sceneBounds(view);
+    const points = bodyPoints(view);
+    for (const { p } of points) {
+      for (let i = 0; i < 3; i++) {
+        expect(p[i]).toBeGreaterThanOrEqual(box.min[i] - 1e-9);
+        expect(p[i]).toBeLessThanOrEqual(box.max[i] + 1e-9);
+      }
+    }
+    expect(Math.min(...points.map((q) => q.p[0]))).toBeGreaterThan(box.min[0] + 1);
+    expect(Math.max(...points.map((q) => q.p[0]))).toBeLessThan(box.max[0] - 1);
+  });
 });
 
 describe("viewBounds", () => {

@@ -326,6 +326,11 @@ export function HelpDialog({
                         Neptune at their true orbital radii and speeds.
                       </li>
                       <li>
+                        Turning on the Moon or a group of planets reframes the camera, keeping its angle, if they’d reach
+                        off screen, unless you’ve already zoomed or panned the Sun or a path off screen. Turning one off
+                        leaves the camera where it is; press a View button to reframe.
+                      </li>
+                      <li>
                         <span className="font-semibold text-slate-200">Symbols / Names:</span> Independently toggle
                         astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full body names.
                       </li>
