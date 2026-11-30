@@ -12,8 +12,14 @@ function preset(id: PresetId) {
 }
 
 function skyPreset(id: SkyFrameId) {
-  return { ...preset(id), tiltDeg: Math.round(orbitTiltDeg(id)) };
+  const tiltDeg = orbitTiltDeg(id);
+  // Face-on looks along the ecliptic's normal, so only this much of the Sun's motion crosses the screen.
+  const faceOnAcrossAU = (preset(id).pitchAU * Math.sin((tiltDeg * Math.PI) / 180)).toFixed(1);
+  return { ...preset(id), tiltDeg: Math.round(tiltDeg), faceOnAcrossAU };
 }
+
+/** Earth's speed round the Sun, in AU a year. */
+const EARTH_ORBIT_AU_PER_YEAR = (2 * Math.PI).toFixed(1);
 
 const TABS = [
   { id: "seeing", label: "What You’re Seeing" },
@@ -228,7 +234,8 @@ export function HelpDialog({
                       sky. From Earth, the Sun travels along it and the Moon and planets stay close to it. It circles the whole
                       sky, so from some angles it’s off screen: drag to turn the view and it sweeps into sight. In{" "}
                       {heliocentric.label}, a faint violet disc shows the same plane through the Sun, with every orbit lying in
-                      it. Turn the view until the disc is edge-on and it lies along that line.
+                      it. Turn the view until the disc is edge-on and it lies along that line, or press Face-on to see the
+                      disc face-on.
                     </p>
                   </section>
                 </div>
@@ -245,7 +252,15 @@ export function HelpDialog({
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}
-                      {galactic.label}, so the planets seem to go round in opposite directions.
+                      {galactic.label}, so the planets seem to go round in opposite directions. Seen Face-on, from the
+                      ecliptic’s north, they always go round the Sun counter-clockwise.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      Face-on, most of the Sun’s motion is toward you, so the near end of the path looks larger. At{" "}
+                      {lsr.label} only about {lsr.faceOnAcrossAU} AU a year of that motion shows across the screen, less
+                      than the {EARTH_ORBIT_AU_PER_YEAR} AU a year Earth travels round the Sun, so Earth’s path draws loops
+                      there, though it never moves backward along the Sun’s path. Seen Face-on at {galactic.label}, the paths
+                      are almost straight lines.
                     </p>
                   </section>
 
@@ -316,6 +331,10 @@ export function HelpDialog({
                         <Kbd>{SHORTCUT_KEYS.sideView}</Kbd>
                       </dt>
                       <dd>Side: across the path, north up</dd>
+                      <dt className="font-medium text-slate-200">
+                        <Kbd>{SHORTCUT_KEYS.faceOnView}</Kbd>
+                      </dt>
+                      <dd>Face-on: onto the orbits’ plane</dd>
                       <dt className="font-medium text-slate-200">
                         <Kbd>{SHORTCUT_KEYS.help}</Kbd>
                       </dt>
@@ -390,8 +409,9 @@ export function HelpDialog({
                         than chosen, and a note after the button says which body.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">View:</span> Angled, Along Path and Side turn the
-                        camera and fit the visible orbits: Along Path shows each helix as rings, Side its full length.
+                        <span className="font-semibold text-slate-200">View:</span> Angled, Along Path, Side and Face-on
+                        turn the camera and fit the visible orbits: Along Path shows each helix as rings, Side its full
+                        length, and Face-on looks square onto the orbits’ plane, true circles in {heliocentric.label}.
                         The chosen view stays highlighted until you orbit the camera; a reference frame refits at it, or
                         keeps your angle if none is.
                       </li>

@@ -11,13 +11,14 @@ const press = (key: string, mods: Partial<KeyInput> = {}): KeyInput => ({
 });
 
 describe("appShortcut", () => {
-  it("maps Space, [, ], 1, 2, 3, R and ? to playback, its speed, the three views, reset and help", () => {
+  it("maps Space, [, ], 1, 2, 3, 4, R and ? to playback, its speed, the four views, reset and help", () => {
     expect(appShortcut(press(" "))).toBe("togglePlay");
     expect(appShortcut(press("["))).toBe("slower");
     expect(appShortcut(press("]"))).toBe("faster");
     expect(appShortcut(press("1"))).toBe("angledView");
     expect(appShortcut(press("2"))).toBe("pathView");
     expect(appShortcut(press("3"))).toBe("sideView");
+    expect(appShortcut(press("4"))).toBe("faceOnView");
     expect(appShortcut(press("r"))).toBe("resetView");
     expect(appShortcut(press("R", { shiftKey: true }))).toBe("resetView");
     expect(appShortcut(press("?", { shiftKey: true }))).toBe("help");

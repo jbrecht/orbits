@@ -45,6 +45,7 @@ const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "slower" | "fas
   angledView: "angled",
   pathView: "alongPath",
   sideView: "side",
+  faceOnView: "faceOn",
   resetView: "angled",
 };
 
@@ -116,8 +117,8 @@ export function HelixVisualization() {
     setCameraView(v);
     setFitRequest({ view: v });
   }, []);
-  // At the pressed view, which is the camera's angle until it's turned away (Angled re-angled for a new
-  // frame), or at the camera's angle once it has been. Along Path's fit also leaves out the axis behind it.
+  // At the pressed view, which is the camera's angle until it's turned away (Angled and Face-on re-angled for
+  // a new frame), or at the camera's angle once it has been. Along Path's fit also leaves out the axis behind it.
   const refit = () => setFitRequest({ view: cameraView });
   const toggle = (key: ToggleKey) => {
     setView((v) => ({ ...v, [key]: !v[key] }));

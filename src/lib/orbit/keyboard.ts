@@ -1,7 +1,7 @@
 /** The parts of a `KeyboardEvent` the shortcuts read, so they can be tested without a DOM. */
 export type KeyInput = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
 
-export type AppShortcut = "togglePlay" | "slower" | "faster" | "angledView" | "pathView" | "sideView" | "resetView" | "help";
+export type AppShortcut = "togglePlay" | "slower" | "faster" | "angledView" | "pathView" | "sideView" | "faceOnView" | "resetView" | "help";
 
 /** A camera movement held down: each axis is −1, 0 or 1. */
 export interface CameraKey {
@@ -25,6 +25,7 @@ export const SHORTCUT_KEYS: Record<AppShortcut, string> = {
   angledView: "1",
   pathView: "2",
   sideView: "3",
+  faceOnView: "4",
   /** Goes to the Angled view too. */
   resetView: "R",
   help: "?",
