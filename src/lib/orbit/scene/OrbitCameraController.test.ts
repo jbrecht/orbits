@@ -249,14 +249,15 @@ describe("the views' fits", () => {
   // Most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
   // galactic sky with the inner planets (its path 0.69), and Earth's at rest (0.71–0.74). Earth alone in the
   // galactic sky is framed by the ring of its orbit at the path's start, which sits nearer the camera than its
-  // first coil, so its path reaches 0.75 and the ring 0.98.
+  // first coil, so its path reaches 0.75 and the ring 0.98. The ring and, at rest, the rim of the ecliptic's
+  // disc aren't a body's path, so the second check leaves them out.
   it.each(cases)("fills the view with the orbit that reaches farthest at the %s preset over %s years with %s", (_, __, ___, view) => {
     const reach = new Map<string, number>();
     for (const { orbit, reach: r } of fitView(view)) {
       if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
     }
     expect(Math.max(...reach.values())).toBeGreaterThan(0.7);
-    expect(Math.max(...[...reach].filter(([orbit]) => orbit !== "ring").map(([, r]) => r))).toBeGreaterThan(0.65);
+    expect(Math.max(...[...reach].filter(([orbit]) => orbit !== "ring" && orbit !== "disc").map(([, r]) => r))).toBeGreaterThan(0.65);
   });
 
   it.each(cases)("keeps every path and sphere inside the fitted area at the %s preset over %s years with %s", (_, __, ___, view) => {

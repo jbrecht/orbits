@@ -11,7 +11,7 @@ import {
   planetReach,
 } from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { axisOverhang, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
+import { axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
@@ -32,7 +32,7 @@ export interface FitPoint {
   p: Vec3;
   pad: number;
   /** What the point is on, for `bodyPoints`. */
-  on?: "axis" | "sun" | "path" | "label" | "ring";
+  on?: "axis" | "sun" | "path" | "label" | "ring" | "disc";
 }
 
 const ARC_SAMPLES = 96;
@@ -40,7 +40,8 @@ const ARC_SAMPLES = 96;
 /**
  * A box around everything drawn for this view: the Sun's axis and arrow, each
  * visible path, the bodies' spheres on them and their labels' anchors, and the
- * ring of Earth's orbit that moves with the Sun. A path shorter than one orbit
+ * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the rim
+ * of the ecliptic's disc instead). A path shorter than one orbit
  * only covers its arc, so a short span with the outer planets isn't framed as
  * full circles. A label reaches past its anchor by about half its height, which
  * the margin `FIT_FILL` leaves holds.
@@ -85,6 +86,8 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
   // The ring reaches farthest back where the Sun's path starts and farthest forward where it ends.
   if (!atRest) {
     for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane);
+  } else {
+    addDiscRim(bounds, points, frame.xStart, plane, eclipticDiscRadius(view));
   }
   if (points) bounds.points = points;
   return bounds;
@@ -93,7 +96,7 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
 /**
  * Points on the Sun's sphere where its path starts and ends, and on each
  * visible path with the room its body needs: what `sceneBounds` samples, less
- * the axis, the labels' anchors and Earth's moving ring.
+ * the axis, the labels' anchors, Earth's moving ring and the ecliptic's disc.
  */
 export function bodyPoints(view: ViewState): FitPoint[] {
   const points = sceneBounds(view, true, true).points!.filter((q) => q.on === "sun" || q.on === "path");
@@ -109,6 +112,15 @@ function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plan
     const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
     offset[0] += x;
     addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH, "ring");
+  }
+}
+
+/** The ecliptic's disc, drawn with the Sun at rest, is a little wider than the outermost orbit. */
+function addDiscRim(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane, radius: number) {
+  for (let i = 0; i < ARC_SAMPLES; i++) {
+    const offset = orbitOffset(plane, radius, i / ARC_SAMPLES, 1);
+    offset[0] += x;
+    addPoint(bounds, points, offset, 0, "disc");
   }
 }
 

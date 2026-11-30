@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {
+  ECLIPTIC,
   FAINTEST_MAGNITUDE,
   STAR_SIZE_GROUPS,
   skyAxes,
@@ -8,10 +9,21 @@ import {
   type StarCatalog,
 } from "../sky";
 import type { SkyFrameId } from "../view";
-import { roundStarTexture } from "./geometry";
+import type { Line2 } from "three/examples/jsm/lines/Line2.js";
+import type { Vec3 } from "../cameraFit";
+import {
+  ECLIPTIC_COLOR,
+  ECLIPTIC_LINE_OPACITY,
+  ECLIPTIC_LINE_WIDTH_PX,
+  ParametricCurve,
+  SKY_LINE_STENCIL,
+  drawOnce,
+  makeCurveLine,
+  roundStarTexture,
+} from "./geometry";
 
 /** Inside the camera's far plane. The sky is drawn before the scene, in its own pass, so this doesn't decide what it hides. */
-const SKY_RADIUS = 10000;
+export const SKY_RADIUS = 10000;
 
 /**
  * The real naked-eye sky, turned so the scene's x axis (the Sun's path) points
@@ -20,9 +32,30 @@ const SKY_RADIUS = 10000;
  */
 export class SkyField {
   readonly group = new THREE.Group();
+  /**
+   * The ecliptic's great circle, drawn faintly under the stars. A fat line, so it
+   * keeps its width on high-density screens; its width needs the canvas size,
+   * which `setLineResolution` gives it on resize.
+   */
+  readonly ecliptic: Line2;
   /** Made with the first points, since it needs a canvas. */
   private texture: THREE.Texture | null = null;
   private readonly rotation = new THREE.Matrix4();
+
+  constructor() {
+    const { u, v } = ECLIPTIC;
+    const circle = new ParametricCurve((t, target) => {
+      const a = t * Math.PI * 2;
+      return target.set(...([0, 1, 2].map((k) => (Math.cos(a) * u[k] + Math.sin(a) * v[k]) * SKY_RADIUS) as Vec3));
+    });
+    this.ecliptic = makeCurveLine(circle, 720, ECLIPTIC_COLOR, ECLIPTIC_LINE_WIDTH_PX, new THREE.Vector2(1, 1), ECLIPTIC_LINE_OPACITY);
+    this.ecliptic.material.depthWrite = false;
+    drawOnce(this.ecliptic, SKY_LINE_STENCIL);
+    // Drawn first, so every star lies on top of it.
+    this.ecliptic.renderOrder = -1;
+    this.ecliptic.frustumCulled = false;
+    this.group.add(this.ecliptic);
+  }
 
   /** Builds the points, one set per drawn size. Called once the catalogue has loaded. */
   setCatalog(catalog: StarCatalog) {

@@ -93,6 +93,96 @@ export function setTether(line: THREE.Line, ax: number, ay: number, az: number, 
   distances.needsUpdate = true;
 }
 
+/** The ecliptic's disc and its circle on the sky share this colour, so they read as one plane. */
+export const ECLIPTIC_COLOR = 0xc084fc;
+/** The circle on the sky and the disc's rim are drawn as one stroke. */
+export const ECLIPTIC_LINE_WIDTH_PX = 1.25;
+export const ECLIPTIC_LINE_OPACITY = 0.35;
+
+/**
+ * Stencil bits, one per use, so they don't interfere: where `makeSunMask` marks
+ * the Sun's glow, and where each ecliptic line has already drawn this frame.
+ */
+const SUN_STENCIL = 1;
+export const SKY_LINE_STENCIL = 2;
+const RIM_STENCIL = 4;
+
+/**
+ * Makes a see-through line draw each pixel once. Its segments overlap at the
+ * joints, which a faint line would otherwise show as beads, read as dots.
+ */
+export function drawOnce(line: Line2, bit: number) {
+  Object.assign(line.material, {
+    stencilWrite: true,
+    stencilRef: bit,
+    stencilFuncMask: bit,
+    stencilWriteMask: bit,
+    stencilFunc: THREE.NotEqualStencilFunc,
+    stencilZPass: THREE.ReplaceStencilOp,
+  });
+}
+
+/**
+ * An invisible sphere that marks the Sun's glow in the stencil buffer, so the
+ * ecliptic's disc can stop at the glow's edge instead of tinting part of the
+ * Sun. The renderer needs a stencil buffer.
+ */
+export function makeSunMask(radius: number): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 32, 32),
+    new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+      stencilWrite: true,
+      stencilRef: SUN_STENCIL,
+      stencilWriteMask: SUN_STENCIL,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    }),
+  );
+}
+
+/**
+ * A faint disc of radius `radius` centred on `centre`, across `normal`, with a
+ * rim drawn like the ecliptic's circle on the sky. It doesn't write depth and is
+ * drawn before the other see-through objects, so it never hides a path, whichever
+ * side it's on; and it's left out wherever `makeSunMask` marked the Sun.
+ */
+export function makeEclipticDisc(
+  centre: THREE.Vector3,
+  normal: THREE.Vector3,
+  radius: number,
+  resolution: THREE.Vector2,
+): THREE.Group {
+  const disc = new THREE.Group();
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 128),
+    new THREE.MeshBasicMaterial({
+      color: ECLIPTIC_COLOR,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+      // Turns on the stencil test; the fill itself leaves the stencil as it is.
+      stencilWrite: true,
+      stencilRef: SUN_STENCIL,
+      stencilFuncMask: SUN_STENCIL,
+      stencilFunc: THREE.NotEqualStencilFunc,
+    }),
+  );
+  const rimCurve = new ParametricCurve((t, target) => target.set(radius * Math.cos(t * Math.PI * 2), radius * Math.sin(t * Math.PI * 2), 0));
+  const rim = makeCurveLine(rimCurve, 256, ECLIPTIC_COLOR, ECLIPTIC_LINE_WIDTH_PX, resolution, ECLIPTIC_LINE_OPACITY);
+  rim.material.depthWrite = false;
+  drawOnce(rim, RIM_STENCIL);
+  fill.renderOrder = rim.renderOrder = -1;
+  disc.add(fill, rim);
+  disc.position.copy(centre);
+  // CircleGeometry lies across +z.
+  disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
+  return disc;
+}
+
 /** A white disc that fades out at its edge, so points draw as round stars instead of squares. */
 export function roundStarTexture(): THREE.CanvasTexture {
   const size = 64;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { SkyField } from "./scene/SkyField";
+import { SKY_RADIUS, SkyField } from "./scene/SkyField";
 import {
   decodeStars,
   ECLIPTIC_NORTH_POLE,
@@ -67,6 +67,32 @@ describe("SkyField", () => {
       expect(pole.y).toBeGreaterThan(0.9);
     }
   });
+});
+
+describe("the ecliptic on the sky", () => {
+  for (const frame of ["lsr", "galactic"] as const) {
+    it(`draws a great circle at the stars' distance whose pole is the ecliptic pole in scene coordinates (${frame})`, () => {
+      const sky = new SkyField();
+      sky.setFrame(frame);
+      // Each segment's start; the last segment ends back at the first point.
+      const positions = sky.ecliptic.geometry.attributes.instanceStart;
+      // The group is centred on the camera, here at the origin.
+      sky.group.updateMatrixWorld();
+      const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(sky.ecliptic.matrixWorld);
+      const n = positions.count;
+      // The stars are drawn on this sphere too.
+      const radius = SKY_RADIUS;
+
+      const pole = new THREE.Vector3().crossVectors(vertex(0), vertex(n / 4)).normalize();
+      // The vertices are stored as 32-bit floats.
+      expect(pole.distanceTo(new THREE.Vector3(...orbitalPlane(frame).normal))).toBeLessThan(1e-5);
+      for (let i = 0; i < n; i++) {
+        const p = vertex(i);
+        expect(Math.abs(p.length() / radius - 1)).toBeLessThan(1e-5);
+        expect(Math.abs(p.dot(pole)) / radius).toBeLessThan(1e-5);
+      }
+    });
+  }
 });
 
 describe("orbitalPlane", () => {

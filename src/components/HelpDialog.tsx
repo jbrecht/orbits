@@ -223,6 +223,13 @@ export function HelpDialog({
                       the Sun is heading: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus as it orbits
                       the galaxy.
                     </p>
+                    <p className="mt-1.5 text-slate-400">
+                      The faint violet line across the stars is the ecliptic: the plane of Earth’s orbit, seen against the
+                      sky. From Earth, the Sun travels along it and the Moon and planets stay close to it. It circles the whole
+                      sky, so from some angles it’s off screen: drag to turn the view and it sweeps into sight. In{" "}
+                      {heliocentric.label}, a faint violet disc shows the same plane through the Sun, with every orbit lying in
+                      it. Turn the view until the disc is edge-on and it lies along that line.
+                    </p>
                   </section>
                 </div>
                 <div className="space-y-4">
@@ -256,8 +263,8 @@ export function HelpDialog({
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
-                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, no Moon path, keeping the last
-                        moving frame’s sky and dashed line (without its arrow).
+                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc, no Moon
+                        path, keeping the last moving frame’s sky and dashed line (without its arrow).
                       </li>
                     </ul>
                   </section>
