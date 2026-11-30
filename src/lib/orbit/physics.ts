@@ -128,9 +128,19 @@ export function axisExtension(totalLength: number): { extend: number; arrowSize:
  * little beyond the outermost orbit drawn, each way, so it shows at any scale.
  */
 export function restAxisReach(view: ViewState): number {
+  return Math.max(axisExtension(0).extend, outermostOrbit(view) * 1.15);
+}
+
+/** The radius of the ecliptic's disc, drawn with the Sun at rest: a little wider than the outermost orbit. */
+export function eclipticDiscRadius(view: ViewState): number {
+  return outermostOrbit(view) * 1.08;
+}
+
+/** How far from the Sun the outermost body shown goes: the Moon goes round Earth, so it reaches past Earth's orbit. */
+function outermostOrbit(view: ViewState): number {
   let radius = RADIUS_UNITS + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
   for (const p of PLANETS) if (isPlanetVisible(view, p)) radius = Math.max(radius, auToUnits(p.radiusAU));
-  return Math.max(axisExtension(0).extend, radius * 1.15);
+  return radius;
 }
 
 /** How far the axis and its arrowhead (centred on the axis's end) reach past the helix. */

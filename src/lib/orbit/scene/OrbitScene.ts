@@ -21,7 +21,16 @@ import {
   auToUnits,
 } from "../constants";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
-import { advancePlayback, axisExtension, carryPhase, helixFrame, orbitOffset, restAxisReach, sunX } from "../physics";
+import {
+  advancePlayback,
+  axisExtension,
+  carryPhase,
+  eclipticDiscRadius,
+  helixFrame,
+  orbitOffset,
+  restAxisReach,
+  sunX,
+} from "../physics";
 import {
   formatElapsed,
   helixInputsChanged,
@@ -40,7 +49,9 @@ import {
   disposeTree,
   makeArrowHead,
   makeCurveLine,
+  makeEclipticDisc,
   makeLine,
+  makeSunMask,
   makeTether,
   setLineResolution,
   setTether,
@@ -158,7 +169,12 @@ export class OrbitScene {
     this.view = initialView;
     this.plane = orbitalPlane(initialView.skyFrame);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+      // For `makeSunMask`.
+      stencil: true,
+    });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(BACKGROUND, 1);
@@ -187,6 +203,7 @@ export class OrbitScene {
         new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32),
         new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 }),
       ),
+      makeSunMask(SUN_GLOW_RADIUS),
     );
     this.scene.add(this.sunGroup);
 
@@ -410,6 +427,17 @@ export class OrbitScene {
     }
 
     const plane = this.plane;
+    // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
+    if (atRest) {
+      this.helixGroup.add(
+        makeEclipticDisc(
+          new THREE.Vector3(frame.xStart, 0, 0),
+          new THREE.Vector3(...plane.normal),
+          eclipticDiscRadius(this.view),
+          this.lineResolution,
+        ),
+      );
+    }
     const earthYears = pathYears(1);
     const earthCurve = new ParametricCurve((t, target) => {
       const yr = t * earthYears;
@@ -477,6 +505,7 @@ export class OrbitScene {
     this.renderer.setSize(this.width, this.height, false);
     this.lineResolution.set(this.width, this.height);
     setLineResolution(this.helixGroup, this.lineResolution);
+    setLineResolution(this.sky.group, this.lineResolution);
     // ResizeObserver fires after this frame rendered and setSize cleared it.
     this.render();
   }

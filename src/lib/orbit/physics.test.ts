@@ -21,6 +21,7 @@ import {
   playbackRate,
   playbackSlowedFor,
   restAxisReach,
+  eclipticDiscRadius,
   helixFrame,
   orbitOffset,
   rescalePhase,
@@ -37,6 +38,7 @@ import {
   formatKms,
   helixInputsChanged,
   sunAtRest,
+  type ViewState,
 } from "./view";
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -149,6 +151,19 @@ describe("the Sun at rest", () => {
     expect(restAxisReach({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(mars * 1.15);
     const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
     expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.15);
+  });
+
+  it("makes the ecliptic's disc a little wider than the outermost orbit shown, the Moon's included", () => {
+    const widerBy = (view: ViewState, radius: number) => eclipticDiscRadius(view) / radius;
+    const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
+    for (const [view, radius] of [
+      [INITIAL_VIEW, RADIUS_UNITS],
+      [{ ...INITIAL_VIEW, showMoon: true }, RADIUS_UNITS + MOON_VISUAL_RADIUS_UNITS],
+      [{ ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }, neptune],
+    ] as const) {
+      expect(widerBy(view, radius)).toBeGreaterThan(1.02);
+      expect(widerBy(view, radius)).toBeLessThan(1.15);
+    }
   });
 
   it("rebuilds the paths on coming to rest and on moving again", () => {

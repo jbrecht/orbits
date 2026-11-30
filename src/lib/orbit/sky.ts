@@ -112,7 +112,7 @@ export function skyAxes(frame: SkyFrameId): [Vec3, Vec3, Vec3] {
 export const ECLIPTIC_NORTH_POLE = galactic(96.38, 29.81);
 const NORTH_CELESTIAL_POLE = galactic(122.93, 27.13);
 
-/** The plane the orbits lie in, in scene coordinates. */
+/** A plane the orbits lie in: in scene coordinates from `orbitalPlane`, in galactic coordinates for `ECLIPTIC`. */
 export interface OrbitalPlane {
   /** Toward the vernal equinox, where ecliptic longitude is 0. */
   u: Vec3;
@@ -122,13 +122,20 @@ export interface OrbitalPlane {
   normal: Vec3;
 }
 
+const VERNAL_EQUINOX = normalize(cross(NORTH_CELESTIAL_POLE, ECLIPTIC_NORTH_POLE));
+
+/** The ecliptic in galactic coordinates, where the stars are: `SkyField` draws its circle from this. */
+export const ECLIPTIC: OrbitalPlane = {
+  u: VERNAL_EQUINOX,
+  v: cross(ECLIPTIC_NORTH_POLE, VERNAL_EQUINOX),
+  normal: ECLIPTIC_NORTH_POLE,
+};
+
 /** The ecliptic as placed against the sky `skyAxes(frame)` turns to. */
 export function orbitalPlane(frame: SkyFrameId): OrbitalPlane {
   const axes = skyAxes(frame);
   const toScene = (g: Vec3) => axes.map((axis) => dot(axis, g)) as Vec3;
-  const normal = toScene(ECLIPTIC_NORTH_POLE);
-  const u = toScene(normalize(cross(NORTH_CELESTIAL_POLE, ECLIPTIC_NORTH_POLE)));
-  return { u, v: cross(normal, u), normal };
+  return { u: toScene(ECLIPTIC.u), v: toScene(ECLIPTIC.v), normal: toScene(ECLIPTIC.normal) };
 }
 
 /** How far the orbits lean from perpendicular to the Sun's path, in degrees. */
@@ -136,13 +143,14 @@ export function orbitTiltDeg(frame: SkyFrameId): number {
   return (Math.acos(orbitalPlane(frame).normal[0]) * 180) / Math.PI;
 }
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const normalize = (v: Vec3): Vec3 => {
+// Declarations, not arrow functions, so the constants above can call them.
+function dot(a: Vec3, b: Vec3) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function normalize(v: Vec3): Vec3 {
   const len = Math.hypot(...v);
   return [v[0] / len, v[1] / len, v[2] / len];
-};
+}

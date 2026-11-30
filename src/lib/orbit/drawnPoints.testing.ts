@@ -12,14 +12,15 @@ import {
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { helixFrame, orbitOffset, sunX } from "./physics";
+import { eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
 export interface DrawnPoint {
   /**
    * What the point is on: a body's path ("sun" for the Sun's sphere), "ring" for
-   * the ring of Earth's orbit around where the Sun is, or "label" for a label's anchor.
+   * the ring of Earth's orbit around where the Sun is, "disc" for the rim of the
+   * ecliptic's disc (with the Sun at rest), or "label" for a label's anchor.
    */
   orbit: string;
   p: Vec3;
@@ -36,7 +37,7 @@ const ACROSS_SPAN = 2000;
  * Points along everything the view draws away from the axis: each path with the
  * sphere that rides on it and its label's anchor, the Moon and its label all
  * round Earth, the Sun's sphere and label, and the ring of Earth's orbit at
- * every moment of playback. Test-only.
+ * every moment of playback, or with the Sun at rest the ecliptic's disc. Test-only.
  *
  * Each body is sampled finely over its first and last orbits, where its path
  * reaches farthest back and forward (every orbit reaches as far across the
@@ -97,6 +98,12 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
         const o = orbitOffset(plane, RADIUS_UNITS, i / 360, 1);
         points.push({ orbit: "ring", p: [x + o[0], o[1], o[2]], pad: EARTH_RING_HALF_WIDTH });
       }
+    }
+  } else {
+    const radius = eclipticDiscRadius(view);
+    for (let i = 0; i < 360; i++) {
+      const o = orbitOffset(plane, radius, i / 360, 1);
+      points.push({ orbit: "disc", p: [frame.xStart + o[0], o[1], o[2]], pad: 0 });
     }
   }
   return points;
