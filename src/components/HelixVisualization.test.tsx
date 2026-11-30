@@ -9,6 +9,8 @@ const scene = vi.hoisted(() => ({
   created: vi.fn<(overlays: SceneOverlays) => void>(),
   /** The last scene's overlays, kept past `vi.clearAllMocks`. */
   overlays: {} as SceneOverlays,
+  /** The view the last scene was created with. */
+  firstView: null as ViewState | null,
   update: vi.fn<(view: ViewState) => void>(),
   fitCamera: vi.fn<(view: CameraView | null, options?: { shownFrom?: ViewState }) => void>(),
   dispose: vi.fn(),
@@ -16,9 +18,10 @@ const scene = vi.hoisted(() => ({
 
 vi.mock("@/lib/orbit/scene/OrbitScene", () => ({
   OrbitScene: class {
-    constructor(_container: unknown, _labels: unknown, _view: unknown, overlays: SceneOverlays) {
+    constructor(_container: unknown, _labels: unknown, view: ViewState, overlays: SceneOverlays) {
       scene.created(overlays);
       scene.overlays = overlays;
+      scene.firstView = view;
     }
     update = scene.update;
     fitCamera = scene.fitCamera;
@@ -58,6 +61,24 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("the date drawn", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("starts at the moment the page loads", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const loaded = Date.UTC(2026, 10, 29, 18, 30);
+    vi.setSystemTime(loaded);
+    await renderPage();
+    expect(scene.firstView!.epoch).toBe(loaded);
+    expect(lastView().epoch).toBe(loaded);
+  });
+
+  it("is named for screen readers", async () => {
+    await renderPage();
+    expect(screen.getByRole("timer", { name: "Date drawn" })).toBe(scene.overlays.drawnDate);
+  });
 });
 
 describe("apex label", () => {

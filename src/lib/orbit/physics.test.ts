@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLANETS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
+import { heliocentricLongitude, moonLongitude, startLongitudes } from "./ephemeris";
 import {
   CIRCUMFERENCE_AU,
   MAX_ORBITS_PER_SECOND,
@@ -16,6 +17,7 @@ import {
   advancePlayback,
   axialScale,
   axisExtension,
+  bodyOffset,
   carryPhase,
   fastestBody,
   playbackRate,
@@ -24,7 +26,6 @@ import {
   eclipticDiscRadius,
   helixFrame,
   orbitOffset,
-  rescalePhase,
   sunSpeedKms,
   sunX,
 } from "./physics";
@@ -34,7 +35,7 @@ import {
   INITIAL_VIEW,
   describeScene,
   formatBodyLabel,
-  formatElapsed,
+  formatDrawnDate,
   formatKms,
   formatPlaybackSpeed,
   helixInputsChanged,
@@ -51,11 +52,12 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[0] * b[1] - a[1] * b[0],
 ];
 const FRAMES = ["lsr", "galactic"] as const;
+const START = startLongitudes(INITIAL_VIEW.epoch);
 /** Earth, Mercury (the fastest planet) and the Moon around Earth: radius, period and phase. */
 const BODIES: [string, number, number, number][] = [
-  ["Earth", RADIUS_UNITS, 1, 0],
-  ["Mercury", auToUnits(PLANETS[0].radiusAU), PLANETS[0].periodYr, PLANETS[0].phaseOffset],
-  ["the Moon", MOON_VISUAL_RADIUS_UNITS, MOON_PERIOD_YR, 0],
+  ["Earth", RADIUS_UNITS, 1, START.earth],
+  ["Mercury", auToUnits(PLANETS[0].radiusAU), PLANETS[0].periodYr, START.planets.mercury],
+  ["the Moon", MOON_VISUAL_RADIUS_UNITS, MOON_PERIOD_YR, START.moon],
 ];
 
 describe("presets", () => {
@@ -115,7 +117,7 @@ describe("helix geometry", () => {
     for (let i = 0; i < 3; i++) expect(end[i]).toBeCloseTo(start[i]);
   });
 
-  it("starts Earth toward the vernal equinox and reaches the plane's v a quarter of a year later", () => {
+  it("puts longitude 0 at the vernal equinox and 90° at the plane's v", () => {
     const plane = orbitalPlane("lsr");
     const start = orbitOffset(plane, 3, 0, 1);
     const quarter = orbitOffset(plane, 3, 0.25, 1);
@@ -123,6 +125,36 @@ describe("helix geometry", () => {
       expect(start[i]).toBeCloseTo(3 * plane.u[i]);
       expect(quarter[i]).toBeCloseTo(3 * plane.v[i]);
     }
+  });
+});
+
+describe("bodyOffset", () => {
+  const DEG = Math.PI / 180;
+  /** The longitude a drawn offset points at, in the ecliptic from the vernal equinox. */
+  const drawnLongitude = (o: Vec3, plane: ReturnType<typeof orbitalPlane>) => Math.atan2(dot(o, plane.v), dot(o, plane.u));
+  const apart = (a: number, b: number) => Math.abs(((((a - b) / DEG) % 360) + 540) % 360 - 180);
+  const epoch = Date.parse("2026-11-29T00:00:00Z");
+  const start = startLongitudes(epoch);
+
+  for (const frame of FRAMES) {
+    const plane = orbitalPlane(frame);
+    it(`draws Earth and every planet at t = 0 at its real longitude on the epoch (${frame})`, () => {
+      expect(apart(drawnLongitude(bodyOffset(plane, start, "earth", 0), plane), heliocentricLongitude("earth", epoch))).toBeLessThan(1e-9);
+      for (const p of PLANETS) {
+        expect(apart(drawnLongitude(bodyOffset(plane, start, p, 0), plane), heliocentricLongitude(p.id, epoch))).toBeLessThan(1e-9);
+      }
+    });
+
+    it(`draws the Moon at t = 0 on the side of Earth it's really on (${frame})`, () => {
+      expect(apart(drawnLongitude(bodyOffset(plane, start, "moon", 0), plane), moonLongitude(epoch))).toBeLessThan(1e-9);
+    });
+  }
+
+  it("moves each body on at its own period", () => {
+    const plane = orbitalPlane("lsr");
+    const mars = PLANETS.find((p) => p.id === "mars")!;
+    const later = drawnLongitude(bodyOffset(plane, start, mars, mars.periodYr / 4), plane);
+    expect(apart(later, start.planets.mars + Math.PI / 2)).toBeLessThan(1e-9);
   });
 });
 
@@ -197,6 +229,10 @@ describe("orbits in the ecliptic", () => {
       }
     });
   }
+
+  it("rebuilds the paths when the epoch changes, so they start where the bodies were then", () => {
+    expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, epoch: Date.UTC(2026, 10, 29) })).toBe(true);
+  });
 
   it("rebuilds the paths when only the sky frame changes, so a preset re-tilts them", () => {
     expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, skyFrame: "galactic" })).toBe(true);
@@ -281,21 +317,27 @@ describe("playback", () => {
   it("doesn't rebuild the paths or move the phase when only the playback speed changes", () => {
     expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, playbackSpeed: 4 })).toBe(false);
     const faster: ViewState = { ...INITIAL_VIEW, playbackSpeed: 4 };
-    expect(carryPhase(1.3, INITIAL_VIEW, faster)).toBe(1.3);
+    expect(carryPhase(1.3, faster)).toBe(1.3);
   });
 
-  it("keeps relative progress when the span changes", () => {
-    expect(rescalePhase(0.5, 2, 10)).toBe(2.5);
-    expect(carryPhase(0.5, { pitchAU: 4.11, spanYears: 2 }, { pitchAU: 4.11, spanYears: 10 })).toBe(2.5);
+  it("keeps the date drawn when the span grows, or shrinks but still reaches it", () => {
+    expect(carryPhase(1.5, { pitchAU: 4.11, spanYears: 10 })).toBe(1.5);
+    expect(carryPhase(1.5, { pitchAU: 4.11, spanYears: 2 })).toBe(1.5);
+  });
+
+  it("goes back to today when the span no longer reaches the date", () => {
+    expect(carryPhase(7.3, { pitchAU: 4.11, spanYears: 2 })).toBe(0);
+    expect(carryPhase(2, { pitchAU: 4.11, spanYears: 2 })).toBe(0);
   });
 
   it("carries the phase on unchanged as the Sun stops, and through a span change at rest", () => {
-    expect(carryPhase(1.9, { pitchAU: 4.11, spanYears: 2 }, { pitchAU: 0, spanYears: 2 })).toBe(1.9);
-    expect(carryPhase(7.3, { pitchAU: 0, spanYears: 10 }, { pitchAU: 0, spanYears: 2 })).toBe(7.3);
+    expect(carryPhase(1.9, { pitchAU: 0, spanYears: 2 })).toBe(1.9);
+    expect(carryPhase(7.3, { pitchAU: 0, spanYears: 2 })).toBe(7.3);
   });
 
-  it("folds the phase back into the span once the Sun moves again", () => {
-    expect(carryPhase(7.3, { pitchAU: 0, spanYears: 2 }, { pitchAU: 0.05, spanYears: 2 })).toBeCloseTo(1.3);
+  it("goes back to today once the Sun moves again, if the span doesn't reach the date", () => {
+    expect(carryPhase(7.3, { pitchAU: 0.05, spanYears: 2 })).toBe(0);
+    expect(carryPhase(1.3, { pitchAU: 0.05, spanYears: 2 })).toBe(1.3);
   });
 });
 
@@ -330,10 +372,28 @@ describe("playback speeds", () => {
   });
 });
 
-describe("formatElapsed", () => {
-  it("shows years to one decimal", () => {
-    expect(formatElapsed(0.35)).toBe("t = 0.3 yrs");
-    expect(formatElapsed(12)).toBe("t = 12.0 yrs");
+describe("formatDrawnDate", () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "America/Los_Angeles";
+  });
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("shows the viewer's own date, not UTC's", () => {
+    // 05:00 UTC on 30 Nov is 21:00 on 29 Nov in Los Angeles.
+    expect(formatDrawnDate(Date.UTC(2026, 10, 30, 5), 0)).toBe("29 Nov 2026");
+  });
+
+  it("pads the day, so the date is always 11 characters", () => {
+    expect(formatDrawnDate(Date.UTC(2026, 11, 1, 20), 0)).toBe("01 Dec 2026");
+  });
+
+  it("adds the years drawn to the epoch, in sidereal years", () => {
+    expect(formatDrawnDate(Date.UTC(2026, 10, 29, 20), 1)).toBe("29 Nov 2027");
+    expect(formatDrawnDate(Date.UTC(2026, 10, 29, 20), 0.5)).toBe("31 May 2027");
   });
 });
 

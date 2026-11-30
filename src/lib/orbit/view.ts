@@ -1,5 +1,5 @@
 import { PLANETS, type PlanetConfig } from "./bodies";
-import { GALACTIC_PITCH_AU } from "./constants";
+import { GALACTIC_PITCH_AU, SIDEREAL_YEAR_DAYS } from "./constants";
 
 /** The frames the sky can be turned to: each has an apex the Sun is heading for. */
 export type SkyFrameId = "galactic" | "lsr";
@@ -47,6 +47,8 @@ export interface ViewState {
   preset: PresetId | null;
   /** The frame the sky is turned to, so the arrow points at its apex: the last preset chosen that has one. */
   skyFrame: SkyFrameId;
+  /** The moment t = 0 stands for, in ms since 1970 (UTC): when the page loaded. Every body starts where it really was then. */
+  epoch: number;
 }
 
 export const INITIAL_VIEW: ViewState = {
@@ -62,9 +64,9 @@ export const INITIAL_VIEW: ViewState = {
   showNames: true,
   preset: "lsr",
   skyFrame: "lsr",
+  // A fixed date (J2000.0) for prerendering and tests; the page replaces it with the moment it loads.
+  epoch: Date.UTC(2000, 0, 1, 12),
 };
-
-export const INITIAL_PHASE_YEARS = 0.35;
 
 /** The playback speeds offered, slowest first. */
 export const PLAYBACK_SPEEDS: readonly number[] = [0.25, 0.5, 1, 2, 4];
@@ -83,7 +85,7 @@ export function formatPlaybackSpeed(speed: number): string {
   return `${SPEED_FRACTIONS[speed] ?? speed}×`;
 }
 
-/** Whether the paths must be rebuilt: the pitch, span, visibility or the sky frame they're tilted to changed. */
+/** Whether the paths must be rebuilt: the pitch, span, visibility, the sky frame they're tilted to or the date they start at changed. */
 export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
   return (
     a.pitchAU !== b.pitchAU ||
@@ -91,13 +93,17 @@ export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
     a.showMoon !== b.showMoon ||
     a.showInnerPlanets !== b.showInnerPlanets ||
     a.showOuterPlanets !== b.showOuterPlanets ||
-    a.skyFrame !== b.skyFrame
+    a.skyFrame !== b.skyFrame ||
+    a.epoch !== b.epoch
   );
 }
 
-/** How far the animation is along the span, in Earth years. */
-export function formatElapsed(years: number): string {
-  return `t = ${years.toFixed(1)} yrs`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The date drawn `years` after `epoch`, in the viewer's own time zone, as e.g. `01 Dec 2026`, in any locale: 11 characters, up to the year 9999. */
+export function formatDrawnDate(epoch: number, years: number): string {
+  const d = new Date(epoch + years * SIDEREAL_YEAR_DAYS * 86400000);
+  return `${String(d.getDate()).padStart(2, "0")} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** The Sun's speed as shown everywhere: whole km/s from 100 up, one decimal below. */

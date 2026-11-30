@@ -1,4 +1,4 @@
-import { PLANETS } from "./bodies";
+import { PLANETS, type PlanetConfig } from "./bodies";
 import {
   AU_PER_YR_PER_KMS,
   auToUnits,
@@ -11,6 +11,7 @@ import {
   SWEEP_SECONDS,
 } from "./constants";
 import type { Vec3 } from "./cameraFit";
+import type { StartLongitudes } from "./ephemeris";
 import type { OrbitalPlane } from "./sky";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
@@ -44,7 +45,8 @@ export function sunX(frame: HelixFrame, years: number): number {
 
 /**
  * A body's offset from the Sun (or the Moon's from Earth) in the orbital plane,
- * going round prograde from `plane.u` at `phaseOffset` 0 and `years` 0.
+ * going round prograde from `plane.u` (the vernal equinox) by `phaseOffset`,
+ * its ecliptic longitude at `years` 0.
  */
 export function orbitOffset(
   plane: OrbitalPlane,
@@ -58,6 +60,16 @@ export function orbitOffset(
   const s = radiusUnits * Math.sin(theta);
   const { u, v } = plane;
   return [c * u[0] + s * v[0], c * u[1] + s * v[1], c * u[2] + s * v[2]];
+}
+
+/**
+ * Where a body is `years` after the epoch whose longitudes are `start`: Earth's
+ * or a planet's offset from the Sun, or the Moon's from Earth.
+ */
+export function bodyOffset(plane: OrbitalPlane, start: StartLongitudes, body: "earth" | "moon" | PlanetConfig, years: number): Vec3 {
+  if (body === "earth") return orbitOffset(plane, RADIUS_UNITS, years, 1, start.earth);
+  if (body === "moon") return orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, years, MOON_PERIOD_YR, start.moon);
+  return orbitOffset(plane, auToUnits(body.radiusAU), years, body.periodYr, start.planets[body.id]);
 }
 
 type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
@@ -104,21 +116,15 @@ export function advancePlayback(phase: number, dtSeconds: number, view: Playback
   return sunAtRest(view.pitchAU) ? next : next % view.spanYears;
 }
 
-/** Keeps the relative progress along the helix when the span changes. */
-export function rescalePhase(phase: number, prevSpan: number, nextSpan: number): number {
-  return (phase / prevSpan) * nextSpan;
-}
-
 /**
- * The phase once the speed or span changes. At rest it isn't a place along the
- * span: it runs on unwrapped from wherever it was, so a span change leaves it
- * be, and it folds back into the span once the Sun moves again.
+ * The phase once the speed or span changes. It's a date, so it stays put while
+ * the span reaches it; once the span doesn't, it goes back to today, as at the
+ * end of playback. At rest it isn't a place along the span: it runs on from
+ * wherever it was.
  */
-export function carryPhase(phase: number, prev: PhaseInputs, next: PhaseInputs): number {
+export function carryPhase(phase: number, next: PhaseInputs): number {
   if (sunAtRest(next.pitchAU)) return phase;
-  if (sunAtRest(prev.pitchAU)) return phase % next.spanYears;
-  if (next.spanYears !== prev.spanYears) return rescalePhase(phase, prev.spanYears, next.spanYears);
-  return phase;
+  return phase < next.spanYears ? phase : 0;
 }
 
 /** How far the Sun's axis runs past each end of the helix, and its arrowhead's length. */

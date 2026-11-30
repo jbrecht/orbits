@@ -59,7 +59,12 @@ function subscribeReducedMotion(onChange: () => void) {
 const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
 
 export function HelixVisualization() {
-  const [chosenView, setView] = useState<ViewState>(INITIAL_VIEW);
+  // t = 0 is the moment the page loads, read in the browser as it hydrates: the prerender keeps INITIAL_VIEW's fixed
+  // date, and since nothing rendered reads the epoch, the two can't mismatch.
+  const [chosenView, setView] = useState<ViewState>(() =>
+    typeof window === "undefined" ? INITIAL_VIEW : { ...INITIAL_VIEW, epoch: Date.now() },
+  );
+  const firstView = useRef(chosenView);
   // Playback follows the system's reduced-motion setting until Play or Pause is pressed.
   const [playChoice, setPlayChoice] = useState<boolean | null>(null);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
@@ -78,7 +83,7 @@ export function HelixVisualization() {
   const labelsRef = useRef<Partial<Record<BodyId, HTMLElement | null>>>({});
   const sceneRef = useRef<OrbitScene | null>(null);
   const barRef = useRef<HTMLElement>(null);
-  const elapsedRef = useRef<HTMLSpanElement>(null);
+  const drawnDateRef = useRef<HTMLSpanElement>(null);
   const apexRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -86,9 +91,9 @@ export function HelixVisualization() {
 
   useEffect(() => {
     if (!supportsWebGL2()) return;
-    const scene = new OrbitScene(containerRef.current!, labelsRef.current, INITIAL_VIEW, {
+    const scene = new OrbitScene(containerRef.current!, labelsRef.current, firstView.current, {
       bottomBar: barRef.current,
-      elapsed: elapsedRef.current,
+      drawnDate: drawnDateRef.current,
       apexLabel: apexRef.current,
       obstacles: [infoRef.current, helpButtonRef.current],
       onOrbit: () => setCameraView(null),
@@ -191,7 +196,7 @@ export function HelixVisualization() {
 
       <ControlBar
         ref={barRef}
-        elapsedRef={elapsedRef}
+        drawnDateRef={drawnDateRef}
         view={view}
         sceneAvailable={webglAvailable}
         onPreset={selectPreset}

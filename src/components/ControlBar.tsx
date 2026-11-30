@@ -24,8 +24,8 @@ const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[
 
 interface ControlBarProps {
   ref?: Ref<HTMLElement>;
-  /** Filled in by the scene every frame with how far the animation has got. */
-  elapsedRef?: Ref<HTMLSpanElement>;
+  /** Filled in by the scene with the date drawn, rewritten as it changes. */
+  drawnDateRef?: Ref<HTMLSpanElement>;
   view: ViewState;
   /** False when there is no 3D scene for playback and camera controls to act on. */
   sceneAvailable: boolean;
@@ -52,7 +52,7 @@ const ACTIVE = "border border-transparent bg-slate-200 text-slate-950 hover:bg-w
 
 export function ControlBar({
   ref,
-  elapsedRef,
+  drawnDateRef,
   view,
   sceneAvailable,
   onPreset,
@@ -137,7 +137,13 @@ export function ControlBar({
               >
                 <PlayPauseIcon playing={playing} />
               </button>
-              <span ref={elapsedRef} role="timer" className="inline-block min-w-[13ch] font-mono text-xs text-slate-300 tabular-nums" />
+              <span
+                ref={drawnDateRef}
+                role="timer"
+                aria-label="Date drawn"
+                title="Date drawn, starting today"
+                className="inline-block min-w-[11ch] font-mono text-xs text-slate-300 tabular-nums"
+              />
               <button
                 type="button"
                 onClick={(e) => onStepSpeed(e.shiftKey ? -1 : 1)}

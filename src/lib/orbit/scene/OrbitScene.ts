@@ -14,27 +14,22 @@ import {
   type BodyId,
   type PlanetConfig,
 } from "../bodies";
-import {
-  MOON_PERIOD_YR,
-  MOON_VISUAL_RADIUS_UNITS,
-  RADIUS_UNITS,
-  auToUnits,
-} from "../constants";
+import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
+import { startLongitudes, type StartLongitudes } from "../ephemeris";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
 import {
   advancePlayback,
   axisExtension,
+  bodyOffset,
   carryPhase,
   eclipticDiscRadius,
   helixFrame,
-  orbitOffset,
   restAxisReach,
   sunX,
 } from "../physics";
 import {
-  formatElapsed,
+  formatDrawnDate,
   helixInputsChanged,
-  INITIAL_PHASE_YEARS,
   isPlanetVisible,
   labelsVisible,
   sunAtRest,
@@ -77,8 +72,8 @@ type LabelElements = Partial<Record<BodyId, HTMLElement | null>>;
 export interface SceneOverlays {
   /** The control bar: the scene is centred in the space above it. */
   bottomBar?: HTMLElement | null;
-  /** Shows how far along the span the animation is, rewritten as it changes. */
-  elapsed?: HTMLElement | null;
+  /** Shows the date drawn, rewritten as it changes. */
+  drawnDate?: HTMLElement | null;
   /** Says where among the stars the arrow points; placed just past its tip. */
   apexLabel?: HTMLElement | null;
   /** Panels over the view that the apex label keeps clear of. */
@@ -107,7 +102,7 @@ interface PlanetObjects {
 /**
  * Owns the renderer and everything drawn. Two update paths:
  * - `rebuildHelix()` recreates everything in `helixGroup` when the pitch, span,
- *   visibility or sky frame changes. Anything added there must be disposable.
+ *   visibility, sky frame or epoch changes. Anything added there must be disposable.
  * - `frame()` runs every animation frame and only moves existing objects.
  *   It must not allocate geometry.
  */
@@ -144,13 +139,16 @@ export class OrbitScene {
   private view: ViewState;
   /** The ecliptic for the view's sky frame: every orbit lies in it. */
   private plane: OrbitalPlane;
-  private phase = INITIAL_PHASE_YEARS;
+  /** Each body's longitude at t = 0, the view's epoch. */
+  private start: StartLongitudes;
+  /** Earth years since the epoch: t = 0 is the moment the page loaded. */
+  private phase = 0;
   private frameId = 0;
   private lastTime: number | null = null;
   private disposed = false;
   private width = 1;
   private height = 1;
-  private elapsedText = "";
+  private drawnDateText = "";
   /** CSS pixels at the bottom of the view covered by the control bar. */
   private bottomInset = 0;
   /** The `obstacles` overlays' boxes in the view, grown by `APEX_LABEL_MARGIN_PX`. */
@@ -168,6 +166,7 @@ export class OrbitScene {
   ) {
     this.view = initialView;
     this.plane = orbitalPlane(initialView.skyFrame);
+    this.start = startLongitudes(initialView.epoch);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -294,13 +293,14 @@ export class OrbitScene {
   update(next: ViewState) {
     const prev = this.view;
     if (next === prev) return;
-    this.phase = carryPhase(this.phase, prev, next);
+    this.phase = carryPhase(this.phase, next);
     this.view = next;
     if (next.skyFrame !== prev.skyFrame) {
       this.sky.setFrame(next.skyFrame);
       this.plane = orbitalPlane(next.skyFrame);
       this.orientRing();
     }
+    if (next.epoch !== prev.epoch) this.start = startLongitudes(next.epoch);
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
 
@@ -438,10 +438,11 @@ export class OrbitScene {
         ),
       );
     }
+    const start = this.start;
     const earthYears = pathYears(1);
     const earthCurve = new ParametricCurve((t, target) => {
       const yr = t * earthYears;
-      const [x, y, z] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
+      const [x, y, z] = bodyOffset(plane, start, "earth", yr);
       return target.set(sunX(frame, yr) + x, y, z);
     });
     this.helixGroup.add(
@@ -452,8 +453,8 @@ export class OrbitScene {
     if (showMoon && !atRest) {
       const moonCurve = new ParametricCurve((t, target) => {
         const yr = t * spanYears;
-        const [ex, ey, ez] = orbitOffset(plane, RADIUS_UNITS, yr, 1);
-        const [mx, my, mz] = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, yr, MOON_PERIOD_YR);
+        const [ex, ey, ez] = bodyOffset(plane, start, "earth", yr);
+        const [mx, my, mz] = bodyOffset(plane, start, "moon", yr);
         return target.set(sunX(frame, yr) + ex + mx, ey + my, ez + mz);
       });
       // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
@@ -464,11 +465,10 @@ export class OrbitScene {
 
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
-      const radiusUnits = auToUnits(p.radiusAU);
       const years = pathYears(p.periodYr);
       const curve = new ParametricCurve((t, target) => {
         const yr = t * years;
-        const [x, y, z] = orbitOffset(plane, radiusUnits, yr, p.periodYr, p.phaseOffset);
+        const [x, y, z] = bodyOffset(plane, start, p, yr);
         return target.set(sunX(frame, yr) + x, y, z);
       });
       const segments = clampSegments((years / p.periodYr) * 72, 200, 12000);
@@ -521,16 +521,17 @@ export class OrbitScene {
     if (view.isPlaying) {
       this.phase = advancePlayback(this.phase, dt, view);
     }
-    const elapsed = formatElapsed(this.phase);
-    if (elapsed !== this.elapsedText && this.overlays.elapsed) {
-      this.overlays.elapsed.textContent = elapsed;
-      this.elapsedText = elapsed;
+    const drawnDate = formatDrawnDate(view.epoch, this.phase);
+    if (drawnDate !== this.drawnDateText && this.overlays.drawnDate) {
+      this.overlays.drawnDate.textContent = drawnDate;
+      this.drawnDateText = drawnDate;
     }
 
     const frame = helixFrame(view.pitchAU, view.spanYears);
     const x = sunX(frame, this.phase);
     const plane = this.plane;
-    const [ex, ey, ez] = orbitOffset(plane, RADIUS_UNITS, this.phase, 1);
+    const start = this.start;
+    const [ex, ey, ez] = bodyOffset(plane, start, "earth", this.phase);
     const earthX = x + ex;
 
     this.sunGroup.position.set(x, 0, 0);
@@ -542,7 +543,7 @@ export class OrbitScene {
     this.moonGroup.visible = view.showMoon;
     this.moonTether.visible = view.showMoon;
     if (view.showMoon) {
-      const [dx, dy, dz] = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, this.phase, MOON_PERIOD_YR);
+      const [dx, dy, dz] = bodyOffset(plane, start, "moon", this.phase);
       const mx = earthX + dx;
       const my = ey + dy;
       const mz = ez + dz;
@@ -561,7 +562,7 @@ export class OrbitScene {
         this.hideLabel(config.id);
         continue;
       }
-      const [px, py, pz] = orbitOffset(plane, auToUnits(config.radiusAU), this.phase, config.periodYr, config.phaseOffset);
+      const [px, py, pz] = bodyOffset(plane, start, config, this.phase);
       group.position.set(x + px, py, pz);
       setTether(tether, x, 0, 0, x + px, py, pz);
       this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);

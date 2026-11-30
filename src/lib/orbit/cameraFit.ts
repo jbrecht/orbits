@@ -11,6 +11,7 @@ import {
   planetReach,
 } from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
+import { startLongitudes } from "./ephemeris";
 import { axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
@@ -77,11 +78,12 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
   const earthLabels: Label[] = [{ lift: EARTH_LABEL_LIFT, pad: 0 }];
   if (view.showMoon) earthLabels.push({ lift: MOON_LABEL_LIFT, pad: MOON_VISUAL_RADIUS_UNITS });
   const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
-  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, 0, span(1), earthPad, earthLabels);
+  const start = startLongitudes(view.epoch);
+  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, start.earth, span(1), earthPad, earthLabels);
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
     const labels = [{ lift: p.sphereRadius + PLANET_LABEL_GAP, pad: 0 }];
-    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, p.phaseOffset, span(p.periodYr), planetReach(p), labels);
+    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, start.planets[p.id], span(p.periodYr), planetReach(p), labels);
   }
   // The ring reaches farthest back where the Sun's path starts and farthest forward where it ends.
   if (!atRest) {

@@ -1,5 +1,7 @@
+/** The model's year, Earth's orbital period. */
+export const SIDEREAL_YEAR_DAYS = 365.25636;
 /** AU travelled in one sidereal year at 1 km/s (~0.210945). */
-export const AU_PER_YR_PER_KMS = (365.25636 * 86400) / 149597870.7;
+export const AU_PER_YR_PER_KMS = (SIDEREAL_YEAR_DAYS * 86400) / 149597870.7;
 export const ORBIT_RADIUS_AU = 1.0;
 export const CIRCUMFERENCE_AU = 2 * Math.PI * ORBIT_RADIUS_AU;
 
@@ -11,7 +13,7 @@ export const WORLD_UNITS_PER_AU = 3.0;
 export const auToUnits = (au: number): number => au * WORLD_UNITS_PER_AU;
 export const RADIUS_UNITS = auToUnits(ORBIT_RADIUS_AU);
 
-export const MOON_PERIOD_YR = 27.321661 / 365.25636;
+export const MOON_PERIOD_YR = 27.321661 / SIDEREAL_YEAR_DAYS;
 /**
  * The true Earth–Moon distance (~0.0077 world units) is smaller than Earth's
  * sphere, so the Moon orbits at this made-up radius to stay visible.
