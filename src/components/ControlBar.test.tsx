@@ -166,14 +166,17 @@ describe("ControlBar View buttons", () => {
     expect(viewButton("Along Path").getAttribute("aria-keyshortcuts")).toBe("2");
     expect(viewButton("Side").title).toBe("Side: look across the Sun’s path (3)");
     expect(viewButton("Side").getAttribute("aria-keyshortcuts")).toBe("3");
+    expect(viewButton("Face-on").title).toBe("Face-on: look straight down onto the orbits’ plane (4)");
+    expect(viewButton("Face-on").getAttribute("aria-keyshortcuts")).toBe("4");
   });
 
   it.each([
     ["alongPath", "Along Path"],
+    ["faceOn", "Face-on"],
     [null, null],
   ] as const)("shows only the current view (%s) pressed", (cameraView, pressed) => {
     renderBar({ cameraView });
-    for (const name of ["Angled", "Along Path", "Side"]) {
+    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) {
       expect(viewButton(name).getAttribute("aria-pressed")).toBe(String(name === pressed));
     }
   });

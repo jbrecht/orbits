@@ -186,6 +186,43 @@ describe("viewAngles", () => {
     expect(controls.target.x).toBeCloseTo(centre(BOUNDS).x, 9);
   });
 
+  it.each(["lsr", "galactic"] as const)("looks down the ecliptic's north pole in Face-on, %s frame, with a level horizon", (frame) => {
+    controls.fitTo(viewBounds(INITIAL_VIEW, "faceOn"), VIEWPORT, viewAngles("faceOn", frame));
+    const { right, up, forward } = cameraAxes();
+    expect(forward.distanceTo(new THREE.Vector3(...orbitalPlane(frame).normal).negate())).toBeLessThan(1e-9);
+    // No roll: galactic north is as near up as it can be.
+    expect(Math.abs(right.y)).toBeLessThan(1e-9);
+    expect(up.y).toBeGreaterThan(0.8);
+  });
+
+  it.each(["lsr", "galactic"] as const)(
+    "draws every orbit as a circle going round counter-clockwise in Face-on with the Sun at rest, %s frame",
+    (frame) => {
+      const view: ViewState = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric", skyFrame: frame, showOuterPlanets: true };
+      controls.fitTo(viewBounds(view, "faceOn"), VIEWPORT, viewAngles("faceOn", frame));
+      offsetForBar();
+      camera.updateMatrixWorld();
+      const helix = helixFrame(view.pitchAU, view.spanYears);
+      const sun = new THREE.Vector3(sunX(helix, 0), 0, 0);
+      const plane = orbitalPlane(frame);
+      const sunNdc = sun.clone().project(camera);
+      for (const [radius, period] of [[RADIUS_UNITS, 1], ...PLANETS.filter((p) => p.id === "jupiter").map((p) => [auToUnits(p.radiusAU), p.periodYr])]) {
+        const screen = Array.from({ length: 24 }, (_, i) => {
+          const ndc = sun.clone().add(new THREE.Vector3(...orbitOffset(plane, radius, (i / 24) * period, period))).project(camera);
+          // In pixels' proportions, so a circle measures as one.
+          return [(ndc.x - sunNdc.x) * VIEWPORT.aspect, ndc.y - sunNdc.y] as const;
+        });
+        const radii = screen.map(([x, y]) => Math.hypot(x, y));
+        expect((Math.max(...radii) - Math.min(...radii)) / Math.max(...radii)).toBeLessThan(1e-6);
+        for (let i = 0; i < screen.length; i++) {
+          const [x0, y0] = screen[i];
+          const [x1, y1] = screen[(i + 1) % screen.length];
+          expect(x0 * y1 - y0 * x1).toBeGreaterThan(0);
+        }
+      }
+    },
+  );
+
   it.each(["lsr", "galactic"] as const)("goes to the %s frame's default angle in Angled", (frame) => {
     expect(viewAngles("angled", frame)).toEqual(DEFAULT_ANGLES[frame]);
   });
@@ -246,15 +283,18 @@ describe("the views' fits", () => {
     });
   }
 
-  // Most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
+  // In Along Path most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
   // galactic sky with the inner planets (its path 0.69). Earth alone in the galactic sky is framed by the ring of
   // its orbit at the path's start, which sits nearer the camera than its first coil, so its path reaches 0.75 and
   // the ring 0.98. At rest, unless the outer planets are shown, the CMB arrow (three Earth orbit radii past the
   // Sun's glow) sets the fit, reaching about 0.93, and the paths fill less of the view. The ring, the rim of the
-  // ecliptic's disc and the arrows aren't a body's path, so the paths' check leaves them out.
-  it.each(cases)("fills the view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s", (_, __, ___, view) => {
+  // ecliptic's disc and the arrows aren't a body's path, so the paths' check leaves them out. Face-on's cases
+  // clear the same floors.
+  const fittedViews = (["alongPath", "faceOn"] as const).flatMap((v) => cases.map(([name, span, shown, view]) => [v, name, span, shown, view] as const));
+
+  it.each(fittedViews)("fills the %s view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
     const reach = new Map<string, number>();
-    for (const { orbit, reach: r } of fitView(view)) {
+    for (const { orbit, reach: r } of fitView(view, cameraView)) {
       if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
     }
     const farthest = (counts: (orbit: string) => boolean) => Math.max(...[...reach].filter(([o]) => counts(o)).map(([, r]) => r));
@@ -266,11 +306,11 @@ describe("the views' fits", () => {
     }
   });
 
-  it.each(cases)("keeps every path and sphere inside the fitted area at the %s preset over %s years with %s", (_, __, ___, view) => {
+  it.each(fittedViews)("keeps every path and sphere inside the fitted area in the %s view at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
     // The fit samples each orbit 96 times, and its chords fall up to 0.05% of the radius inside the circle.
     const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => auToUnits(p.radiusAU)));
     let tightest = Infinity;
-    for (const { clearance } of fitView(view)) tightest = Math.min(tightest, clearance);
+    for (const { clearance } of fitView(view, cameraView)) tightest = Math.min(tightest, clearance);
     expect(tightest).toBeGreaterThan(-0.001 * largest);
   });
 
@@ -282,7 +322,7 @@ describe("the views' fits", () => {
   });
 
   // A label is centred on its anchor, so with the anchor inside, the margin past the fitted area holds the label.
-  const views = ["angled", "alongPath", "side"] as const;
+  const views = ["angled", "alongPath", "side", "faceOn"] as const;
   it.each(views.flatMap((v) => cases.filter(([, span]) => span === 2).map(([name, , shown, view]) => [v, name, shown, view] as const)))(
     "keeps every label's anchor inside the fitted area in the %s view at the %s preset with %s",
     (cameraView, _, __, view) => {
@@ -429,8 +469,15 @@ describe("bodyPoints", () => {
 });
 
 describe("viewBounds", () => {
-  it("frames every view but Along Path with the whole scene", () => {
+  it("frames Angled, Side and a turned camera with the whole scene", () => {
     for (const v of ["angled", "side", null] as const) expect(viewBounds(INITIAL_VIEW, v)).toEqual(BOUNDS);
+  });
+
+  it("frames Face-on with the whole scene's sampled points, not its corners, while the Sun moves", () => {
+    const b = viewBounds(INITIAL_VIEW, "faceOn");
+    expect(BOUNDS.points).toBeUndefined();
+    expect(b.points?.length).toBeGreaterThan(0);
+    expect({ min: b.min, max: b.max }).toEqual({ min: BOUNDS.min, max: BOUNDS.max });
   });
 
   // Neptune's arc over 50 years is off to one side, which would put the camera beside the axis line.

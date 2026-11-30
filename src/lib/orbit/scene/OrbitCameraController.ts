@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { bodyPoints, fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
+import { orbitalPlane } from "../sky";
 import type { SkyFrameId, ViewState } from "../view";
 
 export interface CameraAngles {
@@ -20,13 +21,15 @@ export const DEFAULT_ANGLES: Record<SkyFrameId, CameraAngles> = {
   galactic: { theta: 0.52, phi: 1.18 },
 };
 
-/** The views the View buttons and keys 1–3 go to. */
-export type CameraView = "angled" | "alongPath" | "side";
+/** The views the View buttons and keys 1–4 go to. */
+export type CameraView = "angled" | "alongPath" | "side" | "faceOn";
 
 /**
  * Where each view looks from. Angled is the frame's default angle. Along Path
  * sits behind the start of the Sun's path looking toward the apex, and Side on
  * +z with the arrow pointing right; both are level, so galactic north is up.
+ * Face-on sits on the ecliptic's north pole, so the planets go round the Sun
+ * counter-clockwise; it isn't level, but north stays as near up as it can.
  */
 export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
   switch (view) {
@@ -36,6 +39,10 @@ export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
       return { theta: -Math.PI / 2, phi: Math.PI / 2 };
     case "side":
       return { theta: 0, phi: Math.PI / 2 };
+    case "faceOn": {
+      const [x, y, z] = orbitalPlane(frame).normal;
+      return { theta: Math.atan2(x, z), phi: Math.acos(y) };
+    }
   }
 }
 
@@ -46,8 +53,11 @@ export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
  * line rather than beside it, where the line would streak across the view. It
  * fits the paths' sampled points rather than the box's corners: seen end-on,
  * the corners reach about √2 times as far from the axis as the rings do.
+ * Face-on fits sampled points too, since from 30–37° off the axis the box's
+ * corners reach far past the coils.
  */
 export function viewBounds(view: ViewState, cameraView: CameraView | null): Bounds {
+  if (cameraView === "faceOn") return sceneBounds(view, true, true);
   if (cameraView !== "alongPath") return sceneBounds(view);
   const b = sceneBounds(view, false, true);
   for (const axis of [1, 2]) {
