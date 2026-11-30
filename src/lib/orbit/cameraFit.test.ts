@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { PLANETS } from "./bodies";
+import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
 import { fitBounds, sceneBounds, type Bounds, type FitOptions, type Vec3 } from "./cameraFit";
 import { RADIUS_UNITS, auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
@@ -69,7 +69,11 @@ describe("sceneBounds", () => {
     const full = sceneBounds(INITIAL_VIEW);
     const b = sceneBounds(INITIAL_VIEW, false);
     expect(full.min[0]).toBeCloseTo(-frame.totalLength / 2 - axisOverhang(frame.totalLength));
-    expect(b.min[0]).toBeGreaterThan(full.min[0] + 3);
+    // Without the axis behind, the box reaches back only as far as the Sun's sphere or what's drawn behind it
+    // (with the slack above: the box is sampled more coarsely than the drawn points).
+    const drawnBack = Math.min(frame.xStart - SUN_GLOW_RADIUS, ...drawnPoints(INITIAL_VIEW).map(({ p, pad }) => p[0] - pad));
+    expect(b.min[0]).toBeGreaterThan(full.min[0]);
+    expect(b.min[0]).toBeGreaterThanOrEqual(drawnBack - 0.01);
     expect(b.max).toEqual(full.max);
     expect(b.min.slice(1)).toEqual(full.min.slice(1));
   });

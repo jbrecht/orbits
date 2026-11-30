@@ -12,8 +12,9 @@ import {
   planetReach,
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
+import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./constants";
+import { startLongitudes } from "./ephemeris";
+import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
@@ -68,8 +69,9 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     points.push({ orbit: "sun", p: [x, 0, 0], pad: SUN_GLOW_RADIUS }, { orbit: "label", p: [x, -SUN_LABEL_DROP, 0], pad: 0 });
   }
 
+  const start = startLongitudes(view.epoch);
   for (const years of times(1)) {
-    const earth = orbitOffset(plane, RADIUS_UNITS, years, 1);
+    const earth = bodyOffset(plane, start, "earth", years);
     earth[0] += sunX(frame, years);
     points.push(
       { orbit: "earth", p: earth, pad: EARTH_GLOW_RADIUS },
@@ -86,7 +88,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
   for (const planet of PLANETS) {
     if (!isPlanetVisible(view, planet)) continue;
     for (const years of times(planet.periodYr)) {
-      const o = orbitOffset(plane, auToUnits(planet.radiusAU), years, planet.periodYr, planet.phaseOffset);
+      const o = bodyOffset(plane, start, planet, years);
       o[0] += sunX(frame, years);
       points.push(
         { orbit: planet.id, p: o, pad: planetReach(planet) },

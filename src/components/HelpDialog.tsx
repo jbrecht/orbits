@@ -237,6 +237,12 @@ export function HelpDialog({
                       Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
                       Earth.
                     </p>
+                    <p className="mt-1.5 text-slate-400">
+                      Each body starts where it really is today, the Moon to within about 8°. The orbits are drawn as
+                      circles, though, and the real ones are slightly oval, so as time runs each body gets ahead of or
+                      behind its real place and then catches up: Mercury by up to 47° within weeks, Mars by up to 21°,
+                      Jupiter, Saturn and Uranus by 11–12°, Earth by about 4°.
+                    </p>
                   </section>
 
                   <section>
@@ -395,7 +401,9 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">Moon:</span> Toggles Earth’s Moon (27.32-day period,
                         ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
-                        races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t.
+                        races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t. It
+                        starts on the side of Earth where it really is today, so it sits toward the Sun near new moon and
+                        away from it near full.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars at their
@@ -432,8 +440,8 @@ export function HelpDialog({
                         orbits’ tilt to match. What You’re Seeing describes each.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">Time Span:</span> Sets the total duration rendered along
-                        the trajectory from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
+                        <span className="font-semibold text-slate-200">Time Span:</span> Sets how far ahead of today the paths
+                        are drawn, from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
                         {heliocentric.label}, which at 1× plays a year every {1 / REST_YEARS_PER_SECOND} s.
                       </li>
                       <li>
@@ -442,11 +450,13 @@ export function HelpDialog({
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Play/Pause:</span> Freezes or resumes motion along
-                        the path. The counter beside it shows years into the span ({heliocentric.label}: years gone by).
+                        the path. The date beside it is the moment drawn: it begins at today’s date and goes back to it each
+                        time playback reaches the end of the span, or when the span no longer reaches it ({heliocentric.label}:
+                        it keeps counting on).
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Playback Speed:</span> The button after the
-                        counter, or <Kbd>{SHORTCUT_KEYS.slower}</Kbd> and <Kbd>{SHORTCUT_KEYS.faster}</Kbd>, sets how fast
+                        date, or <Kbd>{SHORTCUT_KEYS.slower}</Kbd> and <Kbd>{SHORTCUT_KEYS.faster}</Kbd>, sets how fast
                         time runs on screen, from {formatPlaybackSpeed(PLAYBACK_SPEEDS[0])} to{" "}
                         {formatPlaybackSpeed(PLAYBACK_SPEEDS.at(-1)!)}; click it for faster and Shift‑click for slower,
                         going round at the ends. It changes only how fast you watch, not the Sun’s speed or the shape of
