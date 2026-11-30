@@ -3,6 +3,7 @@ import { MAX_ORBITS_PER_SECOND, REST_YEARS_PER_SECOND, SPAN_RANGE, SWEEP_SECONDS
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { sunSpeedKms } from "@/lib/orbit/physics";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
+import { SUN_VELOCITIES, type VelocityId } from "@/lib/orbit/velocities";
 import { formatKms, formatPlaybackSpeed, PLAYBACK_SPEEDS, PRESETS, type PresetId, type SkyFrameId } from "@/lib/orbit/view";
 import { Kbd } from "./Kbd";
 
@@ -14,6 +15,22 @@ function preset(id: PresetId) {
 function skyPreset(id: SkyFrameId) {
   return { ...preset(id), tiltDeg: Math.round(orbitTiltDeg(id)) };
 }
+
+/** How Help names each motion, what it adds about it, and its arrow's colour (`SUN_VELOCITIES`). */
+const MOTIONS: Record<VelocityId, { name: string; note?: string; dot: string }> = {
+  lsr: { name: "Nearby stars", dot: "bg-pink-400" },
+  galactic: { name: "The galaxy", note: "as it orbits the center", dot: "bg-green-400" },
+  localGroup: {
+    name: "The Local Group",
+    note: "close to the galaxy’s arrow, since most of it is that same orbit",
+    dot: "bg-violet-400",
+  },
+  cmb: {
+    name: "The cosmic microwave background (CMB)",
+    note: "somewhere else entirely, because the Local Group itself moves at about 600 km/s relative to it",
+    dot: "bg-lime-300",
+  },
+};
 
 const TABS = [
   { id: "seeing", label: "What You’re Seeing" },
@@ -219,17 +236,47 @@ export function HelpDialog({
                   <section>
                     <h3 className="mb-1 font-semibold text-white">The Sky</h3>
                     <p className="text-slate-400">
-                      The stars are the real night sky, the ones bright enough to see by eye, turned so the arrow points where
+                      The stars are the real night sky, the ones bright enough to see by eye, turned so the yellow arrow points where
                       the Sun is heading: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus as it orbits
                       the galaxy.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      The faint violet line across the stars is the ecliptic: the plane of Earth’s orbit, seen against the
-                      sky. From Earth, the Sun travels along it and the Moon and planets stay close to it. It circles the whole
-                      sky, so from some angles it’s off screen: drag to turn the view and it sweeps into sight. In{" "}
-                      {heliocentric.label}, a faint violet disc shows the same plane through the Sun, with every orbit lying in
-                      it. Turn the view until the disc is edge-on and it lies along that line.
+                      In {heliocentric.label}, a faint purple disc shows the ecliptic, the plane of Earth’s orbit, through the
+                      Sun, with every orbit lying in it, and a faint purple line shows the same plane across the stars. From
+                      Earth, the Sun travels along that line and the Moon and planets stay close to it. It circles the whole
+                      sky, so from some angles it’s off screen: drag to turn the view and it sweeps into sight. Turn the view
+                      until the disc is edge-on and it lies along the line.
                     </p>
+                  </section>
+
+                  <section>
+                    <h3 className="mb-1 font-semibold text-white">The Sun’s Motions</h3>
+                    <p className="text-slate-400">
+                      With the Sun held still, arrows from it show how fast it really moves, and which way. Their lengths, from
+                      the edge of the Sun’s glow, are in proportion.
+                    </p>
+                    <ul className="mt-1.5 space-y-1.5 text-slate-400">
+                      {SUN_VELOCITIES.map((v) => {
+                        const { name, note, dot } = MOTIONS[v.id];
+                        return (
+                          <li key={v.id}>
+                            <span aria-hidden className={`mr-1.5 inline-block size-2 rounded-full ${dot}`} />
+                            <span className="font-semibold text-slate-200">{name}:</span> {formatKms(v.kms)} toward{" "}
+                            {v.constellation}
+                            {note ? `, ${note}` : ""}.{" "}
+                            <a
+                              href={v.source.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-sky-300 underline decoration-sky-300/40 underline-offset-2 hover:text-sky-200"
+                            >
+                              {v.source.title}
+                              <span className="sr-only"> (opens in a new tab)</span>
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </section>
                 </div>
                 <div className="space-y-4">
@@ -263,8 +310,9 @@ export function HelpDialog({
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
-                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc, no Moon
-                        path, keeping the last moving frame’s sky and dashed line (without its arrow).
+                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc and no Moon
+                        path. The sky and dashed line stay as the last moving frame left them, without the yellow arrow, so
+                        the line runs along that frame’s own colored arrow (see The Sun’s Motions).
                       </li>
                     </ul>
                   </section>

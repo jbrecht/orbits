@@ -15,6 +15,7 @@ import {
   type StarCatalog,
 } from "./sky";
 import type { Vec3 } from "./cameraFit";
+import { PRESETS } from "./view";
 
 const catalog: StarCatalog = decodeStars(new Uint8Array(readFileSync("public/stars.bin")).buffer);
 const degreesBetween = (a: Vec3, b: Vec3) =>
@@ -70,6 +71,17 @@ describe("SkyField", () => {
 });
 
 describe("the ecliptic on the sky", () => {
+  it("shows only with the Sun at rest", () => {
+    const sky = new SkyField();
+    expect(sky.ecliptic.visible).toBe(false);
+    sky.showFor({ pitchAU: 0 });
+    expect(sky.ecliptic.visible).toBe(true);
+    for (const preset of PRESETS.filter((p) => p.pitchAU > 0)) {
+      sky.showFor(preset);
+      expect(sky.ecliptic.visible).toBe(false);
+    }
+  });
+
   for (const frame of ["lsr", "galactic"] as const) {
     it(`draws a great circle at the stars' distance whose pole is the ecliptic pole in scene coordinates (${frame})`, () => {
       const sky = new SkyField();

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {
+  ARROWHEAD_RADIUS,
   EARTH_GLOW_RADIUS,
   EARTH_LABEL_LIFT,
   EARTH_RING_HALF_WIDTH,
@@ -20,6 +21,7 @@ import {
   RADIUS_UNITS,
   auToUnits,
 } from "../constants";
+import type { Vec3 } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
 import {
   advancePlayback,
@@ -41,10 +43,10 @@ import {
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
+import { velocityArrows, type VelocityArrow, type VelocityId } from "../velocities";
 import { MAX_ZOOM_OUT, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
 import {
-  ARROWHEAD_RADIUS,
   ParametricCurve,
   disposeTree,
   makeArrowHead,
@@ -81,6 +83,8 @@ export interface SceneOverlays {
   elapsed?: HTMLElement | null;
   /** Says where among the stars the arrow points; placed just past its tip. */
   apexLabel?: HTMLElement | null;
+  /** Name each velocity arrow drawn with the Sun at rest, and its speed; placed like the apex label. */
+  velocityLabels?: Partial<Record<VelocityId, HTMLElement | null>>;
   /** Panels over the view that the apex label keeps clear of. */
   obstacles?: readonly (HTMLElement | null)[];
   /** Called when the user turns the camera away from the view a fit last set. */
@@ -97,6 +101,28 @@ const FADED_LABEL_OPACITY = 0.2;
 const APEX_LABEL_HIDE_COS = Math.cos((20 * Math.PI) / 180);
 /** How far the apex label keeps from the edges of the view, the control bar and the other panels. */
 const APEX_LABEL_MARGIN_PX = 12;
+/** How far a velocity arrow's label keeps from the other arrows' heads and labels. */
+const HEAD_CLEARANCE_PX = 4;
+/** A velocity arrow shorter on screen than this, in CSS pixels, goes unlabelled: too small to see what the label names. */
+const MIN_LABELLED_ARROW_PX = 12;
+/** With the Sun at rest the axis is dimmed, so it isn't read as a fifth, longer velocity arrow. */
+const AXIS_OPACITY = 0.75;
+const RESTING_AXIS_OPACITY = 0.35;
+const VELOCITY_SHAFT_PX = 2;
+
+/** An arrow as it lands on screen, in CSS pixels, for placing a label at its tip. */
+interface ArrowOnScreen {
+  tip: { x: number; y: number };
+  /** A point four head lengths back from the tip. */
+  back: { x: number; y: number };
+  depth: number;
+  /** Its tip or back is behind the camera, or the camera looks within `APEX_LABEL_HIDE_COS` of along it. */
+  hidden: boolean;
+  /** About how far the head reaches either side of the arrow. */
+  clearPx: number;
+  /** The head's outline: its tip and the rim of its base. */
+  head: ScreenRect;
+}
 
 interface PlanetObjects {
   config: PlanetConfig;
@@ -124,15 +150,17 @@ export class OrbitScene {
   private readonly labelSlots: LabelSlot[] = [];
   private readonly labelSlotById: Partial<Record<BodyId, LabelSlot>> = {};
   private readonly apexSlot: LabelSlot | null = null;
-  /** Where the arrowhead's point is on the x axis, and a point a few arrowheads behind it. */
+  private readonly velocitySlots: Partial<Record<VelocityId, LabelSlot>> = {};
+  /** Where the arrowhead's point is on the x axis, and its length. */
   private arrowTipX = 0;
-  private arrowBackX = 0;
-  /** The arrowhead's base radius, in world units. */
-  private arrowRadius = 0;
+  private arrowSize = 0;
+  /** The velocity arrows drawn, with the Sun at rest; otherwise none. */
+  private velocities: VelocityArrow[] = [];
 
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
   private readonly sunLight: THREE.PointLight;
+  private readonly sunGlow = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 });
   private readonly earthGroup = new THREE.Group();
   private readonly moonGroup = new THREE.Group();
   private readonly moonTether: THREE.Line;
@@ -199,10 +227,7 @@ export class OrbitScene {
 
     this.sunGroup.add(
       new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
-      new THREE.Mesh(
-        new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32),
-        new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 }),
-      ),
+      new THREE.Mesh(new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32), this.sunGlow),
       makeSunMask(SUN_GLOW_RADIUS),
     );
     this.scene.add(this.sunGroup);
@@ -276,8 +301,11 @@ export class OrbitScene {
       // Earth is what the page is read from, so its label wins any overlap (notably with the Sun's).
       if (el) this.labelSlotById[id] = addSlot(el, id === "earth" ? 1 : 0);
     }
-    // Any body's label wins over the arrow's.
+    // Any body's label wins over the arrows'.
     if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, -1);
+    for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
+      if (el) this.velocitySlots[id] = addSlot(el, -1);
+    }
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -405,26 +433,31 @@ export class OrbitScene {
     const pathYears = (periodYr: number) => (atRest ? periodYr : spanYears);
     // It would sit on Earth's path.
     this.movingPlaneRing.visible = !atRest;
+    // At rest the velocity arrows, drawn after the glow, show through it untinted rather than lost behind it.
+    this.sunGlow.depthWrite = !atRest;
+    this.sky.showFor(this.view);
 
     // The Sun's straight-line path, and its arrow while it moves.
     const { extend, arrowSize } = axisExtension(frame.totalLength);
     const axisExtend = atRest ? restAxisReach(this.view) : extend;
     this.arrowTipX = xEnd + axisExtend + arrowSize / 2;
-    this.arrowBackX = this.arrowTipX - arrowSize * 4;
-    this.arrowRadius = arrowSize * ARROWHEAD_RADIUS;
-    this.helixGroup.add(
-      makeLine(
-        [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
-        0xfacc15,
-        0.75,
-        true,
-      ),
+    this.arrowSize = arrowSize;
+    const axis = makeLine(
+      [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
+      0xfacc15,
+      atRest ? RESTING_AXIS_OPACITY : AXIS_OPACITY,
+      true,
     );
+    // At rest one velocity arrow lies along the axis: drawn after it, it mustn't lose to the axis's depth.
+    (axis.material as THREE.Material).depthWrite = !atRest;
+    this.helixGroup.add(axis);
     if (!atRest) {
       this.helixGroup.add(
         makeArrowHead(new THREE.Vector3(xEnd + axisExtend, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize),
       );
     }
+    this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
+    for (const arrow of this.velocities) this.addVelocityArrow(arrow);
 
     const plane = this.plane;
     // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
@@ -434,7 +467,6 @@ export class OrbitScene {
           new THREE.Vector3(frame.xStart, 0, 0),
           new THREE.Vector3(...plane.normal),
           eclipticDiscRadius(this.view),
-          this.lineResolution,
         ),
       );
     }
@@ -473,6 +505,31 @@ export class OrbitScene {
       });
       const segments = clampSegments((years / p.periodYr) * 72, 200, 12000);
       this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
+    }
+  }
+
+  /** A shaft from the Sun's glow to the head, and the head; drawn after the glow and the axis, so neither covers it. */
+  private addVelocityArrow({ start, tip, dir, headLength, color }: VelocityArrow) {
+    const base = new THREE.Vector3(...tip).addScaledVector(new THREE.Vector3(...dir), -headLength);
+    const from = new THREE.Vector3(...start);
+    const shaft = makeCurveLine(
+      new ParametricCurve((t, target) => target.lerpVectors(from, base, t)),
+      1,
+      color,
+      VELOCITY_SHAFT_PX,
+      this.lineResolution,
+    );
+    const head = makeArrowHead(
+      new THREE.Vector3(...tip).addScaledVector(new THREE.Vector3(...dir), -headLength / 2),
+      new THREE.Vector3(...dir),
+      color,
+      headLength,
+      true,
+    );
+    for (const part of [shaft, head]) {
+      for (const m of [part.material].flat()) m.transparent = true;
+      part.renderOrder = 1;
+      this.helixGroup.add(part);
     }
   }
 
@@ -570,6 +627,7 @@ export class OrbitScene {
     this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
     this.placeApexLabel();
+    this.placeVelocityLabels();
     this.applyLabels();
 
     this.render();
@@ -606,42 +664,99 @@ export class OrbitScene {
   private placeApexLabel() {
     const slot = this.apexSlot;
     if (!slot) return;
-    const toTip = this.tempVec.set(this.arrowTipX, 0, 0).sub(this.camera.position);
-    const alongArrow = Math.abs(toTip.x) / toTip.length() > APEX_LABEL_HIDE_COS;
-    const tip = this.tempVec.set(this.arrowTipX, 0, 0).project(this.camera);
-    const back = this.tempVec2.set(this.arrowBackX, 0, 0).project(this.camera);
-    slot.shown = labelsVisible(this.view) && !sunAtRest(this.view.pitchAU) && !alongArrow && tip.z <= 1 && back.z <= 1;
-    slot.depth = tip.z;
-    const tipPx = { x: (tip.x * 0.5 + 0.5) * this.width, y: (-tip.y * 0.5 + 0.5) * this.height };
-    const backPx = { x: (back.x * 0.5 + 0.5) * this.width, y: (-back.y * 0.5 + 0.5) * this.height };
-    // The arrowhead's base is a quarter of the way back from the tip.
-    const base = this.tempVec2.set(this.arrowTipX - (this.arrowTipX - this.arrowBackX) / 4, 0, 0).project(this.camera);
-    const baseX = (base.x * 0.5 + 0.5) * this.width;
-    const baseY = (-base.y * 0.5 + 0.5) * this.height;
-    // Roughly the arrowhead's radius on screen: its share of the tip-to-back distance, exact side-on and
+    const arrow = this.arrowOnScreen([this.arrowTipX, 0, 0], X_AXIS, this.arrowSize, this.arrowSize * ARROWHEAD_RADIUS);
+    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU), this.obstacleRects);
+  }
+
+  /**
+   * Places each velocity arrow's label as the apex label is placed, also keeping
+   * it off the other arrows' heads and, longest arrow first, off the labels
+   * already placed, so neighbours stack rather than fade. A label is hidden while
+   * its arrow is too short on screen to see what it names.
+   */
+  private placeVelocityLabels() {
+    const velocities = this.velocities;
+    if (velocities.length === 0) {
+      for (const slot of Object.values(this.velocitySlots)) slot.shown = false;
+      return;
+    }
+    const arrows = velocities.map((a) => this.arrowOnScreen(a.tip, a.dir, a.headLength, a.headLength * ARROWHEAD_RADIUS));
+    const grown = (r: ScreenRect, by: number): ScreenRect => ({
+      left: r.left - by,
+      top: r.top - by,
+      right: r.right + by,
+      bottom: r.bottom + by,
+    });
+    const heads = arrows.map((a) => grown(a.head, HEAD_CLEARANCE_PX));
+    const placed: ScreenRect[] = [];
+    const longestFirst = velocities.map((_, i) => i).sort((a, b) => velocities[b].length - velocities[a].length);
+    for (const i of longestFirst) {
+      const slot = this.velocitySlots[velocities[i].id];
+      if (!slot) continue;
+      const start = this.tempVec.set(...velocities[i].start).project(this.camera);
+      const tip = arrows[i].tip;
+      const lengthPx = Math.hypot(tip.x - (start.x * 0.5 + 0.5) * this.width, tip.y - (-start.y * 0.5 + 0.5) * this.height);
+      const obstacles = [...this.obstacleRects, ...heads.filter((_, j) => j !== i), ...placed];
+      this.placeArrowLabel(slot, arrows[i], lengthPx >= MIN_LABELLED_ARROW_PX, obstacles);
+      if (slot.shown) {
+        const half = { x: slot.width / 2, y: slot.height / 2 };
+        placed.push(
+          grown({ left: slot.x - half.x, top: slot.y - half.y, right: slot.x + half.x, bottom: slot.y + half.y }, HEAD_CLEARANCE_PX),
+        );
+      }
+    }
+  }
+
+  /** Where an arrow with its tip at `tip`, pointing along `dir` (a unit vector), lands on screen. */
+  private arrowOnScreen(tip: Vec3, dir: Vec3, headLength: number, headRadius: number): ArrowOnScreen {
+    const toPx = (v: THREE.Vector3) => ({ x: (v.x * 0.5 + 0.5) * this.width, y: (-v.y * 0.5 + 0.5) * this.height });
+    const along = (t: number) => this.tempVec2.set(tip[0] - dir[0] * t, tip[1] - dir[1] * t, tip[2] - dir[2] * t);
+    const toTip = this.tempVec.set(...tip).sub(this.camera.position);
+    const alongView = Math.abs(toTip.x * dir[0] + toTip.y * dir[1] + toTip.z * dir[2]) / toTip.length() > APEX_LABEL_HIDE_COS;
+    const tipNdc = this.tempVec.set(...tip).project(this.camera);
+    const depth = tipNdc.z;
+    const tipPx = toPx(tipNdc);
+    const backNdc = along(headLength * 4).project(this.camera);
+    const hidden = alongView || depth > 1 || backNdc.z > 1;
+    const backPx = toPx(backNdc);
+    const basePx = toPx(along(headLength).project(this.camera));
+    // Roughly the head's radius on screen: its share of the tip-to-back distance, exact side-on and
     // smaller as the arrow turns toward the camera, which the label's gap covers at ordinary zoom.
-    const radiusPerLength = this.arrowRadius / (this.arrowTipX - this.arrowBackX);
+    const radiusPerLength = headRadius / (headLength * 4);
     const clearPx = Math.hypot(tipPx.x - backPx.x, tipPx.y - backPx.y) * radiusPerLength;
-    // The arrowhead's outline: its tip and the rim of its base, `clearPx` either side of the axis.
     const rimX = Math.abs(tipPx.y - backPx.y) * radiusPerLength;
     const rimY = Math.abs(tipPx.x - backPx.x) * radiusPerLength;
+    return {
+      tip: tipPx,
+      back: backPx,
+      depth,
+      hidden,
+      clearPx,
+      head: {
+        left: Math.min(tipPx.x, basePx.x - rimX),
+        top: Math.min(tipPx.y, basePx.y - rimY),
+        right: Math.max(tipPx.x, basePx.x + rimX),
+        bottom: Math.max(tipPx.y, basePx.y + rimY),
+      },
+    };
+  }
+
+  /**
+   * Puts a label just past an arrow's tip, along the arrow's direction on screen,
+   * or beside its head when there's no room past it; kept inside the view and off `obstacles`.
+   */
+  private placeArrowLabel(slot: LabelSlot, arrow: ArrowOnScreen, show: boolean, obstacles: readonly ScreenRect[]) {
+    slot.shown = labelsVisible(this.view) && show && !arrow.hidden;
+    slot.depth = arrow.depth;
     const m = APEX_LABEL_MARGIN_PX;
     const at = apexLabelCentre(
-      tipPx,
-      backPx,
+      arrow.tip,
+      arrow.back,
       slot.width,
       slot.height,
       { left: m, top: m, right: this.width - m, bottom: this.height - this.bottomInset - m },
-      clearPx,
-      {
-        obstacles: this.obstacleRects,
-        arrowhead: {
-          left: Math.min(tipPx.x, baseX - rimX),
-          top: Math.min(tipPx.y, baseY - rimY),
-          right: Math.max(tipPx.x, baseX + rimX),
-          bottom: Math.max(tipPx.y, baseY + rimY),
-        },
-      },
+      arrow.clearPx,
+      { obstacles, arrowhead: arrow.head },
     );
     slot.x = at.x;
     slot.y = at.y;
@@ -661,6 +776,8 @@ export class OrbitScene {
     }
   }
 }
+
+const X_AXIS: Vec3 = [1, 0, 0];
 
 function clampSegments(n: number, min: number, max: number): number {
   return clamp(Math.round(n), min, max);

@@ -8,7 +8,7 @@ import {
   starIntensity,
   type StarCatalog,
 } from "../sky";
-import type { SkyFrameId } from "../view";
+import { sunAtRest, type SkyFrameId, type ViewState } from "../view";
 import type { Line2 } from "three/examples/jsm/lines/Line2.js";
 import type { Vec3 } from "../cameraFit";
 import {
@@ -33,9 +33,9 @@ export const SKY_RADIUS = 10000;
 export class SkyField {
   readonly group = new THREE.Group();
   /**
-   * The ecliptic's great circle, drawn faintly under the stars. A fat line, so it
-   * keeps its width on high-density screens; its width needs the canvas size,
-   * which `setLineResolution` gives it on resize.
+   * The ecliptic's great circle, drawn faintly under the stars, only with the Sun
+   * at rest (see `showFor`). A fat line, so it keeps its width on high-density
+   * screens; its width needs the canvas size, which `setLineResolution` gives it on resize.
    */
   readonly ecliptic: Line2;
   /** Made with the first points, since it needs a canvas. */
@@ -54,7 +54,16 @@ export class SkyField {
     // Drawn first, so every star lies on top of it.
     this.ecliptic.renderOrder = -1;
     this.ecliptic.frustumCulled = false;
+    this.ecliptic.visible = false;
     this.group.add(this.ecliptic);
+  }
+
+  /**
+   * Shows the ecliptic's circle only with the Sun at rest, beside the disc. While
+   * the Sun moves, the circle, fixed on the sky, would seem to mark a place along its path.
+   */
+  showFor(view: Pick<ViewState, "pitchAU">) {
+    this.ecliptic.visible = sunAtRest(view.pitchAU);
   }
 
   /** Builds the points, one set per drawn size. Called once the catalogue has loaded. */

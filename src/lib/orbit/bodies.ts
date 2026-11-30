@@ -50,6 +50,8 @@ export const EARTH_GLOW_RADIUS = 0.62;
 export const MOON_SPHERE_RADIUS = 0.18;
 /** Half the width of the ring that shows Earth's orbit around where the Sun is now. */
 export const EARTH_RING_HALF_WIDTH = 0.04;
+/** An arrowhead's base radius, as a share of its length. */
+export const ARROWHEAD_RADIUS = 0.45;
 /** How far Jupiter's band and Saturn's rings reach from the planet's centre, in sphere radii. */
 export const JUPITER_BAND_OUTER = 1.42;
 export const SATURN_RINGS_OUTER = 2.35;
