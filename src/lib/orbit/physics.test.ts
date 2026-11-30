@@ -183,12 +183,12 @@ describe("the Sun at rest", () => {
   it("reaches the axis a little past the outermost orbit drawn, never shorter than its shortest", () => {
     expect(restAxisReach(INITIAL_VIEW)).toBe(5);
     const mars = auToUnits(PLANETS.find((p) => p.id === "mars")!.radiusAU);
-    expect(restAxisReach({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(mars * 1.15);
+    expect(restAxisReach({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(mars * 1.25);
     const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
-    expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.15);
+    expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.25);
   });
 
-  it("makes the ecliptic's disc a little wider than the outermost orbit shown, the Moon's included", () => {
+  it("makes the ecliptic's disc 19% wider than the outermost orbit shown, the Moon's included", () => {
     const widerBy = (view: ViewState, radius: number) => eclipticDiscRadius(view) / radius;
     const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
     for (const [view, radius] of [
@@ -196,8 +196,7 @@ describe("the Sun at rest", () => {
       [{ ...INITIAL_VIEW, showMoon: true }, RADIUS_UNITS + MOON_VISUAL_RADIUS_UNITS],
       [{ ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }, neptune],
     ] as const) {
-      expect(widerBy(view, radius)).toBeGreaterThan(1.02);
-      expect(widerBy(view, radius)).toBeLessThan(1.15);
+      expect(widerBy(view, radius)).toBeCloseTo(1.19, 12);
     }
   });
 
@@ -426,13 +425,14 @@ describe("describeScene", () => {
     );
   });
 
+  const arrows = "Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background.";
   it.each([
-    [INITIAL_VIEW, "Orbit of Earth around the Sun, which is held still"],
+    [INITIAL_VIEW, `Orbit of Earth around the Sun, which is held still. ${arrows}`],
     [
       { ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true },
-      "Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still, with the Moon going round Earth",
+      `Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still, with the Moon going round Earth. ${arrows}`,
     ],
-  ])("describes closed orbits, not helices, with the Sun at rest", (view, expected) => {
+  ])("describes closed orbits, not helices, and the Sun's velocity arrows, with the Sun at rest", (view, expected) => {
     expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);
   });
 });

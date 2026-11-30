@@ -205,7 +205,7 @@ export class OrbitCameraController {
   /**
    * Whether showing bodies, going from `before` to `after`, takes one off
    * screen: the Sun and every path for `before` are in view, and not all of
-   * them for `after`. The axis, labels, Earth's moving ring and the ecliptic's disc don't count:
+   * them for `after`. The axis, labels, Earth's moving ring, the ecliptic's disc and the velocity arrows don't count:
    * zooming in pushes them out of view first, which would leave new bodies off screen.
    */
   pushedOffScreen(before: ViewState, after: ViewState, visibleFraction: number): boolean {

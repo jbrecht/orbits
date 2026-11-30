@@ -134,15 +134,16 @@ export function axisExtension(totalLength: number): { extend: number; arrowSize:
 
 /**
  * With the Sun at rest there's no helix for the axis to run past: it reaches a
- * little beyond the outermost orbit drawn, each way, so it shows at any scale.
+ * little beyond the outermost orbit drawn and the ecliptic's disc, each way,
+ * so it shows at any scale.
  */
 export function restAxisReach(view: ViewState): number {
-  return Math.max(axisExtension(0).extend, outermostOrbit(view) * 1.15);
+  return Math.max(axisExtension(0).extend, outermostOrbit(view) * 1.25);
 }
 
 /** The radius of the ecliptic's disc, drawn with the Sun at rest: a little wider than the outermost orbit. */
 export function eclipticDiscRadius(view: ViewState): number {
-  return outermostOrbit(view) * 1.08;
+  return outermostOrbit(view) * 1.19;
 }
 
 /** How far from the Sun the outermost body shown goes: the Moon goes round Earth, so it reaches past Earth's orbit. */

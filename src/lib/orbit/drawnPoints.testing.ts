@@ -1,4 +1,5 @@
 import {
+  ARROWHEAD_RADIUS,
   EARTH_GLOW_RADIUS,
   EARTH_LABEL_LIFT,
   EARTH_RING_HALF_WIDTH,
@@ -15,13 +16,15 @@ import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./consta
 import { startLongitudes } from "./ephemeris";
 import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
+import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
 
 export interface DrawnPoint {
   /**
    * What the point is on: a body's path ("sun" for the Sun's sphere), "ring" for
-   * the ring of Earth's orbit around where the Sun is, "disc" for the rim of the
-   * ecliptic's disc (with the Sun at rest), or "label" for a label's anchor.
+   * the ring of Earth's orbit around where the Sun is, "disc" for the edge of the
+   * ecliptic's disc (with the Sun at rest), "arrow" for a velocity arrow's head,
+   * or "label" for a label's anchor.
    */
   orbit: string;
   p: Vec3;
@@ -38,7 +41,8 @@ const ACROSS_SPAN = 2000;
  * Points along everything the view draws away from the axis: each path with the
  * sphere that rides on it and its label's anchor, the Moon and its label all
  * round Earth, the Sun's sphere and label, and the ring of Earth's orbit at
- * every moment of playback, or with the Sun at rest the ecliptic's disc. Test-only.
+ * every moment of playback, or with the Sun at rest the ecliptic's disc, the
+ * velocity arrows' heads and the room past each tip for its label. Test-only.
  *
  * Each body is sampled finely over its first and last orbits, where its path
  * reaches farthest back and forward (every orbit reaches as far across the
@@ -93,7 +97,27 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     }
   }
 
-  if (!atRest) {
+  if (atRest) {
+    for (const { tip, dir, headLength } of velocityArrows(view.skyFrame)) {
+      const radius = headLength * ARROWHEAD_RADIUS;
+      // The head's point, and its base's rim all round.
+      points.push({ orbit: "arrow", p: tip, pad: 0 });
+      const base = tip.map((t, i) => t - dir[i] * headLength) as Vec3;
+      const across = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      const u = normalize(cross(dir, across as Vec3));
+      const v = cross(dir, u);
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * 2 * Math.PI;
+        points.push({ orbit: "arrow", p: base.map((b, i) => b + radius * (Math.cos(a) * u[i] + Math.sin(a) * v[i])) as Vec3, pad: 0 });
+      }
+      points.push({ orbit: "label", p: tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH) as Vec3, pad: 0 });
+    }
+    const radius = eclipticDiscRadius(view);
+    for (let i = 0; i < 360; i++) {
+      const o = orbitOffset(plane, radius, i / 360, 1);
+      points.push({ orbit: "disc", p: [frame.xStart + o[0], o[1], o[2]], pad: 0 });
+    }
+  } else {
     for (let t = 0; t <= 40; t++) {
       const x = sunX(frame, (t / 40) * view.spanYears);
       for (let i = 0; i < 360; i++) {
@@ -101,12 +125,12 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
         points.push({ orbit: "ring", p: [x + o[0], o[1], o[2]], pad: EARTH_RING_HALF_WIDTH });
       }
     }
-  } else {
-    const radius = eclipticDiscRadius(view);
-    for (let i = 0; i < 360; i++) {
-      const o = orbitOffset(plane, radius, i / 360, 1);
-      points.push({ orbit: "disc", p: [frame.xStart + o[0], o[1], o[2]], pad: 0 });
-    }
   }
   return points;
 }
+
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const normalize = (v: Vec3): Vec3 => {
+  const len = Math.hypot(...v);
+  return [v[0] / len, v[1] / len, v[2] / len];
+};

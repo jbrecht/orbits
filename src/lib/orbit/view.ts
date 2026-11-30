@@ -23,7 +23,8 @@ export const PRESETS: readonly Preset[] = [
 
 /**
  * The Sun held still (Heliocentric): each path is one closed orbit, the Moon's
- * isn't drawn, the arrow is hidden and playback runs on without starting over.
+ * isn't drawn, the arrow is hidden (velocity arrows show the Sun's real motions
+ * instead) and playback runs on without starting over.
  */
 export function sunAtRest(pitchAU: number): boolean {
   return pitchAU === 0;
@@ -125,7 +126,8 @@ export function describeScene(view: ViewState): string {
   const list = bodies.length === 1 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
   if (atRest) {
     const moon = view.showMoon ? ", with the Moon going round Earth" : "";
-    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}`;
+    const arrows = "Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background.";
+    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}. ${arrows}`;
   }
   const paths = bodies.length === 1 ? "path" : "paths";
   return `Helical ${paths} of ${list} around the Sun’s straight path, over ${view.spanYears} ${view.spanYears === 1 ? "year" : "years"}`;

@@ -248,21 +248,28 @@ describe("the views' fits", () => {
   }
 
   // Most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit in the
-  // galactic sky with the inner planets, and Earth's at rest (0.71–0.74). In the galactic sky, with the Sun
-  // moving and no outer planets, the ring of Earth's orbit at the path's start can frame the view: it sits nearer
-  // the camera than the paths' first coils, and how much nearer depends on where the bodies start, so on the
-  // date. Across a year of dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. The
-  // ring and, at rest, the rim of the ecliptic's disc aren't a body's path, so the second check leaves them out.
+  // galactic sky with the inner planets (its path 0.69). In the galactic sky, with the Sun moving and no outer
+  // planets, the ring of Earth's orbit at the path's start can frame the view: it sits nearer the camera than the
+  // paths' first coils, and how much nearer depends on where the bodies start, so on the date. Across a year of
+  // dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. At rest, unless the outer
+  // planets are shown, the CMB arrow (three Earth orbit radii past the Sun's glow) sets the fit, reaching 0.92 or
+  // more, and the paths fill less of the view. The ring, the rim of the ecliptic's disc and the arrows aren't a
+  // body's path, so the paths' check leaves them out.
   const MONTHLY = Array.from({ length: 12 }, (_, m) => Date.UTC(2026, m, 15));
-  it.each(cases)("fills the view with the orbit that reaches farthest at the %s preset over %s years with %s, on a date each month", (_, __, ___, view) => {
+  it.each(cases)("fills the view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s, on a date each month", (_, __, ___, view) => {
     const ringFramed = view.skyFrame === "galactic" && !sunAtRest(view.pitchAU) && !view.showOuterPlanets;
     for (const epoch of MONTHLY) {
       const reach = new Map<string, number>();
       for (const { orbit, reach: r } of fitView({ ...view, epoch })) {
         if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
       }
-      expect(Math.max(...reach.values())).toBeGreaterThan(0.7);
-      expect(Math.max(...[...reach].filter(([orbit]) => orbit !== "ring" && orbit !== "disc").map(([, r]) => r))).toBeGreaterThan(ringFramed ? 0.36 : 0.65);
+      const farthest = (counts: (orbit: string) => boolean) => Math.max(...[...reach].filter(([o]) => counts(o)).map(([, r]) => r));
+      expect(farthest(() => true)).toBeGreaterThan(0.7);
+      if (sunAtRest(view.pitchAU) && !view.showOuterPlanets) {
+        expect(reach.get("arrow")).toBeGreaterThan(0.85);
+      } else {
+        expect(farthest((o) => o !== "ring" && o !== "disc" && o !== "arrow")).toBeGreaterThan(ringFramed ? 0.36 : 0.65);
+      }
     }
   }, 30000);
 
@@ -377,10 +384,13 @@ describe("OrbitCameraController.pushedOffScreen", () => {
     expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
   });
 
-  // A zoom pushes these out of view before any body: a label's anchor at Heliocentric, Earth's ring from Side.
-  // The ring leaves first only on a date when Earth doesn't start or end on the ring's back or front edge, as at J2000.
+  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the CMB arrow and
+  // the room for its label; Earth's ring from Side. The ring leaves first only on a date when Earth doesn't start
+  // or end on the ring's back or front edge, as at J2000.
+  const heliocentricGalactic = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
-    ["labels' anchors", "Heliocentric Angled", { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const }, DEFAULT_ANGLES.lsr, "label"],
+    ["labels' anchors", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "label"],
+    ["the velocity arrows", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "arrow"],
     ["Earth's moving ring", "LSR Side", { ...INITIAL_VIEW, epoch: Date.UTC(2000, 0, 1, 12) }, viewAngles("side", "lsr"), "ring"],
   ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
     controls.fitTo(sceneBounds(view), VIEWPORT, angles);

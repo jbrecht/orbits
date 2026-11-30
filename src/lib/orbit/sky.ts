@@ -82,10 +82,15 @@ export function galactic(lDeg: number, bDeg: number): Vec3 {
  * Where the Sun is heading in each frame, in galactic coordinates:
  * relative to nearby stars, the standard solar apex in Hercules (l 56°, b +23°,
  * near Vega); around the Galaxy, the direction of galactic rotation in Cygnus.
+ * As galactic longitude and latitude in degrees, and as unit vectors.
  */
+export const SOLAR_APEX_LB: Record<SkyFrameId, readonly [l: number, b: number]> = {
+  lsr: [56, 23],
+  galactic: [90, 0],
+};
 export const SOLAR_APEX: Record<SkyFrameId, Vec3> = {
-  lsr: galactic(56, 23),
-  galactic: galactic(90, 0),
+  lsr: galactic(...SOLAR_APEX_LB.lsr),
+  galactic: galactic(...SOLAR_APEX_LB.galactic),
 };
 
 /** Shown at the arrow's tip: where among the stars it points. */
@@ -106,6 +111,11 @@ export function skyAxes(frame: SkyFrameId): [Vec3, Vec3, Vec3] {
   const along = dot(NORTH_GALACTIC_POLE, x);
   const y = normalize(NORTH_GALACTIC_POLE.map((v, i) => v - along * x[i]) as Vec3);
   return [x, y, cross(x, y)];
+}
+
+/** A direction in galactic coordinates as it lies in the scene, with the sky turned by `skyAxes(frame)`. */
+export function toScene(frame: SkyFrameId, g: Vec3): Vec3 {
+  return skyAxes(frame).map((axis) => dot(axis, g)) as Vec3;
 }
 
 /** The ecliptic's north pole and the north celestial pole, in galactic coordinates (J2000). */
@@ -133,9 +143,7 @@ export const ECLIPTIC: OrbitalPlane = {
 
 /** The ecliptic as placed against the sky `skyAxes(frame)` turns to. */
 export function orbitalPlane(frame: SkyFrameId): OrbitalPlane {
-  const axes = skyAxes(frame);
-  const toScene = (g: Vec3) => axes.map((axis) => dot(axis, g)) as Vec3;
-  return { u: toScene(ECLIPTIC.u), v: toScene(ECLIPTIC.v), normal: toScene(ECLIPTIC.normal) };
+  return { u: toScene(frame, ECLIPTIC.u), v: toScene(frame, ECLIPTIC.v), normal: toScene(frame, ECLIPTIC.normal) };
 }
 
 /** How far the orbits lean from perpendicular to the Sun's path, in degrees. */

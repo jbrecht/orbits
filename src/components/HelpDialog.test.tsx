@@ -67,7 +67,7 @@ describe("Help's tabs", () => {
   it("puts each topic in its own tab", () => {
     renderOpen();
     const headings = (t: HTMLElement) => [...panelOf(t).querySelectorAll("h3")].map((h) => h.textContent);
-    expect(headings(seeing())).toEqual(["The Helices", "The Sky", "The Tilt", "Reference Frames"]);
+    expect(headings(seeing())).toEqual(["The Helices", "The Sky", "The Sun’s Motions", "The Tilt", "Reference Frames"]);
     expect(headings(controls())).toEqual(["Camera & Keyboard", "Bodies & Labels", "Sliders, Playback & View"]);
   });
 
@@ -109,5 +109,30 @@ describe("Help's tabs", () => {
     expect(dialog().open).toBe(true);
     expect(selectedTab()).toBe(seeing());
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close Help" }));
+  });
+});
+
+describe("Help's account of the Sun's motions", () => {
+  it("lists the four motions, each with its speed, direction and a source that opens in a new tab", () => {
+    renderOpen();
+    const panel = panelOf(seeing());
+    const items = [...panel.querySelectorAll("li")].filter((li) => li.querySelector("a"));
+    expect(items.map((li) => li.textContent!.split(":")[0])).toEqual([
+      "Nearby stars",
+      "The galaxy",
+      "The Local Group",
+      "The cosmic microwave background (CMB)",
+    ]);
+    const text = items.map((li) => li.textContent);
+    expect(text[0]).toContain("19.5 km/s toward Hercules");
+    expect(text[1]).toContain("251 km/s toward Cygnus");
+    expect(text[2]).toContain("306 km/s toward Lacerta");
+    expect(text[3]).toContain("370 km/s toward Crater");
+    for (const link of items.map((li) => li.querySelector("a")!)) {
+      expect(link.getAttribute("href")).toMatch(/^https:\/\/arxiv\.org\/abs\//);
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toBe("noopener noreferrer");
+      expect(link.textContent).toContain("(opens in a new tab)");
+    }
   });
 });

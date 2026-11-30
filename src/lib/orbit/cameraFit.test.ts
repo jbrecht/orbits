@@ -5,6 +5,7 @@ import { fitBounds, sceneBounds, type Bounds, type FitOptions, type Vec3 } from 
 import { RADIUS_UNITS, auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
 import { axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
+import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
 import { INITIAL_VIEW, isPlanetVisible } from "./view";
 
 const OPTIONS: FitOptions = { theta: 0.52, phi: 1.18, fovDeg: 45, aspect: 1.6, visibleFraction: 0.8, fill: 0.92 };
@@ -90,10 +91,23 @@ describe("sceneBounds", () => {
     const neptune = auToUnits(30.047);
     // Neptune's orbit is tilted out of the y–z plane, so it spans less than its diameter there, but far more than its 2-year arc.
     expect(Math.min(b.max[1] - b.min[1], b.max[2] - b.min[2])).toBeGreaterThan(1.5 * neptune);
-    expect(sceneBounds({ ...INITIAL_VIEW, pitchAU: 0 }).max[0]).toBe(axisExtension(0).extend);
+    const axisEnd = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0 }).points!.filter((q) => q.on === "axis");
+    expect(Math.max(...axisEnd.map((q) => q.p[0]))).toBe(axisExtension(0).extend);
     // At the outer planets' scale the axis reaches past Neptune's orbit, so it can still be seen.
     expect(b.max[0]).toBe(restAxisReach({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true }));
     expect(b.max[0]).toBeGreaterThan(neptune);
+  });
+
+  it("with the Sun at rest, and only then, takes in each velocity arrow's tip and the room past it for its label", () => {
+    for (const skyFrame of ["lsr", "galactic"] as const) {
+      const points = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, skyFrame }).points!;
+      for (const { tip, dir } of velocityArrows(skyFrame)) {
+        expect(points.some((q) => q.on === "arrow" && q.p.every((v, i) => v === tip[i]))).toBe(true);
+        const room = tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH);
+        expect(points.some((q) => q.on === "label" && q.p.every((v, i) => Math.abs(v - room[i]) < 1e-12))).toBe(true);
+      }
+      expect(sceneBounds({ ...INITIAL_VIEW, skyFrame }, true, true).points!.some((q) => q.on === "arrow")).toBe(false);
+    }
   });
 
   it("covers only the arc an outer planet travels in a short span", () => {
