@@ -25,7 +25,7 @@ import { bodyOffset, helixFrame, orbitOffset, playbackAhead, playbackRate, sunX 
 import { FIT_FILL, viewAngles, viewBounds, type CameraView } from "./scene/OrbitCameraController";
 import { orbitalPlane } from "./sky";
 import { velocityArrows } from "./velocities";
-import { INITIAL_VIEW, PRESETS, sunAtRest, type ViewState } from "./view";
+import { INITIAL_VIEW, PRESETS, velocitiesShown, type ViewState } from "./view";
 
 // The Sun's and Earth's labels about as a view shows them: the camera where the fit that fills the height
 // above the control bar leaves it (not the further-back fit `OrbitScene` takes when that one puts something
@@ -52,6 +52,8 @@ const preset = (id: "lsr" | "galactic" | "heliocentric", rest: Partial<ViewState
   const p = PRESETS.find((p) => p.id === id)!;
   return { preset: id, pitchAU: p.pitchAU, ...(p.skyFrame ? { skyFrame: p.skyFrame } : {}), ...rest };
 };
+/** Heliocentric with the velocity arrows shown, which the Sun's label has to keep off. */
+const withArrows = (rest: Partial<ViewState> = {}) => preset("heliocentric", { showVelocities: true, ...rest });
 
 /** Projects world points to CSS pixels for `view`'s fit from `cameraView` in `window`. */
 function camera(view: ViewState, { width, height, bar }: (typeof WINDOWS)[number], cameraView: CameraView) {
@@ -166,7 +168,7 @@ function frame(
     ring.top = Math.min(ring.top, p.y);
     ring.bottom = Math.max(ring.bottom, p.y);
   }
-  const shafts: ScreenSegment[] = (sunAtRest(view.pitchAU) ? velocityArrows(view.skyFrame) : []).map((a) => {
+  const shafts: ScreenSegment[] = (velocitiesShown(view) ? velocityArrows(view.skyFrame) : []).map((a) => {
     const from = project(a.start);
     const to = project(a.tip);
     return { x1: from.x, y1: from.y, x2: to.x, y2: to.y, r: SHAFT_CLEARANCE };
@@ -243,13 +245,15 @@ describe.each(WINDOWS)("the Sun's and Earth's labels, in a $width × $height win
     expect(frames.some((f) => f.state.sunSpot < 0)).toBe(true);
   });
 
-  it.each(["lsr", "galactic"] as const)("are both readable with the Sun at rest in the %s sky, clear of the velocity arrows", (skyFrame) => {
-    expect(bad(openingFrames(preset("heliocentric", { skyFrame })))).toEqual([]);
-    expect(bad(playback(preset("heliocentric", { skyFrame }), WEEKLY[0]))).toEqual([]);
+  it.each(["lsr", "galactic"] as const)("are both readable with the Sun at rest in the %s sky, and clear of the velocity arrows when shown", (skyFrame) => {
+    for (const base of [preset("heliocentric", { skyFrame }), withArrows({ skyFrame })]) {
+      expect(bad(openingFrames(base))).toEqual([]);
+      expect(bad(playback(base, WEEKLY[0]))).toEqual([]);
+    }
   });
 
   it.each([1, 4])("the Sun's label changes place twice an orbit at %s× speed, half an orbit apart", (speed) => {
-    for (const base of [preset("lsr"), preset("heliocentric"), preset("heliocentric", { skyFrame: "galactic" })]) {
+    for (const base of [preset("lsr"), withArrows(), withArrows({ skyFrame: "galactic" })]) {
       const frames = playback(base, WEEKLY[0], speed);
       const moves: number[] = [];
       for (let i = 1; i < frames.length; i++) {
@@ -265,8 +269,8 @@ describe.each(WINDOWS)("the Sun's and Earth's labels, in a $width × $height win
   it("comes with Earth never wholly behind the Sun, though it passes behind its edge", () => {
     const frames = [
       ...openingFrames(preset("lsr")),
-      ...playback(preset("heliocentric"), WEEKLY[0]),
-      ...playback(preset("heliocentric", { skyFrame: "galactic" }), WEEKLY[0]),
+      ...playback(withArrows(), WEEKLY[0]),
+      ...playback(withArrows({ skyFrame: "galactic" }), WEEKLY[0]),
     ];
     const least = Math.min(...frames.map((f) => f.earthShowing));
     // At its most hidden, about 37% of Earth's width still shows.
@@ -279,7 +283,7 @@ describe.each(WINDOWS)("the Sun's and Earth's labels, in a $width × $height win
   describe.each([
     { name: "Angled, the default view", base: preset("lsr"), cameraView: "angled" as const },
     { name: "Side", base: preset("lsr"), cameraView: "side" as const },
-    { name: "Heliocentric with the inner planets", base: preset("heliocentric", { showInnerPlanets: true }), cameraView: "angled" as const },
+    { name: "Heliocentric with the inner planets", base: withArrows({ showInnerPlanets: true }), cameraView: "angled" as const },
     { name: "Along Path at 2 yr", base: preset("lsr"), cameraView: "alongPath" as const },
   ])("as Earth passes under the Sun's label in $name", ({ base, cameraView }) => {
     // A load date each month, so Earth passes the Sun from each place along its orbit.

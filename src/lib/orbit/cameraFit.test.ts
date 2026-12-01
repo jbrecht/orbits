@@ -71,6 +71,7 @@ describe("sceneBounds", () => {
       ["every body over 2 years", all],
       ["every body over 100 years at galactic speed", { ...all, pitchAU: 52.95, spanYears: 100 }],
       ["the Sun at rest", { ...all, pitchAU: 0 }],
+      ["the Sun at rest with its velocity arrows", { ...all, pitchAU: 0, showVelocities: true }],
     ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
@@ -122,15 +123,16 @@ describe("sceneBounds", () => {
     expect(b.max[0]).toBeGreaterThan(neptune);
   });
 
-  it("with the Sun at rest, and only then, takes in each velocity arrow's tip and the room past it for its label", () => {
+  it("with the velocity arrows shown and the Sun at rest, and only then, takes in each arrow's tip and the room past it for its label", () => {
     for (const skyFrame of ["lsr", "galactic"] as const) {
-      const points = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, skyFrame }).points!;
+      const points = sceneBounds({ ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, skyFrame }).points!;
       for (const { tip, dir } of velocityArrows(skyFrame)) {
         expect(points.some((q) => q.on === "arrow" && q.p.every((v, i) => v === tip[i]))).toBe(true);
         const room = tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH);
         expect(points.some((q) => q.on === "label" && q.p.every((v, i) => Math.abs(v - room[i]) < 1e-12))).toBe(true);
       }
-      expect(sceneBounds({ ...INITIAL_VIEW, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
+      expect(sceneBounds({ ...INITIAL_VIEW, showVelocities: true, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
+      expect(sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
     }
   });
 
@@ -208,6 +210,8 @@ describe("fitBounds", () => {
       [
         ["Earth alone", {}],
         ["every planet", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+        ["Earth and the velocity arrows", { showVelocities: true }],
+        ["every planet and the velocity arrows", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true, showVelocities: true }],
       ].map(([name, extra]) => [`${name} (${skyFrame})`, { ...INITIAL_VIEW, ...(extra as object), pitchAU: 0, skyFrame }] as const),
     );
 

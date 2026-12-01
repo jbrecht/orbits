@@ -440,12 +440,13 @@ describe("describeScene", () => {
 
   const arrows = "Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background.";
   it.each([
-    [INITIAL_VIEW, `Orbit of Earth around the Sun, which is held still. ${arrows}`],
+    [INITIAL_VIEW, "Orbit of Earth around the Sun, which is held still"],
+    [{ ...INITIAL_VIEW, showVelocities: true }, `Orbit of Earth around the Sun, which is held still. ${arrows}`],
     [
-      { ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true },
+      { ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true, showVelocities: true },
       `Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still, with the Moon going round Earth. ${arrows}`,
     ],
-  ])("describes closed orbits, not helices, and the Sun's velocity arrows, with the Sun at rest", (view, expected) => {
+  ])("describes closed orbits, not helices, and the Sun's velocity arrows when shown, with the Sun at rest", (view, expected) => {
     expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);
   });
 });

@@ -16,7 +16,7 @@ import { startLongitudes } from "./ephemeris";
 import { axisExtension, axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
-import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
+import { isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
 
 export type Vec3 = [number, number, number];
 
@@ -98,7 +98,7 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   if (!atRest) {
     for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane);
   } else {
-    for (const { tip, dir, headLength } of velocityArrows(view.skyFrame)) {
+    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(view.skyFrame) : []) {
       addPoint(bounds, points, tip, headLength * ARROWHEAD_RADIUS, "arrow");
       addPoint(bounds, points, tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH) as Vec3, 0, "label");
     }

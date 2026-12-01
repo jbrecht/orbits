@@ -58,6 +58,7 @@ import {
   isPlanetVisible,
   labelsVisible,
   sunAtRest,
+  velocitiesShown,
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
@@ -545,7 +546,7 @@ export class OrbitScene {
       ? null
       : makeArrowHead(new THREE.Vector3(this.arrowCentreX, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize);
     if (this.arrowHead) this.helixGroup.add(this.arrowHead);
-    this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
+    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.view.skyFrame) : [];
     for (const arrow of this.velocities) this.addVelocityArrow(arrow);
     this.velocityShafts = this.velocities.map(() => ({ x1: 0, y1: 0, x2: 0, y2: 0, r: -1 }));
 

@@ -203,7 +203,7 @@ describe("viewAngles", () => {
   it.each(["lsr", "galactic"] as const)(
     "draws every orbit as a circle going round counter-clockwise in Face-on with the Sun at rest, %s frame",
     (frame) => {
-      const view: ViewState = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric", skyFrame: frame, showOuterPlanets: true };
+      const view: ViewState = { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric", skyFrame: frame, showOuterPlanets: true };
       controls.fitTo(viewBounds(view, "faceOn"), VIEWPORT, viewAngles("faceOn", frame));
       offsetForBar();
       camera.updateMatrixWorld();
@@ -262,7 +262,7 @@ describe("the views' fits", () => {
   ] as const;
   const cases = presetsBySky.flatMap(([name, skyFrame, pitchAU]) =>
     [2, 100].flatMap((spanYears) =>
-      bodies.map(([shown, extra]) => [name, spanYears, shown, { ...INITIAL_VIEW, ...extra, skyFrame, pitchAU, spanYears }] as const),
+      bodies.map(([shown, extra]) => [name, spanYears, shown, { ...INITIAL_VIEW, showVelocities: true, ...extra, skyFrame, pitchAU, spanYears }] as const),
     ),
   );
 
@@ -510,7 +510,7 @@ describe("OrbitCameraController.pushedOffScreen", () => {
   // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the room for the Moon's
   // label from Angled and the CMB arrow from Face-on; Earth's ring from Side. The ring leaves first only on a date
   // when Earth doesn't start or end on the ring's back or front edge, as at J2000.
-  const heliocentricGalactic = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
+  const heliocentricGalactic = { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
     ["labels' anchors", "Heliocentric Angled with the Moon, galactic sky", { ...heliocentricGalactic, showMoon: true }, DEFAULT_ANGLES.galactic, "label"],
     ["the velocity arrows", "Heliocentric Face-on, galactic sky", heliocentricGalactic, viewAngles("faceOn", "galactic"), "arrow"],
@@ -544,7 +544,7 @@ describe("bodyPoints", () => {
 
   it.each([
     ["the opening view", INITIAL_VIEW],
-    ["Heliocentric", { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric", showOuterPlanets: true }],
+    ["Heliocentric", { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric", showOuterPlanets: true }],
   ] as const)("lie inside the scene's box for %s, short of the axis's ends", (_, view) => {
     const box = sceneBounds(view);
     const points = bodyPoints(view);

@@ -24,11 +24,16 @@ export const PRESETS: readonly Preset[] = [
 
 /**
  * The Sun held still (Heliocentric): each path is one closed orbit, the Moon's
- * isn't drawn, the arrow is hidden (velocity arrows show the Sun's real motions
- * instead) and playback runs on without starting over.
+ * isn't drawn, the arrow is hidden (velocity arrows can show the Sun's real
+ * motions instead) and playback runs on without starting over.
  */
 export function sunAtRest(pitchAU: number): boolean {
   return pitchAU === 0;
+}
+
+/** Whether the Sun's velocity arrows are drawn: turned on in Settings, and only with the Sun at rest. */
+export function velocitiesShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): boolean {
+  return view.showVelocities && sunAtRest(view.pitchAU);
 }
 
 /**
@@ -64,6 +69,8 @@ export interface ViewState {
   showOuterPlanets: boolean;
   showSymbols: boolean;
   showNames: boolean;
+  /** The Sun's velocity arrows, drawn only with the Sun at rest (`velocitiesShown`). */
+  showVelocities: boolean;
   /** null once the pitch slider moves off a preset; Heliocentric whenever it reaches 0. */
   preset: PresetId | null;
   /** The frame the sky is turned to, so the arrow points at its apex: the last preset chosen that has one. */
@@ -83,6 +90,7 @@ export const INITIAL_VIEW: ViewState = {
   showOuterPlanets: false,
   showSymbols: false,
   showNames: true,
+  showVelocities: false,
   preset: "lsr",
   skyFrame: "lsr",
   // A fixed date (J2000.0) for prerendering and tests; the page replaces it with the moment it loads.
@@ -106,7 +114,7 @@ export function formatPlaybackSpeed(speed: number): string {
   return `${SPEED_FRACTIONS[speed] ?? speed}×`;
 }
 
-/** Whether the paths must be rebuilt: the pitch, span, visibility, the sky frame they're tilted to or the date they start at changed. */
+/** Whether the paths must be rebuilt: the pitch, span, visibility (the velocity arrows' too), the sky frame they're tilted to or the date they start at changed. */
 export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
   return (
     a.pitchAU !== b.pitchAU ||
@@ -114,6 +122,7 @@ export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
     a.showMoon !== b.showMoon ||
     a.showInnerPlanets !== b.showInnerPlanets ||
     a.showOuterPlanets !== b.showOuterPlanets ||
+    a.showVelocities !== b.showVelocities ||
     a.skyFrame !== b.skyFrame ||
     a.epoch !== b.epoch
   );
@@ -146,8 +155,10 @@ export function describeScene(view: ViewState): string {
   const list = bodies.length === 1 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
   if (atRest) {
     const moon = view.showMoon ? ", with the Moon going round Earth" : "";
-    const arrows = "Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background.";
-    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}. ${arrows}`;
+    const arrows = view.showVelocities
+      ? ". Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background."
+      : "";
+    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}${arrows}`;
   }
   const paths = bodies.length === 1 ? "path" : "paths";
   return `Helical ${paths} of ${list} around the Sun’s straight path, over ${view.spanYears} ${view.spanYears === 1 ? "year" : "years"}`;
