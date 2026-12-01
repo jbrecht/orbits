@@ -5,8 +5,8 @@ import { GROUP_LABEL, Toggle } from "./Toggle";
 
 /**
  * The settings kept off the control bar, in a native modal <dialog> like Help's:
- * the browser traps focus, closes it on Escape and returns focus to the gear.
- * It opens just above `anchor` (the gear), with a light backdrop, so the scene
+ * the browser traps focus, closes it on Escape and returns focus to where it was.
+ * It sits just above `anchor` (the gear), with a light backdrop, so the scene
  * stays in view and shows what each toggle changes.
  */
 export function SettingsDialog({
@@ -31,12 +31,17 @@ export function SettingsDialog({
 
   useEffect(() => {
     const dialog = ref.current!;
-    if (open && !dialog.open) {
+    const place = () => {
       const gear = anchor.current?.getBoundingClientRect();
-      if (gear) {
-        dialog.style.right = `${Math.max(window.innerWidth - gear.right, 8)}px`;
-        dialog.style.bottom = `${window.innerHeight - gear.top + 8}px`;
-      }
+      if (!gear) return;
+      dialog.style.right = `${Math.max(window.innerWidth - gear.right, 8)}px`;
+      dialog.style.bottom = `${window.innerHeight - gear.top + 8}px`;
+    };
+    if (!open) return;
+    // The bar is centred, so the gear moves as the window is resized.
+    window.addEventListener("resize", place);
+    if (!dialog.open) {
+      place();
       dialog.showModal();
       // As in Help: after a click the close button's ring stays off until a key is pressed.
       const close = closeRef.current!;
@@ -44,8 +49,12 @@ export function SettingsDialog({
       else close.dataset.quietRing = "";
       close.focus();
     }
-    if (!open && dialog.open) dialog.close();
+    return () => window.removeEventListener("resize", place);
   }, [open, openedByKeyboard, anchor]);
+
+  useEffect(() => {
+    if (!open && ref.current!.open) ref.current!.close();
+  }, [open]);
 
   const ringOn = (e: KeyboardEvent<HTMLDialogElement>) => {
     if ((e.metaKey || e.ctrlKey || e.altKey) && e.key !== "Tab") return;
@@ -95,19 +104,24 @@ export function SettingsDialog({
         </section>
 
         <section className="space-y-1.5 border-t border-slate-700/60 pt-4">
-          <Toggle
-            active={view.showVelocities}
-            onClick={() => onToggle("showVelocities")}
-            // The arrows are drawn only with the Sun at rest, so until then the toggle would change nothing on screen.
-            disabled={!atRest}
-            describedBy="velocities-note"
-          >
-            Sun’s Velocity Arrows
-          </Toggle>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Heliocentric">
+            <span className={GROUP_LABEL}>Heliocentric:</span>
+            <Toggle
+              active={view.showVelocities}
+              onClick={() => onToggle("showVelocities")}
+              // The arrows are drawn only with the Sun at rest, so until then the toggle would change nothing on screen.
+              unavailable={!atRest}
+              describedBy="velocities-note"
+            >
+              Sun’s Velocity Arrows
+            </Toggle>
+          </div>
           <p id="velocities-note" className="text-xs text-slate-400">
             {atRest
-              ? "Arrows from the Sun showing how fast it really moves, and which way, relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background."
-              : "Shown only in Heliocentric, with the Sun held still."}
+              ? "Show how fast the Sun really moves, and which way."
+              : view.showVelocities
+                ? "On: shown in Heliocentric, with the Sun held still."
+                : "Shown only in Heliocentric, with the Sun held still."}
           </p>
         </section>
       </div>

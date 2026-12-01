@@ -49,7 +49,6 @@ interface ControlBarProps {
 
 const REST_SPAN_NOTE = "Off in Heliocentric";
 
-
 export function ControlBar({
   ref,
   drawnDateRef,
@@ -70,8 +69,8 @@ export function ControlBar({
   const playing = sceneAvailable && view.isPlaying;
   const slowedFor = sceneAvailable ? playbackSlowedFor(view) : null;
   const atRest = sunAtRest(view.pitchAU);
-  // How Settings was opened, or null while it's closed.
   const gearRef = useRef<HTMLButtonElement>(null);
+  // How Settings was opened, or null while it's closed.
   const [settingsOpenedBy, setSettingsOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
 
   return (

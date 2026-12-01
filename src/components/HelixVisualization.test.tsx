@@ -317,7 +317,9 @@ describe("the Sun's velocity arrows", () => {
     expect(scene.firstView!.showVelocities).toBe(false);
     toggle("Settings");
     expect(arrowsButton().getAttribute("aria-pressed")).toBe("false");
-    expect((arrowsButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(arrowsButton().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(arrowsButton());
+    expect(lastView().showVelocities).toBe(false);
   });
 
   it("refit at the pressed view when turned on or off in Heliocentric", async () => {
