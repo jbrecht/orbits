@@ -107,7 +107,7 @@ export function HelpDialog({
       // it's how Safari tabs to buttons.
       if (openedByKeyboard) delete close.dataset.quietRing;
       else close.dataset.quietRing = "";
-      // The browser would focus the scroll area first when the content overflows.
+      // showModal focuses the scroll area, the first focusable element inside.
       close.focus();
     }
     if (!open && dialog.open) dialog.close();
@@ -165,13 +165,17 @@ export function HelpDialog({
         if (pressedBackdrop.current && e.target === e.currentTarget) e.currentTarget.close();
         pressedBackdrop.current = false;
       }}
-      className="glass-panel m-auto w-[calc(100%-2rem)] max-w-lg md:max-w-4xl rounded-2xl border-slate-700/80! p-0 text-slate-200 backdrop:bg-slate-950/75 backdrop:backdrop-blur-xs"
+      className="glass-panel m-auto w-[calc(100%-2rem)] max-w-lg md:max-w-4xl rounded-2xl border-slate-700/80! p-0 text-slate-200 backdrop:bg-slate-950/75 backdrop:backdrop-blur-xs focus-visible:outline-none"
     >
+      {/* A click on text lands focus here rather than on the <dialog>, so the keys
+          scroll this area; from the <dialog> they scroll nothing. `relative` keeps
+          the links' sr-only text inside it, or the <dialog> itself scrolls. */}
       <div
         ref={scrollRef}
+        tabIndex={-1}
         onScroll={measure}
         data-more={more || undefined}
-        className="max-h-[90vh] overflow-y-auto p-5 data-more:fade-bottom"
+        className="relative max-h-[90vh] overflow-y-auto p-5 focus-visible:outline-none data-more:fade-bottom"
       >
         <div ref={contentRef}>
           <div className="flex items-center justify-between pb-2">
