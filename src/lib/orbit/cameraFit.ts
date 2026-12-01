@@ -44,9 +44,9 @@ const ARC_SAMPLES = 96;
 
 /**
  * A box around everything drawn for this view: the Sun's axis and arrow (or,
- * with the Sun at rest, its velocity arrows, room for their labels and the
- * axis beside them, when they're shown), each
- * visible path, the bodies' spheres on them and their labels' anchors, and the
+ * with the Sun at rest, its velocity arrows, room for their labels and the axis
+ * beside them, when they're shown), each visible path, the bodies' spheres on
+ * them and their labels' anchors, and the
  * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the edge
  * of the ecliptic's disc instead). A path shorter than one orbit
  * only covers its arc, so a short span with the outer planets isn't framed as

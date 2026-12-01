@@ -75,9 +75,9 @@ export function SettingsDialog({
         if (pressedBackdrop.current && e.target === e.currentTarget) e.currentTarget.close();
         pressedBackdrop.current = false;
       }}
-      className="glass-panel fixed top-auto left-auto m-0 w-[calc(100%-1rem)] max-w-sm rounded-2xl border-slate-700/80! p-5 text-slate-200 backdrop:bg-slate-950/40 focus-visible:outline-none"
+      className="glass-panel fixed top-auto left-auto m-0 w-[calc(100%-1rem)] max-w-sm rounded-2xl border-slate-700/80! p-4 text-slate-200 backdrop:bg-slate-950/40 focus-visible:outline-none"
     >
-      <div className="flex items-center justify-between pb-3">
+      <div className="flex items-center justify-between pb-2">
         <h2 id="settings-title" className="text-base font-bold text-white">
           Settings
         </h2>
@@ -85,14 +85,14 @@ export function SettingsDialog({
           type="button"
           ref={closeRef}
           onClick={() => ref.current!.close()}
-          className="flex size-8 items-center justify-center rounded-lg bg-slate-800/90 text-sm font-bold text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          className="flex size-7 items-center justify-center rounded-lg bg-slate-800/90 text-sm font-bold text-slate-300 transition hover:bg-slate-700 hover:text-white"
           aria-label="Close Settings"
         >
           ✕
         </button>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         <section className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Labels">
           <span className={GROUP_LABEL}>Labels:</span>
           <Toggle active={view.showSymbols} onClick={() => onToggle("showSymbols")}>
@@ -103,7 +103,7 @@ export function SettingsDialog({
           </Toggle>
         </section>
 
-        <section className="space-y-1.5 border-t border-slate-700/60 pt-4">
+        <section className="space-y-1 border-t border-slate-700/60 pt-3">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Heliocentric">
             <span className={GROUP_LABEL}>Heliocentric:</span>
             <Toggle

@@ -419,7 +419,7 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">Sun’s Velocity Arrows:</span> Also in Settings. In{" "}
                         {heliocentric.label}, draws the arrows described in The Sun’s Motions and reframes the camera to fit
-                        them.
+                        them; turning them off reframes it again, unless you’ve turned the camera since pressing a View.
                       </li>
                     </ul>
                   </section>

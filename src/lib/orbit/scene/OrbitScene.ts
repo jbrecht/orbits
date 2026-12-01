@@ -35,12 +35,12 @@ import {
 } from "../physics";
 import {
   formatDrawnDate,
+  axisShown,
   helixInputsChanged,
   isPlanetVisible,
   labelsVisible,
   sunAtRest,
   velocitiesShown,
-  axisShown,
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
