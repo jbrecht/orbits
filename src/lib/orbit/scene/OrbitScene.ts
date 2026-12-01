@@ -111,7 +111,10 @@ const FADED_LABEL_OPACITY = 0.2;
 const APEX_LABEL_HIDE_COS = Math.cos((20 * Math.PI) / 180);
 /** A body label's size in CSS pixels before the labels are measured. */
 const TYPICAL_LABEL_SIZE = { width: 80, height: 24 };
-/** How far the arrows' labels keep from the edges of the view, the control bar and the other panels, and Earth's, when it steps off the Sun, from the edges and the bar. */
+/**
+ * How far the arrows' labels keep from the edges of the view, the control bar and the other panels, and Earth's, when it
+ * steps off the Sun, from the edges and the bar; and how far below the panels at the top a fit keeps what it frames.
+ */
 const APEX_LABEL_MARGIN_PX = 12;
 /** How far the Sun's and Earth's labels keep from the Sun's and Earth's discs and each other. */
 const BODY_LABEL_GAP_PX = 3;
