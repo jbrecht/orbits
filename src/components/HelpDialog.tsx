@@ -323,9 +323,9 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
                         The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc and no Moon
-                        path. The sky and dashed line stay as the last moving frame left them, without the yellow arrow, so
-                        the line runs along that frame’s own colored arrow when the Sun’s velocity arrows are shown (see The
-                        Sun’s Motions).
+                        path. The sky stays as the last moving frame left it. With the Sun’s velocity arrows shown, the dashed
+                        line comes back, without the yellow arrow, running along that frame’s own colored arrow (see The Sun’s
+                        Motions).
                       </li>
                     </ul>
                   </section>

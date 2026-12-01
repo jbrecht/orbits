@@ -36,6 +36,11 @@ export function velocitiesShown(view: Pick<ViewState, "pitchAU" | "showVelocitie
   return view.showVelocities && sunAtRest(view.pitchAU);
 }
 
+/** Whether the Sun's dashed axis is drawn: always while it moves, and at rest only beside the velocity arrows, one of which runs along it. */
+export function axisShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): boolean {
+  return !sunAtRest(view.pitchAU) || view.showVelocities;
+}
+
 /**
  * Whether a view is offered at this Sun speed. Angled, Along Path and Side are
  * views of the Sun's path, so they need the Sun moving; Face-on is of the

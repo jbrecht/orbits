@@ -16,7 +16,7 @@ import { startLongitudes } from "./ephemeris";
 import { axisExtension, axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
-import { isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
+import { axisShown, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
 
 export type Vec3 = [number, number, number];
 
@@ -44,7 +44,8 @@ const ARC_SAMPLES = 96;
 
 /**
  * A box around everything drawn for this view: the Sun's axis and arrow (or,
- * with the Sun at rest, its velocity arrows and room for their labels), each
+ * with the Sun at rest, its velocity arrows, room for their labels and the
+ * axis beside them, when they're shown), each
  * visible path, the bodies' spheres on them and their labels' anchors, and the
  * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the edge
  * of the ecliptic's disc instead). A path shorter than one orbit
@@ -63,15 +64,20 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   const plane = orbitalPlane(view.skyFrame);
   const xReach = atRest ? restAxisReach(view) : frame.totalLength / 2 + axisOverhang(frame.totalLength);
   const xMin = axisBehind ? -xReach : frame.xStart;
+  const axis = axisShown(view);
   const bounds: Bounds = {
-    min: [Math.min(xMin, frame.xStart - SUN_GLOW_RADIUS), -SUN_GLOW_RADIUS, -SUN_GLOW_RADIUS],
-    max: [xReach, SUN_GLOW_RADIUS, SUN_GLOW_RADIUS],
+    min: [Math.min(axis ? xMin : frame.xStart, frame.xStart - SUN_GLOW_RADIUS), -SUN_GLOW_RADIUS, -SUN_GLOW_RADIUS],
+    max: [axis ? xReach : frame.xStart + SUN_GLOW_RADIUS, SUN_GLOW_RADIUS, SUN_GLOW_RADIUS],
   };
   // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts and ends.
   const sunEnd = atRest ? frame.xStart : frame.xStart + frame.totalLength;
   const points: FitPoint[] = [
-    { p: [xMin, 0, 0], pad: 0, on: "axis" },
-    { p: [xReach, 0, 0], pad: 0, on: "axis" },
+    ...(axis
+      ? [
+          { p: [xMin, 0, 0], pad: 0, on: "axis" },
+          { p: [xReach, 0, 0], pad: 0, on: "axis" },
+        ] satisfies FitPoint[]
+      : []),
     { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" },
   ];
   if (!atRest) {

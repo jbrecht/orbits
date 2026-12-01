@@ -111,16 +111,26 @@ describe("sceneBounds", () => {
     expect(b.min[2]).toBeLessThan(-RADIUS_UNITS);
   });
 
-  it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow", () => {
-    const b = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true });
+  it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow beside the velocity arrows", () => {
+    const b = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true, showVelocities: true });
     const neptune = auToUnits(30.047);
     // Neptune's orbit is tilted out of the y–z plane, so it spans less than its diameter there, but far more than its 2-year arc.
     expect(Math.min(b.max[1] - b.min[1], b.max[2] - b.min[2])).toBeGreaterThan(1.5 * neptune);
-    const axisEnd = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0 }).points!.filter((q) => q.on === "axis");
+    const axisEnd = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showVelocities: true }).points!.filter((q) => q.on === "axis");
     expect(Math.max(...axisEnd.map((q) => q.p[0]))).toBe(axisExtension(0).extend);
     // At the outer planets' scale the axis reaches past Neptune's orbit, so it can still be seen.
     expect(b.max[0]).toBe(restAxisReach({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true }));
     expect(b.max[0]).toBeGreaterThan(neptune);
+  });
+
+  it("with the Sun at rest and the velocity arrows hidden, leaves out the axis, which isn't drawn", () => {
+    for (const extra of [{}, { showOuterPlanets: true }]) {
+      const view = { ...INITIAL_VIEW, ...extra, pitchAU: 0 };
+      const b = sceneBounds(view);
+      expect(b.points!.some((q) => q.on === "axis")).toBe(false);
+      // Only the disc, the orbits and the Sun reach out along x, and the disc stops short of where the axis would.
+      expect(b.max[0]).toBeLessThan(restAxisReach(view));
+    }
   });
 
   it("with the velocity arrows shown and the Sun at rest, and only then, takes in each arrow's tip and the room past it for its label", () => {
