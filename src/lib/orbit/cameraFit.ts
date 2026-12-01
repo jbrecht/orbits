@@ -13,7 +13,7 @@ import {
 } from "./bodies";
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
 import { startLongitudes } from "./ephemeris";
-import { axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
+import { axisExtension, axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
 import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
@@ -26,15 +26,17 @@ export interface Bounds {
   /**
    * When set, the camera fits these points, each with room `pad` around it,
    * rather than the box's corners. A box's corners reach far past a tilted
-   * ring, so a scene of closed rings would otherwise be framed small.
+   * ring or a helix seen at an angle, so the scene would otherwise be framed small.
    */
   points?: FitPoint[];
+  /** When set, the fit keeps the camera's line of sight through this point rather than centring what it fits on screen. */
+  lookThrough?: Vec3;
 }
 
 export interface FitPoint {
   p: Vec3;
   pad: number;
-  /** What the point is on, for `bodyPoints`. */
+  /** What the point is on, for `bodyPoints`, and for `covers` to tell a label's anchor. */
   on?: "axis" | "sun" | "path" | "label" | "ring" | "disc" | "arrow";
 }
 
@@ -49,13 +51,13 @@ const ARC_SAMPLES = 96;
  * only covers its arc, so a short span with the outer planets isn't framed as
  * full circles. A label reaches past its anchor by about half its height, which
  * the margin `FIT_FILL` leaves holds.
- * With `samplePoints` (by default with the Sun at rest), the box also carries the
- * points it was made from, for the camera to fit in place of its corners.
+ * The box also carries the points it was made from, for the camera to fit in
+ * place of its corners.
  * Without `axisBehind`, the box leaves out the axis behind the path's start:
  * looking down the path from behind, it's end-on and shows nothing, and
  * framing it would keep the nearest orbits small.
  */
-export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = sunAtRest(view.pitchAU)): Bounds {
+export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   const atRest = sunAtRest(view.pitchAU);
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const plane = orbitalPlane(view.skyFrame);
@@ -65,15 +67,19 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
     min: [Math.min(xMin, frame.xStart - SUN_GLOW_RADIUS), -SUN_GLOW_RADIUS, -SUN_GLOW_RADIUS],
     max: [xReach, SUN_GLOW_RADIUS, SUN_GLOW_RADIUS],
   };
-  // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts.
-  const points: FitPoint[] | undefined = samplePoints
-    ? [
-        { p: [xMin, 0, 0], pad: 0, on: "axis" },
-        { p: [xReach, 0, 0], pad: 0, on: "axis" },
-        { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" },
-      ]
-    : undefined;
+  // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts and ends.
   const sunEnd = atRest ? frame.xStart : frame.xStart + frame.totalLength;
+  const points: FitPoint[] = [
+    { p: [xMin, 0, 0], pad: 0, on: "axis" },
+    { p: [xReach, 0, 0], pad: 0, on: "axis" },
+    { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" },
+  ];
+  if (!atRest) {
+    points.push({ p: [sunEnd, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
+    // The arrowhead's base, whose rim reaches out from the axis.
+    const { arrowSize } = axisExtension(frame.totalLength);
+    addPoint(bounds, points, [xReach - arrowSize, 0, 0], arrowSize * ARROWHEAD_RADIUS, "axis");
+  }
   for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0, "label");
 
   // With the Moon on, Earth's room covers the Moon, and its label, wherever it is around Earth.
@@ -98,7 +104,7 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
     }
     addDiscEdge(bounds, points, frame.xStart, plane, eclipticDiscRadius(view));
   }
-  if (points) bounds.points = points;
+  bounds.points = points;
   return bounds;
 }
 
@@ -108,15 +114,10 @@ export function sceneBounds(view: ViewState, axisBehind = true, samplePoints = s
  * the axis, the labels' anchors, Earth's moving ring, the ecliptic's disc and the velocity arrows.
  */
 export function bodyPoints(view: ViewState): FitPoint[] {
-  const points = sceneBounds(view, true, true).points!.filter((q) => q.on === "sun" || q.on === "path");
-  if (!sunAtRest(view.pitchAU)) {
-    const frame = helixFrame(view.pitchAU, view.spanYears);
-    points.push({ p: [frame.xStart + frame.totalLength, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
-  }
-  return points;
+  return sceneBounds(view).points!.filter((q) => q.on === "sun" || q.on === "path");
 }
 
-function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane) {
+function addRing(bounds: Bounds, points: FitPoint[], x: number, plane: OrbitalPlane) {
   for (let i = 0; i < ARC_SAMPLES; i++) {
     const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
     offset[0] += x;
@@ -125,7 +126,7 @@ function addRing(bounds: Bounds, points: FitPoint[] | undefined, x: number, plan
 }
 
 /** The edge of the ecliptic's disc, drawn with the Sun at rest, about a fifth wider than the outermost orbit. */
-function addDiscEdge(bounds: Bounds, points: FitPoint[] | undefined, x: number, plane: OrbitalPlane, radius: number) {
+function addDiscEdge(bounds: Bounds, points: FitPoint[], x: number, plane: OrbitalPlane, radius: number) {
   for (let i = 0; i < ARC_SAMPLES; i++) {
     const offset = orbitOffset(plane, radius, i / ARC_SAMPLES, 1);
     offset[0] += x;
@@ -133,8 +134,8 @@ function addDiscEdge(bounds: Bounds, points: FitPoint[] | undefined, x: number, 
   }
 }
 
-function addPoint(bounds: Bounds, points: FitPoint[] | undefined, p: Vec3, pad: number, on: FitPoint["on"]) {
-  points?.push({ p, pad, on });
+function addPoint(bounds: Bounds, points: FitPoint[], p: Vec3, pad: number, on: FitPoint["on"]) {
+  points.push({ p, pad, on });
   for (let axis = 0; axis < 3; axis++) {
     bounds.min[axis] = Math.min(bounds.min[axis], p[axis] - pad);
     bounds.max[axis] = Math.max(bounds.max[axis], p[axis] + pad);
@@ -157,7 +158,7 @@ interface Label {
  */
 function addPath(
   bounds: Bounds,
-  points: FitPoint[] | undefined,
+  points: FitPoint[],
   frame: HelixFrame,
   plane: OrbitalPlane,
   radius: number,
@@ -187,19 +188,22 @@ export interface FitOptions {
   fovDeg: number;
   /** Width over height of the whole canvas. */
   aspect: number;
-  /** The share of the canvas's height not covered by the control bar. */
+  /** The share of the canvas's height the fit fills: the band above the control bar (and below the panels at the top, when they'd cover something), which the camera's view offset centres. */
   visibleFraction: number;
   /** The share of the visible area the box may fill. */
   fill: number;
 }
 
 /**
- * The target (the box's centre) and camera distance at which every corner of
- * `bounds` (or every one of its points, with its pad) falls inside the
- * visible area, seen from the given angles.
+ * The target and camera distance at which every corner of `bounds` (or every
+ * one of its points, with its pad) falls inside the visible area, seen from the
+ * given angles, as close as it can be. What it fits is centred on screen: its
+ * farthest reaches left and right, and up and down, land equally far in from
+ * the visible area's edges (the camera's line of sight stays through
+ * `bounds.lookThrough` instead, when set). The target is on that line of sight,
+ * level with the middle of what it fits in depth, for the camera to turn about.
  */
 export function fitBounds(bounds: Bounds, o: FitOptions): { target: Vec3; distance: number } {
-  const target: Vec3 = [0, 1, 2].map((i) => (bounds.min[i] + bounds.max[i]) / 2) as Vec3;
   // Unit vector from the target to the camera, and the camera's right and up vectors.
   const sinPhi = Math.sin(o.phi);
   const back: Vec3 = [sinPhi * Math.sin(o.theta), Math.cos(o.phi), sinPhi * Math.cos(o.theta)];
@@ -211,27 +215,66 @@ export function fitBounds(bounds: Bounds, o: FitOptions): { target: Vec3; distan
   const tanV = tanHalf * o.visibleFraction;
   const tanH = tanHalf * o.aspect;
 
-  let distance = 0;
-  // A point's pad is a sphere around it, which fits when its centre is at least
-  // `pad` inside each side of the view: a plane through the camera at slope `tan`.
-  const padH = Math.sqrt(1 + tanH * tanH);
-  const padV = Math.sqrt(1 + tanV * tanV);
-  const fit = (c: Vec3, pad: number) => {
-    const towardCamera = dot(c, back);
-    distance = Math.max(
-      distance,
-      towardCamera + (Math.abs(dot(c, right)) + pad * padH) / tanH,
-      towardCamera + (Math.abs(dot(c, up)) + pad * padV) / tanV,
-    );
+  const points: FitPoint[] =
+    bounds.points ??
+    Array.from({ length: 8 }, (_, corner) => ({
+      p: [0, 1, 2].map((i) => ((corner >> i) & 1 ? bounds.max[i] : bounds.min[i])) as Vec3,
+      pad: 0,
+    }));
+  // Each point in the camera's frame: across, up and toward the camera.
+  const across = points.map(({ p }) => dot(p, right));
+  const upward = points.map(({ p }) => dot(p, up));
+  const depth = points.map(({ p }) => dot(p, back));
+
+  // The camera is at `c` across, `cUp` up and `cBack` toward itself. A point's pad is a sphere around it, which fits
+  // when its centre is at least `pad` inside each side of the view: a plane through the camera at slope `tan`. A
+  // point fits on the side it leans to when `c + tan · cBack ≥ q + pad·√(1+tan²) + tan · depth`, so the camera is
+  // nearest with each side's highest such bound met exactly; the axis that needs it further back sets `cBack`.
+  const sides = (q: number[], tan: number) => {
+    const k = Math.sqrt(1 + tan * tan);
+    let hi = -Infinity, lo = -Infinity;
+    points.forEach(({ pad }, i) => {
+      hi = Math.max(hi, q[i] + pad * k + tan * depth[i]);
+      lo = Math.max(lo, -q[i] + pad * k + tan * depth[i]);
+    });
+    return { hi, lo, k };
   };
-  if (bounds.points) {
-    for (const { p, pad } of bounds.points) fit([p[0] - target[0], p[1] - target[1], p[2] - target[2]], pad);
-  } else {
-    for (let corner = 0; corner < 8; corner++) {
-      fit([0, 1, 2].map((i) => ((corner >> i) & 1 ? bounds.max[i] : bounds.min[i]) - target[i]) as Vec3, 0);
+  const h = sides(across, tanH);
+  const v = sides(upward, tanV);
+  const look = bounds.lookThrough;
+  const lookAcross = look ? dot(look, right) : 0;
+  const lookUp = look ? dot(look, up) : 0;
+  const backFor = (s: { hi: number; lo: number }, tan: number, fixed: number | null) =>
+    fixed === null ? (s.hi + s.lo) / (2 * tan) : Math.max(s.hi - fixed, s.lo + fixed) / tan;
+  const cBack = Math.max(backFor(h, tanH, look ? lookAcross : null), backFor(v, tanV, look ? lookUp : null));
+
+  // At that distance, the place across (or up) where what's fitted reaches as far each way on screen. Between the
+  // ends of the range where everything fits, how far it reaches on one side falls as the other's rises.
+  const centred = (q: number[], tan: number, s: { hi: number; lo: number; k: number }) => {
+    let a = s.hi - tan * cBack;
+    let b = tan * cBack - s.lo;
+    const imbalance = (c: number) => {
+      let pos = -Infinity, neg = -Infinity;
+      points.forEach(({ pad }, i) => {
+        const d = cBack - depth[i];
+        pos = Math.max(pos, (q[i] - c + pad * s.k) / d);
+        neg = Math.max(neg, (c - q[i] + pad * s.k) / d);
+      });
+      return pos - neg;
+    };
+    for (let i = 0; i < 60 && b - a > 1e-9 * Math.max(1, Math.abs(a)); i++) {
+      const mid = (a + b) / 2;
+      if (imbalance(mid) > 0) a = mid;
+      else b = mid;
     }
-  }
-  return { target, distance };
+    return (a + b) / 2;
+  };
+  const cAcross = look ? lookAcross : centred(across, tanH, h);
+  const cUp = look ? lookUp : centred(upward, tanV, v);
+
+  const targetBack = (Math.min(...depth) + Math.max(...depth)) / 2;
+  const target = [0, 1, 2].map((i) => cAcross * right[i] + cUp * up[i] + targetBack * back[i]) as Vec3;
+  return { target, distance: cBack - targetBack };
 }
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

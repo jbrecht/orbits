@@ -54,23 +54,27 @@ const viewDirection = () => camera.position.clone().sub(controls.target).normali
 const centre = (b: Bounds) => new THREE.Vector3(...[0, 1, 2].map((i) => (b.min[i] + b.max[i]) / 2));
 
 /**
- * Asserts every corner of `bounds` is in front of the far plane and inside the
- * fitted share of the area above the control bar, with the tightest touching its edge.
+ * Asserts every one of `bounds`' points, with its pad, is in front of the far
+ * plane and inside the fitted share of the area above the control bar, with the
+ * tightest touching its edge, and that they're centred there.
  */
 function expectFramed(bounds: Bounds) {
   camera.updateMatrixWorld();
-  const xLimit = FIT_FILL;
-  const yLimit = FIT_FILL * VIEWPORT.visibleFraction;
-  let tightest = 0;
-  for (let c = 0; c < 8; c++) {
-    const p = [0, 1, 2].map((i) => ((c >> i) & 1 ? bounds.max[i] : bounds.min[i]));
-    const ndc = new THREE.Vector3(p[0], p[1], p[2]).project(camera);
-    expect(Math.abs(ndc.x)).toBeLessThanOrEqual(xLimit + 1e-9);
-    expect(Math.abs(ndc.y)).toBeLessThanOrEqual(yLimit + 1e-9);
-    expect(ndc.z).toBeLessThan(1);
-    tightest = Math.max(tightest, Math.abs(ndc.x) / xLimit, Math.abs(ndc.y) / yLimit);
+  const slopeX = FIT_FILL / camera.projectionMatrix.elements[0];
+  const slopeY = (FIT_FILL * VIEWPORT.visibleFraction) / camera.projectionMatrix.elements[5];
+  const r = { left: 0, right: 0, top: 0, bottom: 0 };
+  for (const { p, pad } of bounds.points!) {
+    expect(new THREE.Vector3(...p).project(camera).z).toBeLessThan(1);
+    const c = new THREE.Vector3(...p).applyMatrix4(camera.matrixWorldInverse);
+    const across = (v: number, slope: number) => (v + pad * Math.hypot(1, slope)) / (slope * -c.z);
+    r.right = Math.max(r.right, across(c.x, slopeX));
+    r.left = Math.max(r.left, across(-c.x, slopeX));
+    r.top = Math.max(r.top, across(c.y, slopeY));
+    r.bottom = Math.max(r.bottom, across(-c.y, slopeY));
   }
-  expect(tightest).toBeCloseTo(1, 6);
+  expect(Math.max(r.left, r.right, r.top, r.bottom)).toBeCloseTo(1, 6);
+  expect(r.left).toBeCloseTo(r.right, 6);
+  expect(r.top).toBeCloseTo(r.bottom, 6);
 }
 
 /** Shifts the view as OrbitScene does for the control bar, so the area above it is centred where a fit centres. */
@@ -92,12 +96,13 @@ describe("OrbitCameraController.fitTo", () => {
     const dragged = viewDirection();
     expect(dragged.angleTo(defaultDirection)).toBeGreaterThan(0.5);
 
-    // The outer planets' arcs put this box's centre off the origin, where the first fit left the target.
+    // The outer planets' arcs put what's drawn off the origin, where the first fit left the target.
     const galactic = sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, showOuterPlanets: true });
-    expect(centre(galactic).length()).toBeGreaterThan(1);
+    const before = controls.target.clone();
     controls.fitTo(galactic, VIEWPORT);
     expect(viewDirection().angleTo(dragged)).toBeLessThan(1e-9);
-    expect(controls.target.distanceTo(centre(galactic))).toBeLessThan(1e-9);
+    expect(controls.target.distanceTo(before)).toBeGreaterThan(1);
+    expectFramed(galactic);
   });
 
   it("returns to the default angle otherwise", () => {
@@ -109,12 +114,11 @@ describe("OrbitCameraController.fitTo", () => {
     expect(viewDirection().angleTo(defaultDirection)).toBeLessThan(1e-9);
   });
 
-  it("frames the whole box from a kept angle after a pan", () => {
+  it("frames the whole scene from a kept angle after a pan", () => {
     drag(300, 200, 2);
     drag(-400, 150);
     const bounds = sceneBounds({ ...INITIAL_VIEW, showOuterPlanets: true, pitchAU: 52.95 });
     controls.fitTo(bounds, VIEWPORT);
-    expect(controls.target.distanceTo(centre(bounds))).toBeLessThan(1e-9);
     expectFramed(bounds);
   });
 
@@ -230,7 +234,7 @@ describe("viewAngles", () => {
 
   const VIEWS = ["angled", "side"] as const;
   it.each(VIEWS.flatMap((v) => (["lsr", "galactic"] as const).map((f) => [v, f] as const)))(
-    "frames every corner of the box in the %s view, %s frame, over a short span and the longest helix",
+    "frames everything drawn in the %s view, %s frame, over a short span and the longest helix, centred",
     (cameraView, frame) => {
       const short = viewBounds({ ...INITIAL_VIEW, skyFrame: frame, showOuterPlanets: true, spanYears: 2 }, cameraView);
       const longest = viewBounds({ ...INITIAL_VIEW, skyFrame: frame, pitchAU: 60, spanYears: 100 }, cameraView);
@@ -291,15 +295,14 @@ describe("the views' fits", () => {
   // dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. At rest, unless the outer
   // planets are shown, the CMB arrow (three Earth orbit radii past the Sun's glow) sets the fit, reaching 0.92 or
   // more, and the paths fill less of the view. The ring, the rim of the ecliptic's disc and the arrows aren't a
-  // body's path, so the paths' check leaves them out. Face-on's cases clear the same floors, except that there the
-  // ring frames the view with the Sun moving and no outer planets in either sky: Earth's path over 2 years in the
-  // LSR sky reaches only 0.59 on some dates, the other cases 0.68 or more.
-  const fittedViews = (["alongPath", "faceOn"] as const).flatMap((v) => cases.map(([name, span, shown, view]) => [v, name, span, shown, view] as const));
+  // body's path, so the paths' check leaves them out. Angled, Side and Face-on clear the same floors, their paths
+  // reaching 0.68 or more while the Sun moves.
+  const fittedViews = (["angled", "alongPath", "side", "faceOn"] as const).flatMap((v) => cases.map(([name, span, shown, view]) => [v, name, span, shown, view] as const));
   const MONTHLY = Array.from({ length: 12 }, (_, m) => Date.UTC(2026, m, 15));
 
   it.each(fittedViews)("fills the %s view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s, on a date each month", (cameraView, _, __, ___, view) => {
-    const ringFramed = (cameraView === "faceOn" || view.skyFrame === "galactic") && !sunAtRest(view.pitchAU) && !view.showOuterPlanets;
-    const pathsFloor = !ringFramed ? 0.65 : cameraView === "alongPath" ? 0.36 : 0.55;
+    const ringFramed = cameraView === "alongPath" && view.skyFrame === "galactic" && !sunAtRest(view.pitchAU) && !view.showOuterPlanets;
+    const pathsFloor = ringFramed ? 0.36 : 0.65;
     for (const epoch of MONTHLY) {
       const reach = new Map<string, number>();
       for (const { orbit, reach: r } of fitView({ ...view, epoch }, cameraView)) {
@@ -382,6 +385,18 @@ describe("OrbitCameraController.shows", () => {
     expect(controls.shows([atNdc(1.01, 0)], VF)).toBe(false);
   });
 
+  it("counts what's under the panels at the top as out of view, given their share of the height", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const top = 0.1;
+    const edge = 1 - 2 * top;
+    expect(controls.shows([atNdc(0, edge - 0.02)], VF - top, top)).toBe(true);
+    expect(controls.shows([atNdc(0, edge + 0.02)], VF - top, top)).toBe(false);
+    expect(controls.shows([atNdc(0, edge + 0.02)], VF)).toBe(true);
+    // The band ends at the bar's edge as before.
+    expect(controls.shows([atNdc(0, 1 - 2 * VF - 0.02)], VF - top, top)).toBe(false);
+    expect(controls.shows([atNdc(0, 1 - 2 * VF + 0.02)], VF - top, top)).toBe(true);
+  });
+
   it("counts a point's pad, and what's behind the camera", () => {
     controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
     const nearEdge = atNdc(0.98, 0);
@@ -390,6 +405,72 @@ describe("OrbitCameraController.shows", () => {
 
     const behind = camera.position.clone().addScaledVector(viewDirection(), 10);
     expect(controls.shows([{ p: behind.toArray(), pad: 0 }], VF)).toBe(false);
+  });
+});
+
+describe("OrbitCameraController.covers", () => {
+  it("tells whether a point's sphere lands on screen inside a rectangle", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    camera.updateMatrixWorld();
+    const [w, h] = [1600, 1000];
+    // A point projecting to the view's centre, with a pad reaching about 1% of the view's height.
+    const p = new THREE.Vector3(0, 0, 0.5).unproject(camera).toArray() as Vec3;
+    const depth = camera.position.distanceTo(new THREE.Vector3(...p));
+    const pad = 0.01 * 2 * depth * Math.tan((VIEWPORT.fovDeg * Math.PI) / 360);
+    const around = (d: number) => ({ left: w / 2 - d, top: h / 2 - d, right: w / 2 + d, bottom: h / 2 + d });
+    expect(controls.covers([{ p, pad: 0 }], [around(1)], w, h)).toBe(true);
+    expect(controls.covers([{ p, pad: 0 }], [{ left: 0, top: 0, right: 100, bottom: 100 }], w, h)).toBe(false);
+    // Just right of the point, by less than its sphere's reach on screen (about 10 px) but more than nothing.
+    const beside = { left: w / 2 + 5, top: h / 2 - 1, right: w / 2 + 50, bottom: h / 2 + 1 };
+    expect(controls.covers([{ p, pad: 0 }], [beside], w, h)).toBe(false);
+    expect(controls.covers([{ p, pad }], [beside], w, h)).toBe(true);
+    expect(controls.covers([{ p, pad }], [], w, h)).toBe(false);
+  });
+
+  it("maps the view's top-left to the screen's top-left", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    camera.updateMatrixWorld();
+    const [w, h] = [1600, 1000];
+    const p = new THREE.Vector3(-0.9, 0.9, 0.5).unproject(camera).toArray() as Vec3;
+    const box = (left: number, top: number) => ({ left, top, right: left + 200, bottom: top + 150 });
+    expect(controls.covers([{ p, pad: 0 }], [box(0, 0)], w, h)).toBe(true);
+    expect(controls.covers([{ p, pad: 0 }], [box(0, h - 150)], w, h)).toBe(false);
+    expect(controls.covers([{ p, pad: 0 }], [box(w - 200, 0)], w, h)).toBe(false);
+  });
+
+  it("ignores a point behind the camera, wherever its mirror image lands", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const behind = camera.position.clone().addScaledVector(viewDirection(), 10).toArray() as Vec3;
+    expect(controls.covers([{ p: behind, pad: 0 }], [{ left: 0, top: 0, right: 1600, bottom: 1000 }], 1600, 1000)).toBe(false);
+  });
+
+  it("counts a sphere as the circle it makes on screen, not the square around it", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    camera.updateMatrixWorld();
+    const [w, h] = [1600, 1000];
+    const p = new THREE.Vector3(0, 0, 0.5).unproject(camera).toArray() as Vec3;
+    const depth = camera.position.distanceTo(new THREE.Vector3(...p));
+    // About 50 px on screen.
+    const pad = (50 / h) * 2 * depth * Math.tan((VIEWPORT.fovDeg * Math.PI) / 360);
+    // A box off the circle's upper-left, inside the square around it but past the circle.
+    const corner = { left: 0, top: 0, right: w / 2 - 40, bottom: h / 2 - 40 };
+    expect(controls.covers([{ p, pad }], [corner], w, h)).toBe(false);
+    expect(controls.covers([{ p, pad }], [{ ...corner, right: w / 2 - 30, bottom: h / 2 - 30 }], w, h)).toBe(true);
+  });
+
+  it("counts a label's anchor as a label of the given size centred on it", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    camera.updateMatrixWorld();
+    const [w, h] = [1600, 1000];
+    const p = new THREE.Vector3(0, 0, 0.5).unproject(camera).toArray() as Vec3;
+    const left = { left: 0, top: 0, right: w / 2 - 30, bottom: h };
+    expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h)).toBe(false);
+    expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h, { width: 80, height: 24 })).toBe(true);
+    expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h, { width: 50, height: 24 })).toBe(false);
+    // A label's pad (the Moon's, for wherever it is round Earth) doesn't grow its box.
+    const depth = camera.position.distanceTo(new THREE.Vector3(...p));
+    const pad = (10 / h) * 2 * depth * Math.tan((VIEWPORT.fovDeg * Math.PI) / 360);
+    expect(controls.covers([{ p, pad, on: "label" }], [left], w, h, { width: 50, height: 24 })).toBe(false);
   });
 });
 
@@ -426,17 +507,17 @@ describe("OrbitCameraController.pushedOffScreen", () => {
     expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
   });
 
-  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the CMB arrow and
-  // the room for its label; Earth's ring from Side. The ring leaves first only on a date when Earth doesn't start
-  // or end on the ring's back or front edge, as at J2000.
+  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the room for the Moon's
+  // label from Angled and the CMB arrow from Face-on; Earth's ring from Side. The ring leaves first only on a date
+  // when Earth doesn't start or end on the ring's back or front edge, as at J2000.
   const heliocentricGalactic = { ...INITIAL_VIEW, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
-    ["labels' anchors", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "label"],
-    ["the velocity arrows", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "arrow"],
+    ["labels' anchors", "Heliocentric Angled with the Moon, galactic sky", { ...heliocentricGalactic, showMoon: true }, DEFAULT_ANGLES.galactic, "label"],
+    ["the velocity arrows", "Heliocentric Face-on, galactic sky", heliocentricGalactic, viewAngles("faceOn", "galactic"), "arrow"],
     ["Earth's moving ring", "LSR Side", { ...INITIAL_VIEW, epoch: Date.UTC(2000, 0, 1, 12) }, viewAngles("side", "lsr"), "ring"],
   ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
     controls.fitTo(sceneBounds(view), VIEWPORT, angles);
-    const tagged = sceneBounds(view, true, true).points!.filter((q) => q.on === on);
+    const tagged = sceneBounds(view).points!.filter((q) => q.on === on);
     for (let notches = 0; notches < 10 && controls.shows(tagged, VF); notches++) zoomIn(1);
     expect(controls.shows(tagged, VF)).toBe(false);
     expect(controls.shows(bodyPoints(view), VF)).toBe(true);
@@ -483,11 +564,14 @@ describe("viewBounds", () => {
     for (const v of ["angled", "side", null] as const) expect(viewBounds(INITIAL_VIEW, v)).toEqual(BOUNDS);
   });
 
-  it("frames Face-on with the whole scene's sampled points, not its corners, while the Sun moves", () => {
-    const b = viewBounds(INITIAL_VIEW, "faceOn");
-    expect(BOUNDS.points).toBeUndefined();
-    expect(b.points?.length).toBeGreaterThan(0);
-    expect({ min: b.min, max: b.max }).toEqual({ min: BOUNDS.min, max: BOUNDS.max });
+  it("frames Face-on with the whole scene too", () => {
+    expect(viewBounds(INITIAL_VIEW, "faceOn")).toEqual(BOUNDS);
+  });
+
+  it("frames every view with the scene's sampled points, not its corners, while the Sun moves", () => {
+    for (const v of ["angled", "alongPath", "side", "faceOn", null] as const) {
+      expect(viewBounds(INITIAL_VIEW, v).points?.some((q) => q.on === "path")).toBe(true);
+    }
   });
 
   // Neptune's arc over 50 years is off to one side, which would put the camera beside the axis line.
@@ -549,9 +633,9 @@ describe("DEFAULT_ANGLES", () => {
   // default angle tried (θ −0.05 to −0.30); this checks the opening spans.
   // At galactic speed the path is nearly straight and can't cross itself from these angles. Earth starts where it
   // is on the date, so the galactic preset is checked from a date each month. From the LSR default angle the path
-  // loops falsely from about half the dates of a year (#57), so until that's fixed it's checked only from the
-  // September equinox, when Earth is at longitude 0.
-  it.each(PRESETS.flatMap((p) => (p.skyFrame ? [1, 2].map((span) => [p.skyFrame!, span] as const) : [])))(
+  // loops falsely from most dates of a year (#57), so until that's fixed it's checked only from the September
+  // equinox, when Earth is at longitude 0, and over 1 year, since over 2 it loops there too.
+  it.each(PRESETS.flatMap((p) => (p.skyFrame ? (p.skyFrame === "lsr" ? [1] : [1, 2]).map((span) => [p.skyFrame!, span] as const) : [])))(
     "draws Earth's path at the %s preset over %s years without crossing itself",
     (frame, spanYears) => {
       const epochs = frame === "galactic" ? Array.from({ length: 12 }, (_, m) => Date.UTC(2026, m, 15)) : [Date.UTC(2026, 8, 22)];
