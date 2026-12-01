@@ -92,6 +92,11 @@ function discTouches(d: ScreenDisc, x: number, y: number, width: number, height:
   return dx * dx + dy * dy < (d.r + gapPx) * (d.r + gapPx);
 }
 
+/** Whether a box centred on (x, y) overlaps any of `rects`, which already carry the clearance kept from them. */
+function onRect(rects: readonly ScreenRect[], x: number, y: number, w: number, h: number) {
+  return rects.some((r) => x + w / 2 > r.left && x - w / 2 < r.right && y + h / 2 > r.top && y - h / 2 < r.bottom);
+}
+
 /** Whether a box centred on (x, y) comes within `gapPx` of the box centred on (bx, by). */
 function boxesTouch(x: number, y: number, w: number, h: number, bx: number, by: number, bw: number, bh: number, gapPx: number) {
   return Math.abs(x - bx) * 2 < w + bw + 2 * gapPx && Math.abs(y - by) * 2 < h + bh + 2 * gapPx;
@@ -101,6 +106,8 @@ function boxesTouch(x: number, y: number, w: number, h: number, bx: number, by: 
 export interface SunEarthLabelState {
   /** Earth's orbit is small on screen, so the two labels sit above and below it as one cluster. */
   cluster: boolean;
+  /** In a cluster, Earth's label is below the Sun's rather than above the orbit, to keep off a panel. */
+  clusterBelow: boolean;
   /** The spot Earth's label last stepped to off the Sun (see `placeSunAndEarthLabels`), or -1. */
   spot: number;
   /** How long, in seconds, Earth's label has been at `spot`. */
@@ -202,19 +209,22 @@ const CLEAR_TOLERANCE_PX = 0.01;
  *   clear of the Sun's label, the two labels sit as one cluster: Earth's
  *   centred above the ring and the Sun's disc, the Sun's below them, so
  *   neither moves as Earth goes round. The cluster ends once the orbit is a
- *   quarter larger than that.
+ *   quarter larger than that. Where Earth's label above would touch one of
+ *   `obstacles`, it goes below the Sun's label instead, if that's clear and
+ *   inside `area` (`state.clusterBelow`).
  * - Otherwise each label keeps at least `gapPx` clear of its own body's disc,
  *   moving only along y, and Earth's label, where it would still cover the
  *   Sun's disc or label, moves to the nearest spot just past a side of the
  *   Sun's disc, the Sun's label, Earth's disc or all three together that is
- *   clear of all three and inside `area`, above winning a tie. It goes back to
- *   its own place once that's clear (unless last frame's spot, `state.spot`,
- *   is within half its height of it). It keeps a spot while that stays clear
- *   for at least `MIN_SPOT_SECONDS` (`dt` is the time since the last frame),
- *   even over going back, and after that until another is nearer by more than
- *   half its height. While any spot within `MAX_REACH_PX` of Earth's disc, edge
- *   to edge, is clear, it takes and keeps only spots that near. With no spot
- *   clear it stays put, and wins the overlap as Earth's label always does.
+ *   clear of all three and of `obstacles`, and inside `area`, above winning a
+ *   tie. It goes back to its own place once that's clear (unless last frame's
+ *   spot, `state.spot`, is within half its height of it). It keeps a spot
+ *   while that stays clear for at least `MIN_SPOT_SECONDS` (`dt` is the time
+ *   since the last frame), even over going back, and after that until another
+ *   is nearer by more than half its height. While any spot within
+ *   `MAX_REACH_PX` of Earth's disc, edge to edge, is clear, it takes and keeps
+ *   only spots that near. With no spot clear it stays put, and wins the
+ *   overlap as Earth's label always does.
  * - `ahead` is where the Sun and Earth will be at moments ahead, in order, as
  *   far as Earth goes in `LOOK_AHEAD_SECONDS` at 1× (up to the first with
  *   either behind the camera). With it, Earth's label moves once, not twice,
@@ -234,12 +244,13 @@ const CLEAR_TOLERANCE_PX = 0.01;
  *   steps to above the Sun (`state.sunSpot`), so Earth doesn't fade it: straight
  *   above, or the nearest place along from there (left winning a tie), or left
  *   of the Sun, that is inside `area` and clear of Earth's disc, Earth's label
- *   in its own place and each of `avoid`. It stays at that spot until it's no
- *   longer clear, as when Earth comes round to it half an orbit later, and
- *   then goes back to its own place, or to another spot while Earth is still
- *   on that: so it moves twice an orbit, however fast Earth goes round, rather
- *   than out and straight back. With no spot clear it stays in its own place,
- *   and the caller starts it there again by setting `state.sunSpot` to -1.
+ *   in its own place, and each of `avoid` and `obstacles`. It stays at that
+ *   spot until it's no longer clear, as when Earth comes round to it half an
+ *   orbit later, and then goes back to its own place, or to another spot while
+ *   Earth is still on that: so it moves twice an orbit, however fast Earth
+ *   goes round, rather than out and straight back. With no spot clear it
+ *   stays in its own place, and the caller starts it there again by setting
+ *   `state.sunSpot` to -1.
  *   Earth's label keeps off the Sun's label's own place as well as where it
  *   is, so it never takes the place the Sun's label left.
  */
@@ -255,6 +266,7 @@ export function placeSunAndEarthLabels(
   gapPx = 3,
   avoid: readonly ScreenSegment[] = [],
   ahead: readonly SunEarthAhead[] = [],
+  obstacles: readonly ScreenRect[] = [],
 ): void {
   const both = sun.shown && earth.shown && sunDisc.r > 0 && earthDisc.r > 0;
   if (both && ring) {
@@ -264,6 +276,7 @@ export function placeSunAndEarthLabels(
   } else {
     state.cluster = false;
   }
+  state.clusterBelow &&= state.cluster;
   if (state.cluster) {
     state.spot = -1;
     state.spotAge = 0;
@@ -274,6 +287,14 @@ export function placeSunAndEarthLabels(
     sun.y = Math.max(sun.y, bottom + gapPx + sun.height / 2);
     earth.x = sunDisc.x;
     earth.y = top - gapPx - earth.height / 2;
+    state.clusterBelow = false;
+    if (onRect(obstacles, earth.x, earth.y, earth.width, earth.height)) {
+      const below = sun.y + sun.height / 2 + gapPx + earth.height / 2;
+      if (below + earth.height / 2 <= area.bottom && !onRect(obstacles, earth.x, below, earth.width, earth.height)) {
+        earth.y = below;
+        state.clusterBelow = true;
+      }
+    }
     return;
   }
   // The anchors' offsets from their bodies, which grow and shrink with them.
@@ -292,7 +313,7 @@ export function placeSunAndEarthLabels(
 
   const w = earth.width;
   const h = earth.height;
-  placeSunLabel(sun, earth, sunDisc, earthDisc, area, state, gapPx, avoid);
+  placeSunLabel(sun, earth, sunDisc, earthDisc, area, state, gapPx, avoid, obstacles);
   const away = state.sunSpot >= 0;
   // Sets `p` to the places for the Sun's and Earth's discs `s` and `e`, and `shapes` to their bounds.
   const placesAt = (p: SunEarthPlaces, s: ScreenDisc, e: ScreenDisc) => {
@@ -335,6 +356,7 @@ export function placeSunAndEarthLabels(
       spot.x + w / 2 <= area.right &&
       spot.y - h / 2 >= area.top &&
       spot.y + h / 2 <= area.bottom &&
+      !onRect(obstacles, spot.x, spot.y, w, h) &&
       clearAt(p, spot.x, spot.y, CLEAR_TOLERANCE_PX)
     );
   };
@@ -496,6 +518,7 @@ function placeSunLabel(
   state: SunEarthLabelState,
   gapPx: number,
   avoid: readonly ScreenSegment[],
+  obstacles: readonly ScreenRect[],
 ): void {
   const w = sun.width;
   const h = sun.height;
@@ -503,6 +526,7 @@ function placeSunLabel(
     sunSpotAt(i, sun, sunDisc, gapPx);
     const { x, y } = spot;
     if (x - w / 2 < area.left || x + w / 2 > area.right || y - h / 2 < area.top || y + h / 2 > area.bottom) return false;
+    if (onRect(obstacles, x, y, w, h)) return false;
     if (discTouches(earthDisc, x, y, w, h, gapPx)) return false;
     if (boxesTouch(x, y, w, h, earth.x, earth.y, earth.width, earth.height, gapPx)) return false;
     for (const s of avoid) {
