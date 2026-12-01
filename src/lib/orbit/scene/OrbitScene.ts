@@ -19,6 +19,7 @@ import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { startLongitudes, type StartLongitudes } from "../ephemeris";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
+import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
   advancePlayback,
   axisExtension,
@@ -72,7 +73,7 @@ type LabelElements = Partial<Record<BodyId, HTMLElement | null>>;
 
 /** Page elements outside the canvas that the scene reads or writes, and what it tells the page. */
 export interface SceneOverlays {
-  /** The control bar: the scene is centred in the space above it. */
+  /** The control bar: fits fill the space above it, and the scene is centred there. */
   bottomBar?: HTMLElement | null;
   /** Shows the date drawn, rewritten as it changes. */
   drawnDate?: HTMLElement | null;
@@ -80,7 +81,10 @@ export interface SceneOverlays {
   apexLabel?: HTMLElement | null;
   /** Name each velocity arrow drawn with the Sun at rest, and its speed; placed like the apex label. */
   velocityLabels?: Partial<Record<VelocityId, HTMLElement | null>>;
-  /** Panels over the view that the apex label keeps clear of. */
+  /**
+   * Panels over the view that the arrows' labels keep clear of. A fit that
+   * would put something under the ones at the top fills only the band below them.
+   */
   obstacles?: readonly (HTMLElement | null)[];
   /** Called when the user turns the camera away from the view a fit last set. */
   onOrbit?: () => void;
@@ -94,6 +98,8 @@ interface LabelSlot extends LabelBox {
 const FADED_LABEL_OPACITY = 0.2;
 /** The apex label is hidden within this angle (as a cosine, about 20°) of looking along the arrow. */
 const APEX_LABEL_HIDE_COS = Math.cos((20 * Math.PI) / 180);
+/** A body label's size in CSS pixels before the labels are measured. */
+const TYPICAL_LABEL_SIZE = { width: 80, height: 24 };
 /** How far the apex label keeps from the edges of the view, the control bar and the other panels. */
 const APEX_LABEL_MARGIN_PX = 12;
 /** How far a velocity arrow's label keeps from the other arrows' heads and labels. */
@@ -177,8 +183,12 @@ export class OrbitScene {
   private width = 1;
   private height = 1;
   private drawnDateText = "";
-  /** CSS pixels at the bottom of the view covered by the control bar. */
-  private bottomInset = 0;
+  /** CSS pixels at the bottom of the view covered by the control bar, and at the top by the `obstacleRects` there (the panels and their margin). */
+  private insets: ViewInsets = { top: 0, bottom: 0 };
+  /** The `obstacleRects` at the top. */
+  private topPanels: ScreenRect[] = [];
+  /** Whether the last fit kept below the panels at the top: the view stays centred on the band it filled. */
+  private belowPanels = false;
   /** The `obstacles` overlays' boxes in the view, grown by `APEX_LABEL_MARGIN_PX`. */
   private obstacleRects: ScreenRect[] = [];
   private readonly tempVec = new THREE.Vector3();
@@ -338,13 +348,18 @@ export class OrbitScene {
    * bodies were shown, it refits only when showing them took something off screen.
    */
   fitCamera(view: CameraView | null = "angled", { shownFrom }: { shownFrom?: ViewState } = {}) {
-    const visibleFraction = (this.height - this.bottomInset) / this.height;
-    if (shownFrom && !this.controls.pushedOffScreen(shownFrom, this.view, visibleFraction)) return;
-    const distance = this.controls.fitTo(
-      viewBounds(this.view, view),
-      { fovDeg: this.camera.fov, aspect: this.width / this.height, visibleFraction },
-      view === null ? undefined : viewAngles(view, this.view.skyFrame),
-    );
+    const band = viewBand(this.height, this.insets, this.belowPanels);
+    if (shownFrom && !this.controls.pushedOffScreen(shownFrom, this.view, band.visibleFraction, band.topFraction)) return;
+    const bounds = viewBounds(this.view, view);
+    const angles = view === null ? undefined : viewAngles(view, this.view.skyFrame);
+    const fit = (belowPanels: boolean) => {
+      this.belowPanels = belowPanels;
+      const { visibleFraction } = this.applyViewOffset();
+      return this.controls.fitTo(bounds, { fovDeg: this.camera.fov, aspect: this.width / this.height, visibleFraction }, angles);
+    };
+    // Filling the whole height above the bar, unless that puts something under the panels at the top.
+    let distance = fit(false);
+    if (this.insets.top > 0 && this.controls.covers(bounds.points!, this.topPanels, this.width, this.height, this.labelSize())) distance = fit(true);
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
   }
@@ -533,32 +548,44 @@ export class OrbitScene {
     }
   }
 
+  /** The largest body label's size, as measured, or a typical one before any is; none while labels are hidden. */
+  private labelSize(): { width: number; height: number } {
+    if (!labelsVisible(this.view)) return { width: 0, height: 0 };
+    const slots = Object.values(this.labelSlotById);
+    const width = Math.max(0, ...slots.map((s) => s.width));
+    const height = Math.max(0, ...slots.map((s) => s.height));
+    return width > 0 && height > 0 ? { width, height } : TYPICAL_LABEL_SIZE;
+  }
+
+  /** Centres the view on the band the last fit filled, and returns that band. */
+  private applyViewOffset(): ViewBand {
+    const band = viewBand(this.height, this.insets, this.belowPanels);
+    if (band.shift !== 0) {
+      this.camera.setViewOffset(this.width, this.height, 0, band.shift, this.width, this.height);
+    } else {
+      this.camera.clearViewOffset();
+    }
+    this.camera.updateProjectionMatrix();
+    return band;
+  }
+
   private resize() {
     this.width = Math.max(1, this.container.clientWidth);
     this.height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = this.width / this.height;
     const bar = this.overlays.bottomBar?.getBoundingClientRect();
     const view = this.container.getBoundingClientRect();
-    this.bottomInset = bar ? Math.min(Math.max(0, view.bottom - bar.top), this.height / 2) : 0;
     const m = APEX_LABEL_MARGIN_PX;
     this.obstacleRects = [];
     for (const el of this.overlays.obstacles ?? []) {
       const r = el?.getBoundingClientRect();
       if (!r || r.width === 0 || r.height === 0) continue;
-      this.obstacleRects.push({
-        left: r.left - view.left - m,
-        top: r.top - view.top - m,
-        right: r.right - view.left + m,
-        bottom: r.bottom - view.top + m,
-      });
+      this.obstacleRects.push({ left: r.left - view.left - m, top: r.top - view.top - m, right: r.right - view.left + m, bottom: r.bottom - view.top + m });
     }
-    // Render a window shifted down by half the inset, which moves the scene's centre up by as much.
-    if (this.bottomInset > 0) {
-      this.camera.setViewOffset(this.width, this.height, 0, this.bottomInset / 2, this.width, this.height);
-    } else {
-      this.camera.clearViewOffset();
-    }
-    this.camera.updateProjectionMatrix();
+    // The band below the panels starts the margin below them, so nothing drawn or labelled meets their edge.
+    this.insets = viewInsets(this.height, bar ? bar.top - view.top : null, this.obstacleRects);
+    this.topPanels = topPanels(this.height, this.obstacleRects);
+    this.applyViewOffset();
     this.renderer.setSize(this.width, this.height, false);
     this.lineResolution.set(this.width, this.height);
     setLineResolution(this.helixGroup, this.lineResolution);
@@ -755,7 +782,7 @@ export class OrbitScene {
       arrow.back,
       slot.width,
       slot.height,
-      { left: m, top: m, right: this.width - m, bottom: this.height - this.bottomInset - m },
+      { left: m, top: m, right: this.width - m, bottom: this.height - this.insets.bottom - m },
       arrow.clearPx,
       { obstacles, arrowhead: arrow.head },
     );

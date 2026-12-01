@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
-import { fitBounds, sceneBounds, type Bounds, type FitOptions, type Vec3 } from "./cameraFit";
+import { fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
 import { RADIUS_UNITS, auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
 import { axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
@@ -10,16 +10,38 @@ import { INITIAL_VIEW, isPlanetVisible } from "./view";
 
 const OPTIONS: FitOptions = { theta: 0.52, phi: 1.18, fovDeg: 45, aspect: 1.6, visibleFraction: 0.8, fill: 0.92 };
 
-/** Where each corner of `bounds` lands in normalized device coordinates, seen through a real three.js camera. */
-function projectCorners(bounds: Bounds, o: FitOptions): THREE.Vector3[] {
+/**
+ * How far toward each edge of the fitted area the farthest of `points` reaches
+ * after fitting `bounds`, its sphere included (1 is on the edge), seen through a
+ * real three.js camera, and whether every point is in front of it.
+ */
+function reaches(bounds: Bounds, o: FitOptions, points: readonly FitPoint[] = bounds.points!) {
   const { target, distance } = fitBounds(bounds, o);
   const camera = cameraAt(target, distance, o);
-  const corners: THREE.Vector3[] = [];
-  for (let c = 0; c < 8; c++) {
-    const p = [0, 1, 2].map((i) => ((c >> i) & 1 ? bounds.max[i] : bounds.min[i]));
-    corners.push(new THREE.Vector3(p[0], p[1], p[2]).project(camera));
+  const slopeX = o.fill / camera.projectionMatrix.elements[0];
+  const slopeY = (o.fill * o.visibleFraction) / camera.projectionMatrix.elements[5];
+  const r = { left: 0, right: 0, top: 0, bottom: 0, inFront: true };
+  for (const { p, pad } of points) {
+    const c = new THREE.Vector3(...p).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -c.z;
+    r.inFront &&= depth > pad;
+    // A sphere touches a side of the view when its centre is `pad` from that side's plane through the camera.
+    const across = (v: number, slope: number) => (v + pad * Math.hypot(1, slope)) / (slope * depth);
+    r.right = Math.max(r.right, across(c.x, slopeX));
+    r.left = Math.max(r.left, across(-c.x, slopeX));
+    r.top = Math.max(r.top, across(c.y, slopeY));
+    r.bottom = Math.max(r.bottom, across(-c.y, slopeY));
   }
-  return corners;
+  return r;
+}
+
+/** Asserts what `bounds` fits is inside the fitted area, touching its edge, and centred on it. */
+function expectFittedAndCentred(bounds: Bounds, o: FitOptions) {
+  const r = reaches(bounds, o);
+  expect(r.inFront).toBe(true);
+  expect(Math.max(r.left, r.right, r.top, r.bottom)).toBeCloseTo(1, 6);
+  expect(r.left).toBeCloseTo(r.right, 6);
+  expect(r.top).toBeCloseTo(r.bottom, 6);
 }
 
 /** A real three.js camera at the fitted target and distance, seen from the options' angles. */
@@ -106,7 +128,7 @@ describe("sceneBounds", () => {
         const room = tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH);
         expect(points.some((q) => q.on === "label" && q.p.every((v, i) => Math.abs(v - room[i]) < 1e-12))).toBe(true);
       }
-      expect(sceneBounds({ ...INITIAL_VIEW, skyFrame }, true, true).points!.some((q) => q.on === "arrow")).toBe(false);
+      expect(sceneBounds({ ...INITIAL_VIEW, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
     }
   });
 
@@ -125,17 +147,8 @@ describe("fitBounds", () => {
     ["the opening view", INITIAL_VIEW],
     ["galactic over 100 years", { ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 100 }],
     ["every planet over 2 years", { ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
-  ])("keeps every corner of %s inside the visible area, touching its edge", (_, view) => {
-    const corners = projectCorners(sceneBounds(view), OPTIONS);
-    const xLimit = OPTIONS.fill;
-    const yLimit = OPTIONS.fill * OPTIONS.visibleFraction;
-    for (const p of corners) {
-      expect(Math.abs(p.x)).toBeLessThanOrEqual(xLimit + 1e-9);
-      expect(Math.abs(p.y)).toBeLessThanOrEqual(yLimit + 1e-9);
-      expect(p.z).toBeLessThan(1);
-    }
-    const tightest = Math.max(...corners.map((p) => Math.max(Math.abs(p.x) / xLimit, Math.abs(p.y) / yLimit)));
-    expect(tightest).toBeCloseTo(1, 6);
+  ])("keeps every sampled point of %s inside the visible area, touching its edge, centred", (_, view) => {
+    expectFittedAndCentred(sceneBounds(view), OPTIONS);
   });
 
   it.each([
@@ -145,18 +158,47 @@ describe("fitBounds", () => {
     ["from below, axis up the screen", Math.PI / 2, Math.PI - 0.12],
     ["past a full turn", 0.52 + 4 * Math.PI, 1.18],
     ["at a negative angle", -2.3, 0.9],
-  ])("keeps every corner inside the visible area, touching its edge, seen %s", (_, theta, phi) => {
-    const o = { ...OPTIONS, theta, phi };
-    const corners = projectCorners(sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, showOuterPlanets: true }), o);
-    const xLimit = o.fill;
-    const yLimit = o.fill * o.visibleFraction;
-    for (const p of corners) {
-      expect(Math.abs(p.x)).toBeLessThanOrEqual(xLimit + 1e-9);
-      expect(Math.abs(p.y)).toBeLessThanOrEqual(yLimit + 1e-9);
-      expect(p.z).toBeLessThan(1);
-    }
-    const tightest = Math.max(...corners.map((p) => Math.max(Math.abs(p.x) / xLimit, Math.abs(p.y) / yLimit)));
-    expect(tightest).toBeCloseTo(1, 6);
+  ])("keeps every sampled point inside the visible area, touching its edge, centred, seen %s", (_, theta, phi) => {
+    expectFittedAndCentred(sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, showOuterPlanets: true }), { ...OPTIONS, theta, phi });
+  });
+
+  it("fits the box's corners when it has no points, centred", () => {
+    const { min, max } = sceneBounds(INITIAL_VIEW);
+    const corners = Array.from({ length: 8 }, (_, c) => ({ p: [0, 1, 2].map((i) => ((c >> i) & 1 ? max[i] : min[i])) as Vec3, pad: 0 }));
+    expectFittedAndCentred({ min, max, points: corners }, OPTIONS);
+    expect(fitBounds({ min, max }, OPTIONS)).toEqual(fitBounds({ min, max, points: corners }, OPTIONS));
+  });
+
+  // The box's corners reach well past a helix seen at an angle, so fitting them would frame the scene small.
+  it.each([
+    ["the opening view", INITIAL_VIEW],
+    ["the outer planets' arcs", { ...INITIAL_VIEW, showOuterPlanets: true }],
+  ])("frames %s larger than fitting the corners of its box would, from the LSR default angle", (_, view) => {
+    const bounds = sceneBounds(view);
+    const o = { ...OPTIONS, theta: -0.2 };
+    const fill = (r: ReturnType<typeof reaches>) => Math.max((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    expect(fill(reaches({ min: bounds.min, max: bounds.max }, o, bounds.points))).toBeLessThan(0.9);
+    expect(fill(reaches(bounds, o))).toBeCloseTo(1, 6);
+  });
+
+  // Perspective lets the near end set the distance, so centring on the box's middle would leave the far side empty.
+  it("centres the coils on screen when the near end is much nearer the camera than the far one", () => {
+    const bounds = sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, showOuterPlanets: true });
+    const o = { ...OPTIONS, theta: 1.2, phi: 1.1 };
+    const box = (bounds.min.map((m, i) => (m + bounds.max[i]) / 2)) as Vec3;
+    const atBoxCentre = reaches({ ...bounds, lookThrough: box }, o);
+    expect(Math.abs(atBoxCentre.left - atBoxCentre.right)).toBeGreaterThan(0.1);
+    expectFittedAndCentred(bounds, o);
+  });
+
+  it("keeps its line of sight through `lookThrough`, as close as that allows", () => {
+    const bounds = { ...sceneBounds({ ...INITIAL_VIEW, showOuterPlanets: true }), lookThrough: [0, 0, 0] as Vec3 };
+    const o = { ...OPTIONS, theta: -Math.PI / 2, phi: Math.PI / 2 };
+    const { target, distance } = fitBounds(bounds, o);
+    const camera = cameraAt(target, distance, o);
+    expect(Math.hypot(camera.position.y, camera.position.z)).toBeLessThan(1e-9);
+    const r = reaches(bounds, o);
+    expect(Math.max(r.left, r.right, r.top, r.bottom)).toBeCloseTo(1, 6);
   });
 
   describe("with the Sun at rest", () => {

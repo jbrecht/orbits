@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { bodyPoints, fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
+import type { ScreenRect } from "../labelLayout";
 import { orbitalPlane } from "../sky";
 import type { SkyFrameId, ViewState } from "../view";
 
@@ -49,23 +50,12 @@ export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
 /**
  * The box a fit looking from `cameraView` frames (null: from wherever the
  * camera is). Along Path leaves out the axis behind the path's start, which it
- * sees end-on, and centres the box on the axis, so the camera sits on the axis
- * line rather than beside it, where the line would streak across the view. It
- * fits the paths' sampled points rather than the box's corners: seen end-on,
- * the corners reach about √2 times as far from the axis as the rings do.
- * Face-on fits sampled points too, since from 30–37° off the axis the box's
- * corners reach far past the coils.
+ * sees end-on, and keeps its line of sight on the axis, so the camera sits on
+ * the axis line rather than beside it, where the line would streak across the view.
  */
 export function viewBounds(view: ViewState, cameraView: CameraView | null): Bounds {
-  if (cameraView === "faceOn") return sceneBounds(view, true, true);
   if (cameraView !== "alongPath") return sceneBounds(view);
-  const b = sceneBounds(view, false, true);
-  for (const axis of [1, 2]) {
-    const reach = Math.max(-b.min[axis], b.max[axis]);
-    b.min[axis] = -reach;
-    b.max[axis] = reach;
-  }
-  return b;
+  return { ...sceneBounds(view, false), lookThrough: [0, 0, 0] };
 }
 
 /** The share of the visible area a fitted scene fills. */
@@ -164,9 +154,8 @@ export class OrbitCameraController {
   }
 
   /**
-   * Centres on `bounds`, far enough back to show all of it, looking from
-   * `angles`, or from where it is without them. Returns the camera's distance
-   * from the box's centre.
+   * Frames `bounds` (see `fitBounds`), looking from `angles`, or from where it
+   * is without them. Returns the camera's distance from its new target.
    */
   fitTo(bounds: Bounds, view: Pick<FitOptions, "fovDeg" | "aspect" | "visibleFraction">, angles?: CameraAngles): number {
     if (angles) {
@@ -178,9 +167,13 @@ export class OrbitCameraController {
     this.target.set(...fit.target);
     this.radius = fit.distance;
     this.maxRadius = Math.max(MAX_ZOOM_OUT, fit.distance);
-    // Far enough to keep the box's farthest corner in front of the far plane, even fully zoomed out.
-    const halfDiagonal = Math.hypot(...[0, 1, 2].map((i) => (bounds.max[i] - bounds.min[i]) / 2));
-    const far = Math.max(this.baseFar, (this.maxRadius + halfDiagonal) * 1.05);
+    // Far enough to keep the box's farthest corner from the target in front of the far plane, even fully zoomed out.
+    let reach = 0;
+    for (let corner = 0; corner < 8; corner++) {
+      const p = [0, 1, 2].map((i) => ((corner >> i) & 1 ? bounds.max[i] : bounds.min[i]));
+      reach = Math.max(reach, Math.hypot(p[0] - fit.target[0], p[1] - fit.target[1], p[2] - fit.target[2]));
+    }
+    const far = Math.max(this.baseFar, (this.maxRadius + reach) * 1.05);
     if (far !== this.camera.far) {
       this.camera.far = far;
       this.camera.updateProjectionMatrix();
@@ -191,20 +184,22 @@ export class OrbitCameraController {
 
   /**
    * Whether every one of `points`, with a sphere of its pad around it, is in
-   * front of the camera and inside the top `visibleFraction` of the view, the
-   * part the control bar doesn't cover.
+   * front of the camera and inside the band of the view `visibleFraction` high
+   * that starts `topFraction` down: the part the panels at the top and the
+   * control bar don't cover.
    */
-  shows(points: readonly FitPoint[], visibleFraction: number): boolean {
+  shows(points: readonly FitPoint[], visibleFraction: number, topFraction = 0): boolean {
     this.camera.updateMatrixWorld();
     const right = new THREE.Vector3();
     const up = new THREE.Vector3();
     const back = new THREE.Vector3();
     this.camera.matrixWorld.extractBasis(right, up, back);
-    const bottom = 1 - 2 * visibleFraction;
+    const top = 1 - 2 * topFraction;
+    const bottom = top - 2 * visibleFraction;
     const ndc = new THREE.Vector3();
     const inside = (p: Vec3, axis: THREE.Vector3, d: number) => {
       ndc.set(...p).addScaledVector(axis, d).project(this.camera);
-      return Math.abs(ndc.x) <= 1 && ndc.y <= 1 && ndc.y >= bottom && Math.abs(ndc.z) <= 1;
+      return Math.abs(ndc.x) <= 1 && ndc.y <= top && ndc.y >= bottom && Math.abs(ndc.z) <= 1;
     };
     // A sphere's edges on screen, near enough: its pad either way across and up the view, and its near side.
     return points.every(
@@ -213,13 +208,58 @@ export class OrbitCameraController {
   }
 
   /**
+   * Whether any of `points` lands on screen inside any of `rects`, in CSS
+   * pixels from the top-left corner of a `width` × `height` view: a point with
+   * the circle its pad's sphere makes on screen, and a label's anchor with a
+   * label `labelSize` across centred on it. A label's pad is left out: only the
+   * Moon's has one, and growing its box by it, all round Earth, would push fits
+   * below the panels that the Moon's label never comes near. A velocity
+   * arrow's label is placed off the panels anyway, so its box only errs toward
+   * keeping clear.
+   */
+  covers(
+    points: readonly FitPoint[],
+    rects: readonly ScreenRect[],
+    width: number,
+    height: number,
+    labelSize: { width: number; height: number } = { width: 0, height: 0 },
+  ): boolean {
+    if (rects.length === 0) return false;
+    this.camera.updateMatrixWorld();
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const back = new THREE.Vector3();
+    this.camera.matrixWorld.extractBasis(right, up, back);
+    const ndc = new THREE.Vector3();
+    const toPx = (p: Vec3, axis: THREE.Vector3, d: number) => {
+      ndc.set(...p).addScaledVector(axis, d).project(this.camera);
+      return { x: ((ndc.x + 1) / 2) * width, y: ((1 - ndc.y) / 2) * height, inFront: Math.abs(ndc.z) <= 1 };
+    };
+    return points.some(({ p, pad, on }) => {
+      const c = toPx(p, right, 0);
+      if (!c.inFront) return false;
+      // A sphere's radius on screen, near enough: how far its pad either way across and up the view lands.
+      const radius = Math.max(0, ...[toPx(p, right, pad), toPx(p, right, -pad), toPx(p, up, pad), toPx(p, up, -pad)].map((e) => Math.hypot(e.x - c.x, e.y - c.y)));
+      if (on === "label") {
+        const [w, h] = [labelSize.width / 2, labelSize.height / 2];
+        return rects.some((r) => c.x - w < r.right && c.x + w > r.left && c.y - h < r.bottom && c.y + h > r.top);
+      }
+      return rects.some((r) => {
+        const dx = Math.max(r.left - c.x, 0, c.x - r.right);
+        const dy = Math.max(r.top - c.y, 0, c.y - r.bottom);
+        return (dx === 0 && dy === 0) || Math.hypot(dx, dy) < radius;
+      });
+    });
+  }
+
+  /**
    * Whether showing bodies, going from `before` to `after`, takes one off
    * screen: the Sun and every path for `before` are in view, and not all of
    * them for `after`. The axis, labels, Earth's moving ring, the ecliptic's disc and the velocity arrows don't count:
    * zooming in pushes them out of view first, which would leave new bodies off screen.
    */
-  pushedOffScreen(before: ViewState, after: ViewState, visibleFraction: number): boolean {
-    const shows = (view: ViewState) => this.shows(bodyPoints(view), visibleFraction);
+  pushedOffScreen(before: ViewState, after: ViewState, visibleFraction: number, topFraction = 0): boolean {
+    const shows = (view: ViewState) => this.shows(bodyPoints(view), visibleFraction, topFraction);
     return shows(before) && !shows(after);
   }
 
