@@ -414,14 +414,9 @@ export class OrbitScene {
     if (shownFrom && !this.controls.pushedOffScreen(shownFrom, this.view, band.visibleFraction, band.topFraction)) return;
     const bounds = viewBounds(this.view, view);
     const angles = view === null ? undefined : viewAngles(view, this.view.skyFrame);
-    const fit = (belowPanels: boolean) => {
-      this.belowPanels = belowPanels;
-      const { visibleFraction } = this.applyViewOffset();
-      return this.controls.fitTo(bounds, { fovDeg: this.camera.fov, aspect: this.width / this.height, visibleFraction }, angles);
-    };
-    // Filling the whole height above the bar, unless that puts something under the panels at the top.
-    let distance = fit(false);
-    if (this.insets.top > 0 && this.controls.covers(bounds.points!, this.topPanels, this.width, this.height, this.labelSize())) distance = fit(true);
+    const area = { width: this.width, height: this.height, insets: this.insets, panels: this.topPanels, labelSize: this.labelSize() };
+    const { distance, belowPanels } = this.controls.fitInWindow(bounds, area, angles);
+    this.belowPanels = belowPanels;
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
     this.snapLabels = true;
@@ -626,12 +621,7 @@ export class OrbitScene {
   /** Centres the view on the band the last fit filled, and returns that band. */
   private applyViewOffset(): ViewBand {
     const band = viewBand(this.height, this.insets, this.belowPanels);
-    if (band.shift !== 0) {
-      this.camera.setViewOffset(this.width, this.height, 0, band.shift, this.width, this.height);
-    } else {
-      this.camera.clearViewOffset();
-    }
-    this.camera.updateProjectionMatrix();
+    this.controls.setViewBand(this.width, this.height, band);
     return band;
   }
 
