@@ -42,6 +42,11 @@ const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(d
 const lastView = () => scene.update.mock.lastCall![0];
 const playButton = () => screen.getByRole("button", { name: "Play" });
 const viewButton = (name: string) => screen.getByRole("button", { name });
+const viewNames = () =>
+  screen
+    .getAllByRole("button")
+    .filter((b) => b.closest('[aria-label="View"]'))
+    .map((b) => b.textContent);
 const pressedViews = () =>
   screen
     .getAllByRole("button")
@@ -122,28 +127,71 @@ describe("camera refits", () => {
   });
 
   it.each([
-    ["at Angled, at first", [], "lsr", "angled", "Angled"],
-    ["at Side, after Galactic Orbit", ["Galactic Orbit", "Side"], "galactic", "side", "Side"],
-    ["at Along Path", ["Along Path"], "lsr", "alongPath", "Along Path"],
-    ["at Face-on, after Galactic Orbit", ["Galactic Orbit", "Face-on"], "galactic", "faceOn", "Face-on"],
-  ] as const)(
-    "Heliocentric stops the Sun, keeps the sky frame and refits at the pressed view (%s)",
-    async (_, before, skyFrame, view, viewName) => {
-      await renderPage();
-      for (const name of before) fireEvent.click(screen.getByRole("button", { name }));
-      vi.clearAllMocks();
-      fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
-      expect(lastView()).toMatchObject({ pitchAU: 0, preset: "heliocentric", skyFrame });
-      expectFitAfterUpdate(view);
-      expect(pressedViews()).toEqual([viewName]);
-    },
-  );
+    ["at Angled, at first", [], "lsr"],
+    ["at Side, after Galactic Orbit", ["Galactic Orbit", "Side"], "galactic"],
+    ["at Along Path", ["Along Path"], "lsr"],
+  ] as const)("Heliocentric stops the Sun, keeps the sky frame and goes to Face-on (%s)", async (_, before, skyFrame) => {
+    await renderPage();
+    for (const name of before) fireEvent.click(screen.getByRole("button", { name }));
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    expect(lastView()).toMatchObject({ pitchAU: 0, preset: "heliocentric", skyFrame });
+    expectFitAfterUpdate("faceOn");
+    expect(viewNames()).toEqual(["Face-on"]);
+    expect(pressedViews()).toEqual(["Face-on"]);
+  });
+
+  it("a preset that starts the Sun again goes from Face-on to Angled", async () => {
+    await renderPage();
+    fireEvent.click(viewButton("Side"));
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
+    expectFitAfterUpdate("angled");
+    expect(viewNames()).toEqual(["Angled", "Along Path", "Side"]);
+    expect(pressedViews()).toEqual(["Angled"]);
+  });
+
+  it("Heliocentric keeps the camera's angle once it's turned, and so does starting the Sun again", async () => {
+    await renderPage();
+    orbitCamera();
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    expectFitAfterUpdate(null);
+    expect(pressedViews()).toEqual([]);
+
+    fireEvent.click(viewButton("Face-on"));
+    orbitCamera();
+    vi.clearAllMocks();
+    fireEvent.click(screen.getByRole("button", { name: "Galactic Orbit" }));
+    expectFitAfterUpdate(null);
+    expect(pressedViews()).toEqual([]);
+  });
+
+  it("the Sun Speed slider reaching 0 goes to Face-on on release, and leaving 0 to Angled", async () => {
+    await renderPage();
+    fireEvent.click(viewButton("Side"));
+    vi.clearAllMocks();
+    const slider = screen.getByLabelText("Sun Speed");
+
+    fireEvent.input(slider, { target: { value: "0" } });
+    expect(viewNames()).toEqual(["Face-on"]);
+    expect(pressedViews()).toEqual(["Face-on"]);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+    fireEvent.change(slider);
+    expectFitAfterUpdate("faceOn");
+
+    vi.clearAllMocks();
+    fireEvent.input(slider, { target: { value: "5" } });
+    expect(pressedViews()).toEqual(["Angled"]);
+    fireEvent.change(slider);
+    expectFitAfterUpdate("angled");
+  });
 
   it.each([
     ["Angled", "angled"],
     ["Along Path", "alongPath"],
     ["Side", "side"],
-    ["Face-on", "faceOn"],
   ] as const)("the %s button refits at that view and shows it pressed", async (name, view) => {
     await renderPage();
     fireEvent.click(viewButton(name));
@@ -151,19 +199,49 @@ describe("camera refits", () => {
     expect(pressedViews()).toEqual([name]);
   });
 
+  it("the Face-on button, in Heliocentric, refits at that view and shows it pressed", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    orbitCamera();
+    vi.clearAllMocks();
+    fireEvent.click(viewButton("Face-on"));
+    expectFitAfterUpdate("faceOn");
+    expect(pressedViews()).toEqual(["Face-on"]);
+  });
+
   it.each([
     ["1", "angled", "Angled"],
     ["2", "alongPath", "Along Path"],
     ["3", "side", "Side"],
-    ["4", "faceOn", "Face-on"],
     ["r", "angled", "Angled"],
-  ] as const)("%s goes to the %s view", async (key, view, name) => {
+  ] as const)("%s goes to the %s view while the Sun moves, and does nothing in Heliocentric", async (key, view, name) => {
     await renderPage();
     if (view === "angled") fireEvent.click(viewButton("Side"));
     vi.clearAllMocks();
     press(key);
     expectFitAfterUpdate(view);
     expect(pressedViews()).toEqual([name]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    vi.clearAllMocks();
+    press(key);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+    expect(pressedViews()).toEqual(["Face-on"]);
+  });
+
+  it("4 goes to Face-on in Heliocentric, and does nothing while the Sun moves", async () => {
+    await renderPage();
+    vi.clearAllMocks();
+    press("4");
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+    expect(pressedViews()).toEqual(["Angled"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    orbitCamera();
+    vi.clearAllMocks();
+    press("4");
+    expectFitAfterUpdate("faceOn");
+    expect(pressedViews()).toEqual(["Face-on"]);
   });
 
   it("a preset keeps the chosen view", async () => {
@@ -351,7 +429,7 @@ describe("without WebGL 2", () => {
     expect(screen.getByRole("alert").textContent).toContain("WebGL 2");
     expect(scene.created).not.toHaveBeenCalled();
     expect(playButton()).toHaveProperty("disabled", true);
-    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) expect(viewButton(name)).toHaveProperty("disabled", true);
+    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", true);
     expect(pressedViews()).toEqual([]);
   });
 
@@ -368,6 +446,6 @@ describe("with WebGL 2", () => {
     expect(scene.created).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(playButton()).toHaveProperty("disabled", false);
-    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) expect(viewButton(name)).toHaveProperty("disabled", false);
+    for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", false);
   });
 });

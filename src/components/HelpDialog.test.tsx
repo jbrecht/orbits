@@ -149,17 +149,12 @@ describe("Help's account of the Sun's motions", () => {
   });
 });
 
-describe("Help's Face-on claims", () => {
-  // The Tilt section says that, Face-on at Nearby Stars, Earth's path draws loops but never moves backward along the Sun's path.
+describe("Help's claim that Earth never turns back at Nearby Stars", () => {
   const lsr = PRESETS.find((p) => p.id === "lsr")!;
   const sinTilt = Math.sin((orbitTiltDeg("lsr") * Math.PI) / 180);
   const earthAUPerYear = 2 * Math.PI;
 
-  it("loops: less of the Sun's motion crosses the screen than Earth's speed round the Sun", () => {
-    expect(lsr.pitchAU * sinTilt).toBeLessThan(earthAUPerYear);
-  });
-
-  it("never moves backward: Earth's fastest motion against the Sun's path is slower than the Sun", () => {
+  it("holds: Earth's fastest motion against the Sun's path is slower than the Sun", () => {
     expect(earthAUPerYear * sinTilt).toBeLessThan(lsr.pitchAU);
   });
 });
