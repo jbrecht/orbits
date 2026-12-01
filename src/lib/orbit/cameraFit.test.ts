@@ -75,12 +75,14 @@ describe("sceneBounds", () => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
       const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => auToUnits(p.radiusAU)));
+      const points = drawnPoints(v);
       for (const b of [sceneBounds(v), sceneBounds(v, false)]) {
-        for (const { p, pad } of drawnPoints(v)) {
-          for (let axis = 0; axis < 3; axis++) {
-            expect(p[axis] - pad).toBeGreaterThanOrEqual(b.min[axis] - slack);
-            expect(p[axis] + pad).toBeLessThanOrEqual(b.max[axis] + slack);
-          }
+        for (let axis = 0; axis < 3; axis++) {
+          // Only the point reaching farthest past each side is checked: an expect per point takes seconds with every body shown.
+          const low = points.reduce((a, q) => (q.p[axis] - q.pad < a.p[axis] - a.pad ? q : a));
+          const high = points.reduce((a, q) => (q.p[axis] + q.pad > a.p[axis] + a.pad ? q : a));
+          expect(low.p[axis] - low.pad, `${low.orbit} at ${low.p}`).toBeGreaterThanOrEqual(b.min[axis] - slack);
+          expect(high.p[axis] + high.pad, `${high.orbit} at ${high.p}`).toBeLessThanOrEqual(b.max[axis] + slack);
         }
       }
     });
