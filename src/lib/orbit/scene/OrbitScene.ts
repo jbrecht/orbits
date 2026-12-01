@@ -22,17 +22,21 @@ import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { startLongitudes, type StartLongitudes } from "../ephemeris";
 import {
+  LOOK_AHEAD_SAMPLES,
+  LOOK_AHEAD_SECONDS,
   apexLabelCentre,
   easeLabel,
-  fadeOverlappingLabels,
+  fadeFromPlaced,
   placeSunAndEarthLabels,
   sunSpotSide,
   type LabelBox,
   type LabelEase,
+  type PlacedLabel,
   type RankedDisc,
   type ScreenDisc,
   type ScreenRect,
   type ScreenSegment,
+  type SunEarthAhead,
   type SunEarthLabelState,
 } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
@@ -43,6 +47,8 @@ import {
   carryPhase,
   eclipticDiscRadius,
   helixFrame,
+  playbackAhead,
+  playbackRate,
   restAxisReach,
   sunX,
 } from "../physics";
@@ -241,6 +247,14 @@ export class OrbitScene {
   /** The box around the ring of Earth's orbit on screen. */
   private readonly ringRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, spot: -1, spotAge: 0, sunSpot: -1 };
+  /** Where the Sun's and Earth's discs will be on screen through the next moments of playback (see `placeSunAndEarthLabels`). */
+  private readonly sunEarthAhead: SunEarthAhead[] = Array.from({ length: LOOK_AHEAD_SAMPLES }, () => ({
+    seconds: 0,
+    sun: { x: 0, y: 0, r: 0 },
+    earth: { x: 0, y: 0, r: 0 },
+  }));
+  /** The Sun's and Earth's labels and where they were placed this frame, which they may still be sliding to; empty before they're placed. */
+  private readonly placedLabels: PlacedLabel[] = [];
   /** The velocity arrows on screen, one per arrow in `velocities`, which the Sun's label keeps off when it steps aside. */
   private velocityShafts: ScreenSegment[] = [];
   /** The Sun's label changed sides of the Sun this frame, so it fades in there (see `applyLabels`). */
@@ -675,7 +689,10 @@ export class OrbitScene {
 
     const view = this.view;
     if (view.isPlaying) {
+      const before = this.phase;
       this.phase = advancePlayback(this.phase, dt, view);
+      // Starting the span over jumps everything, so a spot Earth's label held means nothing.
+      if (this.phase < before) this.snapLabels = true;
     }
     const drawnDate = formatDrawnDate(view.epoch, this.phase);
     if (drawnDate !== this.drawnDateText && this.overlays.drawnDate) {
@@ -840,7 +857,13 @@ export class OrbitScene {
       dt,
       BODY_LABEL_GAP_PX,
       this.velocityShafts,
+      this.view.isPlaying ? this.projectAhead() : NO_AHEAD,
     );
+    if (this.placedLabels.length === 0) this.placedLabels.push({ box: sun, at: { x: 0, y: 0 } }, { box: earth, at: { x: 0, y: 0 } });
+    this.placedLabels[0].at.x = sun.x;
+    this.placedLabels[0].at.y = sun.y;
+    this.placedLabels[1].at.x = earth.x;
+    this.placedLabels[1].at.y = earth.y;
     // The Sun's label fades in where it lands on another side of the Sun, and slides when it only moves along to clear an arrow.
     const sunSpotChanged = state.sunSpot !== sunSpot && !this.snapLabels && this.sunLabelEase.shown && sun.shown;
     this.sunLabelMoved = sunSpotChanged && sunSpotSide(state.sunSpot) !== sunSpotSide(sunSpot);
@@ -849,6 +872,28 @@ export class OrbitScene {
     easeLabel(sun, this.sunDisc.x, this.sunDisc.y, this.sunLabelEase, (state.cluster !== cluster || sunSpotChanged) && !this.sunLabelMoved, keep);
     easeLabel(earth, this.earthDisc.x, this.earthDisc.y, this.earthLabelEase, state.cluster !== cluster || state.spot !== spot, keep);
     this.snapLabels = false;
+  }
+
+  /**
+   * Writes where the Sun's and Earth's discs will be on screen, the camera staying put, to `sunEarthAhead`: at moments
+   * through as much playback as takes `LOOK_AHEAD_SECONDS` at 1×, up to the end of the span.
+   */
+  private projectAhead(): readonly SunEarthAhead[] {
+    const view = this.view;
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    const rate = playbackRate(view);
+    const yearsAhead = playbackAhead(this.phase, LOOK_AHEAD_SECONDS, view);
+    const ahead = this.sunEarthAhead;
+    for (let k = 0; k < ahead.length; k++) {
+      const years = (yearsAhead * (k + 1)) / ahead.length;
+      const phase = this.phase + years;
+      ahead[k].seconds = years / rate;
+      const x = sunX(frame, phase);
+      const [ex, ey, ez] = bodyOffset(this.plane, this.start, "earth", phase);
+      this.discOnScreen(ahead[k].sun, x, 0, 0, SUN_GLOW_RADIUS);
+      this.discOnScreen(ahead[k].earth, x + ex, ey, ez, EARTH_GLOW_RADIUS);
+    }
+    return ahead;
   }
 
   /** Writes the box around the ring of Earth's orbit on screen to `ringRect`; false when part of it is behind the camera. */
@@ -979,9 +1024,13 @@ export class OrbitScene {
     slot.y = at.y;
   }
 
-  /** Fades labels that overlap a winning one and stacks the winners on top. */
+  /**
+   * Fades labels that overlap a winning one and stacks the winners on top. The
+   * Sun's and Earth's labels fade others from where they were placed, so one
+   * sliding there doesn't blink the labels it passes over on the way.
+   */
   private applyLabels() {
-    fadeOverlappingLabels(this.labelSlots, undefined, this.fadingDiscs);
+    fadeFromPlaced(this.labelSlots, this.fadingDiscs, this.placedLabels);
     const count = this.labelSlots.length;
     for (let i = 0; i < count; i++) {
       const { el, shown, faded, x, y } = this.labelSlots[i];
@@ -998,6 +1047,8 @@ export class OrbitScene {
 }
 
 const X_AXIS: Vec3 = [1, 0, 0];
+/** No moments ahead: paused, so nothing will move. */
+const NO_AHEAD: readonly SunEarthAhead[] = [];
 
 function clampSegments(n: number, min: number, max: number): number {
   return clamp(Math.round(n), min, max);

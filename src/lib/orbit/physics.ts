@@ -102,6 +102,15 @@ export function playbackRate(view: PlaybackInputs): number {
   return Math.min(Math.min(uncappedRate(view), cap) * view.playbackSpeed, cap);
 }
 
+/**
+ * How far playback at 1× goes on from `phase` in `seconds`, in years, stopping
+ * at the end of the span, where it starts over, unless the Sun is at rest.
+ */
+export function playbackAhead(phase: number, seconds: number, view: PlaybackInputs): number {
+  const years = Math.min(uncappedRate(view), rateCap(view)) * seconds;
+  return sunAtRest(view.pitchAU) ? years : Math.max(0, Math.min(years, view.spanYears - phase));
+}
+
 /** The name of the body playback is slowed for, or null when it runs at the speed chosen. */
 export function playbackSlowedFor(view: PlaybackInputs): string | null {
   return uncappedRate(view) * view.playbackSpeed > playbackRate(view) ? fastestBody(view).name : null;

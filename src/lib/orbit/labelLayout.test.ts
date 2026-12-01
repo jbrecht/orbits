@@ -4,6 +4,7 @@ import {
   beyondTip,
   fadeOverlappingLabels,
   easeLabel,
+  fadeFromPlaced,
   placeSunAndEarthLabels,
   sunSpotSide,
   type LabelBox,
@@ -12,6 +13,7 @@ import {
   type ScreenDisc,
   type ScreenRect,
   type ScreenSegment,
+  type SunEarthAhead,
   type SunEarthLabelState,
 } from "./labelLayout";
 
@@ -101,6 +103,20 @@ describe("fadeOverlappingLabels with discs", () => {
   });
 });
 
+describe("fadeFromPlaced", () => {
+  it("fades labels under where a sliding label is going, not those it's passing over, and leaves it where it's drawn", () => {
+    const sliding = { ...box(100, 100, 0.1), priority: 2 };
+    const passed = { ...box(100, 100, 0.5), priority: 1 };
+    const under = { ...box(300, 100, 0.5), priority: 1 };
+    const at = { x: 300, y: 100 };
+    fadeFromPlaced([sliding, passed, under], [], [{ box: sliding, at }]);
+    expect(passed.faded).toBe(false);
+    expect(under.faded).toBe(true);
+    expect(sliding).toMatchObject({ x: 100, y: 100 });
+    expect(at).toEqual({ x: 300, y: 100 });
+  });
+});
+
 describe("placeSunAndEarthLabels", () => {
   const AREA: ScreenRect = { left: 12, top: 12, right: 788, bottom: 588 };
   const label = (x: number, y: number, width: number, priority: number): LabelBox => ({
@@ -134,11 +150,12 @@ describe("placeSunAndEarthLabels", () => {
       sunAnchorDrop = 2,
       earthAnchorLift = 1,
       avoid = [] as ScreenSegment[],
+      ahead = [] as SunEarthAhead[],
     } = {},
   ) => {
     const sun = label(sunDisc.x, sunDisc.y + sunAnchorDrop, sunWidth, 1);
     const earth = label(earthDisc.x, earthDisc.y - earthAnchorLift, earthWidth, 2);
-    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3, avoid);
+    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3, avoid, ahead);
     return { sun, earth, state };
   };
   // Whether the box comes within `gap` of the disc.
@@ -227,8 +244,16 @@ describe("placeSunAndEarthLabels", () => {
     // there's no room below Earth, and the spots beside the Sun's label are nearest.
     const sunDisc = { x: 400, y: 300, r: 10 };
     const area = { ...AREA, bottom: 370 };
-    const at = (x: number, state: SunEarthLabelState, dt = 1) =>
-      place(sunDisc, { x, y: 345, r: 3 }, { state, area, dt, sunWidth: 30, earthWidth: 60 });
+    // `aheadX` is where Earth will be at the moments ahead, 0.1 s apart.
+    const at = (x: number, state: SunEarthLabelState, dt = 1, aheadX: number[] = []) =>
+      place(sunDisc, { x, y: 345, r: 3 }, {
+        state,
+        area,
+        dt,
+        sunWidth: 30,
+        earthWidth: 60,
+        ahead: aheadX.map((ax, k) => ({ seconds: 0.1 * (k + 1), sun: sunDisc, earth: { x: ax, y: 345, r: 3 } })),
+      });
 
     it("takes the nearer side, clear of everything", () => {
       const { sun, earth, state } = at(399, fresh());
@@ -259,20 +284,48 @@ describe("placeSunAndEarthLabels", () => {
       expect(at(408, state, 0.1).earth.x).toBeGreaterThan(400);
     });
 
-    it("gives way at once to a side nearer by more than a label's height, even in its first 0.4 s", () => {
+    it("holds its side through its first 0.4 s while that stays clear, however much nearer the other", () => {
       const state = fresh();
       at(399, state, 0.1);
-      expect(at(430, state, 0.01).earth.x).toBeGreaterThan(400);
+      expect(at(430, state, 0.01).earth.x).toBeLessThan(400);
+      expect(at(430, state, 0.4).earth.x).toBeGreaterThan(400);
     });
 
-    it("goes back to its own place as soon as that's clear, even in its first 0.4 s", () => {
+    it("keeps its side rather than change to the other while its own place will be clear in a moment", () => {
       const state = fresh();
       at(399, state, 0.1);
-      // Earth well to the left, clear of the Sun's label: its label sits above it again.
-      const { earth } = at(330, state, 0.01);
+      // Past the first 0.4 s the right side is nearer, as above, but Earth is heading clear of the Sun's label.
+      expect(at(430, state, 1, [450, 470, 490]).earth.x).toBeLessThan(400);
+      expect(at(430, state, 1).earth.x).toBeGreaterThan(400);
+    });
+
+    it("goes back to its own place early only if that will stay clear", () => {
+      const state = fresh();
+      at(399, state, 0.1);
+      // Its own place is clear now, but Earth is heading back under the Sun's label.
+      expect(at(330, state, 1, [360, 390, 420]).state.spot).toBeGreaterThanOrEqual(0);
+      expect(at(330, state, 0.01, [320, 310, 300]).state.spot).toBe(-1);
+    });
+
+    it("goes back to its own place once that's clear, after its first 0.4 s at a spot", () => {
+      const state = fresh();
+      at(399, state, 0.1);
+      // Earth well to the left, clear of the Sun's label.
+      expect(at(330, state, 0.01).state.spot).toBeGreaterThanOrEqual(0);
+      const { earth } = at(330, state, 0.4);
       expect(earth).toMatchObject({ x: 330, y: 345 - 3 - 3 - 11 });
       expect(state.spot).toBe(-1);
     });
+  });
+
+  it("holds a far spot like a near one when nothing within reach of Earth is clear", () => {
+    // Earth in front of a large Sun: every spot beside Earth is on the Sun's disc, and the nearest clear ones, either
+    // side of the disc, are about as far as each other.
+    const sunDisc = { x: 400, y: 200, r: 200 };
+    const state = fresh();
+    const sides = [398, 399, 400, 401, 402].map((x) => place(sunDisc, { x, y: 200, r: 3 }, { state, dt: 0.01 }).earth.x < 400);
+    expect(state.spot).toBeGreaterThanOrEqual(0);
+    expect(new Set(sides).size).toBe(1);
   });
 
   it("with no clear spot inside the area, leaves Earth's label where it was", () => {
