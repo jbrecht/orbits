@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PITCH_RANGE } from "@/lib/orbit/constants";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { INITIAL_VIEW, type ViewState } from "@/lib/orbit/view";
 import { ControlBar } from "./ControlBar";
@@ -166,19 +167,46 @@ describe("ControlBar View buttons", () => {
     expect(viewButton("Along Path").getAttribute("aria-keyshortcuts")).toBe("2");
     expect(viewButton("Side").title).toBe("Side: look across the Sun’s path (3)");
     expect(viewButton("Side").getAttribute("aria-keyshortcuts")).toBe("3");
+    cleanup();
+    renderBar({ view: { pitchAU: 0, preset: "heliocentric" } });
     expect(viewButton("Face-on").title).toBe("Face-on: look straight down onto the orbits’ plane (4)");
     expect(viewButton("Face-on").getAttribute("aria-keyshortcuts")).toBe("4");
   });
 
+  const viewNames = () =>
+    within(screen.getByRole("group", { name: "View" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+  it("offers Angled, Along Path and Side while the Sun moves, at a preset's speed or the slider's slowest", () => {
+    renderBar();
+    expect(viewNames()).toEqual(["Angled", "Along Path", "Side"]);
+    cleanup();
+    renderBar({ view: { pitchAU: PITCH_RANGE.step, preset: null } });
+    expect(viewNames()).toEqual(["Angled", "Along Path", "Side"]);
+  });
+
+  it("offers only Face-on with the Sun at rest", () => {
+    renderBar({ view: { pitchAU: 0, preset: "heliocentric" } });
+    expect(viewNames()).toEqual(["Face-on"]);
+  });
+
   it.each([
     ["alongPath", "Along Path"],
-    ["faceOn", "Face-on"],
     [null, null],
   ] as const)("shows only the current view (%s) pressed", (cameraView, pressed) => {
     renderBar({ cameraView });
-    for (const name of ["Angled", "Along Path", "Side", "Face-on"]) {
-      expect(viewButton(name).getAttribute("aria-pressed")).toBe(String(name === pressed));
+    for (const name of viewNames()) {
+      expect(viewButton(name!).getAttribute("aria-pressed")).toBe(String(name === pressed));
     }
+  });
+
+  it.each([
+    ["faceOn", "true"],
+    [null, "false"],
+  ] as const)("shows Face-on pressed at rest only while it's the view (%s)", (cameraView, pressed) => {
+    renderBar({ cameraView, view: { pitchAU: 0, preset: "heliocentric" } });
+    expect(viewButton("Face-on").getAttribute("aria-pressed")).toBe(pressed);
   });
 
   it("reports the view clicked", () => {

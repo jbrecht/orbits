@@ -9,13 +9,14 @@ import {
   formatPlaybackSpeed,
   PRESETS,
   sunAtRest,
+  viewOffered,
   type PresetId,
   type ViewState,
 } from "@/lib/orbit/view";
 
 export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames";
 
-/** The View buttons, in order. Angled's first key is its own, its second R. */
+/** The View buttons, in order; each is shown only while `viewOffered`. Angled's first key is its own, its second R. */
 const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[] }[] = [
   { id: "angled", label: "Angled", does: "the starting view", keys: [SHORTCUT_KEYS.angledView, SHORTCUT_KEYS.resetView] },
   { id: "alongPath", label: "Along Path", does: "look down the Sun’s path", keys: [SHORTCUT_KEYS.pathView] },
@@ -192,7 +193,7 @@ export function ControlBar({
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-1.5" role="group" aria-label="View">
             <span className="mr-1 text-xs font-semibold text-slate-400">View:</span>
-            {VIEW_BUTTONS.map((v) => (
+            {VIEW_BUTTONS.filter((v) => viewOffered(v.id, view.pitchAU)).map((v) => (
               <Toggle
                 key={v.id}
                 active={sceneAvailable && cameraView === v.id}
