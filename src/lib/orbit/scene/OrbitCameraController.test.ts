@@ -7,7 +7,7 @@ import { startLongitudes } from "../ephemeris";
 import { bodyOffset, helixFrame, orbitOffset, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
-import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, type ViewState } from "../view";
+import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "../view";
 import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
@@ -247,11 +247,16 @@ describe("viewAngles", () => {
 });
 
 describe("the views' fits", () => {
-  // Heliocentric keeps the last moving frame's sky, so it's tried under each.
+  // Heliocentric keeps the last moving frame's sky, so it's tried under each, with the velocity arrows hidden and shown.
   const presetsBySky = PRESETS.flatMap((p) =>
     (["lsr", "galactic"] as const)
       .filter((sky) => (p.skyFrame ?? sky) === sky)
-      .map((sky) => [p.skyFrame ? p.id : `${p.id} (${sky})`, sky, p.pitchAU] as const),
+      .flatMap((sky) =>
+        (sunAtRest(p.pitchAU) ? [false, true] : [false]).map((showVelocities) => {
+          const name = p.skyFrame ? p.id : `${p.id} (${sky}${showVelocities ? ", velocity arrows" : ""})`;
+          return [name, sky, p.pitchAU, showVelocities] as const;
+        }),
+      ),
   );
   const bodies = [
     ["Earth alone", {}],
@@ -260,9 +265,9 @@ describe("the views' fits", () => {
     ["the outer planets", { showOuterPlanets: true }],
     ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
   ] as const;
-  const cases = presetsBySky.flatMap(([name, skyFrame, pitchAU]) =>
+  const cases = presetsBySky.flatMap(([name, skyFrame, pitchAU, showVelocities]) =>
     [2, 100].flatMap((spanYears) =>
-      bodies.map(([shown, extra]) => [name, spanYears, shown, { ...INITIAL_VIEW, showVelocities: true, ...extra, skyFrame, pitchAU, spanYears }] as const),
+      bodies.map(([shown, extra]) => [name, spanYears, shown, { ...INITIAL_VIEW, ...extra, skyFrame, pitchAU, spanYears, showVelocities }] as const),
     ),
   );
 
@@ -292,8 +297,8 @@ describe("the views' fits", () => {
   // in the galactic sky with the inner planets (its path 0.69). In the galactic sky, with the Sun moving and no outer
   // planets, the ring of Earth's orbit at the path's start can frame the view: it sits nearer the camera than the
   // paths' first coils, and how much nearer depends on where the bodies start, so on the date. Across a year of
-  // dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. At rest, unless the outer
-  // planets are shown, the CMB arrow (three Earth orbit radii past the Sun's glow) sets the fit, reaching 0.92 or
+  // dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. At rest with the velocity arrows
+  // shown, unless the outer planets are, the CMB arrow (three Earth orbit radii past the Sun's glow) sets the fit, reaching 0.92 or
   // more, and the paths fill less of the view. The ring, the rim of the ecliptic's disc and the arrows aren't a
   // body's path, so the paths' check leaves them out. Angled, Side and Face-on clear the same floors, their paths
   // reaching 0.68 or more while the Sun moves.
@@ -310,7 +315,7 @@ describe("the views' fits", () => {
       }
       const farthest = (counts: (orbit: string) => boolean) => Math.max(...[...reach].filter(([o]) => counts(o)).map(([, r]) => r));
       expect(farthest(() => true)).toBeGreaterThan(0.7);
-      if (sunAtRest(view.pitchAU) && !view.showOuterPlanets) {
+      if (velocitiesShown(view) && !view.showOuterPlanets) {
         expect(reach.get("arrow")).toBeGreaterThan(0.85);
       } else {
         expect(farthest((o) => o !== "ring" && o !== "disc" && o !== "arrow")).toBeGreaterThan(pathsFloor);
