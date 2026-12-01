@@ -59,6 +59,31 @@ export function fadeOverlappingLabels(boxes: LabelBox[], gapPx = 2, discs: reado
   }
 }
 
+/** A label sliding to a new place, and that place. */
+export interface PlacedLabel {
+  box: LabelBox;
+  at: { x: number; y: number };
+}
+
+/**
+ * `fadeOverlappingLabels`, judging each of `placed` where it was placed rather
+ * than where it's drawn on its way there, so a label sliding past others
+ * doesn't blink them.
+ */
+export function fadeFromPlaced(boxes: LabelBox[], discs: readonly RankedDisc[], placed: readonly PlacedLabel[], gapPx = 2): void {
+  for (const p of placed) swapPlace(p);
+  fadeOverlappingLabels(boxes, gapPx, discs);
+  for (const p of placed) swapPlace(p);
+}
+
+function swapPlace({ box, at }: PlacedLabel) {
+  const { x, y } = box;
+  box.x = at.x;
+  box.y = at.y;
+  at.x = x;
+  at.y = y;
+}
+
 /** Whether `d` comes within `gapPx` of the box centred on (x, y). */
 function discTouches(d: ScreenDisc, x: number, y: number, width: number, height: number, gapPx: number): boolean {
   if (d.r <= 0) return false;
@@ -84,6 +109,17 @@ export interface SunEarthLabelState {
   sunSpot: number;
 }
 
+/**
+ * Where the Sun's and Earth's discs will be on screen a moment from now, the camera staying put. The Sun's label is
+ * taken to stay where it is, though it may step aside meanwhile.
+ */
+export interface SunEarthAhead {
+  /** How far ahead, in seconds. */
+  seconds: number;
+  sun: ScreenDisc;
+  earth: ScreenDisc;
+}
+
 /** A line on screen, in CSS pixels, that the Sun's label keeps `r` clear of when it steps aside. An `r` below 0 means it isn't on screen. */
 export interface ScreenSegment {
   x1: number;
@@ -100,16 +136,55 @@ export function sunSpotSide(sunSpot: number): "below" | "above" | "left" {
 
 /** Earth's orbit leaves the cluster once it's this much larger than the size that makes one. */
 const CLUSTER_EXIT = 1.25;
-/** How long, in seconds, Earth's label holds a spot off the Sun more firmly, so it doesn't hop from spot to spot as Earth passes. */
+/** How long, in seconds, Earth's label holds a spot off the Sun while it stays clear, so it doesn't hop from spot to spot as Earth passes. */
 const MIN_SPOT_SECONDS = 0.4;
+/**
+ * How far ahead Earth's label looks when it chooses a spot off the Sun (see `placeSunAndEarthLabels`): as far as Earth
+ * goes in this many seconds at 1×, so a slower or faster playback looks ahead for longer or shorter. And how many
+ * moments, evenly spaced through that time, the caller gives it.
+ */
+export const LOOK_AHEAD_SECONDS = 1.2;
+export const LOOK_AHEAD_SAMPLES = 12;
+/** How long, in seconds, a spot Earth's label steps to must stay clear, when one does. */
+const STAY_SECONDS = 0.3;
+/** How far, edge to edge, Earth's label may wait from Earth's disc at a spot off the Sun, when a spot that near is clear: about its own width. */
+export const MAX_REACH_PX = 56;
 /** The Sun's label tries this many places either side of straight above the Sun, each an eighth of its width farther along. */
 const SUN_SHIFTS = 12;
 /** The Sun's label's last resort: left of the Sun. Never right, where its path and arrow are. */
 const SUN_SPOT_LEFT = 2 * SUN_SHIFTS + 1;
 
-// Scratch for `placeSunAndEarthLabels`, which runs every frame: the bounds
-// (left, top, right, bottom) of the Sun's disc, the Sun's label, Earth's disc
-// and all three together, and the spot being tried.
+/** The Sun, Earth and their labels' places at one moment, for `placeSunAndEarthLabels`. */
+interface SunEarthPlaces {
+  sun: ScreenDisc;
+  earth: ScreenDisc;
+  /** The centre of the Sun's label's own place, and where it is. */
+  sunHomeX: number;
+  sunHomeY: number;
+  sunAtX: number;
+  sunAtY: number;
+  /** The centre of Earth's label's own place. */
+  earthHomeX: number;
+  earthHomeY: number;
+}
+
+const newPlaces = (): SunEarthPlaces => ({
+  sun: { x: 0, y: 0, r: 0 },
+  earth: { x: 0, y: 0, r: 0 },
+  sunHomeX: 0,
+  sunHomeY: 0,
+  sunAtX: 0,
+  sunAtY: 0,
+  earthHomeX: 0,
+  earthHomeY: 0,
+});
+
+// Scratch for `placeSunAndEarthLabels`, which runs every frame: the places now
+// and at a moment ahead, the bounds (left, top, right, bottom) of the Sun's
+// disc, the Sun's label, Earth's disc and all three together, and the spot
+// being tried.
+const placesNow = newPlaces();
+const placesAhead = newPlaces();
 const shapes = new Float64Array(16);
 const spot = { x: 0, y: 0 };
 /** How much a spot just clear of a shape may round into it and still count as clear. */
@@ -133,13 +208,28 @@ const CLEAR_TOLERANCE_PX = 0.01;
  *   Sun's disc or label, moves to the nearest spot just past a side of the
  *   Sun's disc, the Sun's label, Earth's disc or all three together that is
  *   clear of all three and inside `area`, above winning a tie. It goes back to
- *   its own place as soon as that's clear (unless last frame's spot,
- *   `state.spot`, is within half its height of it). Otherwise it keeps last
- *   frame's spot while that stays clear: for at least `MIN_SPOT_SECONDS`
- *   (`dt` is the time since the last frame) unless the nearest spot is nearer
- *   by more than its height, and after that unless it's nearer by more than
- *   half its height. With no spot clear it stays put, and wins the overlap as
- *   Earth's label always does.
+ *   its own place once that's clear (unless last frame's spot, `state.spot`,
+ *   is within half its height of it). It keeps a spot while that stays clear
+ *   for at least `MIN_SPOT_SECONDS` (`dt` is the time since the last frame),
+ *   even over going back, and after that until another is nearer by more than
+ *   half its height. While any spot within `MAX_REACH_PX` of Earth's disc, edge
+ *   to edge, is clear, it takes and keeps only spots that near. With no spot
+ *   clear it stays put, and wins the overlap as Earth's label always does.
+ * - `ahead` is where the Sun and Earth will be at moments ahead, in order, as
+ *   far as Earth goes in `LOOK_AHEAD_SECONDS` at 1× (up to the first with
+ *   either behind the camera). With it, Earth's label moves once, not twice,
+ *   as Earth passes the Sun, where it can do so without waiting more than
+ *   `MAX_REACH_PX` from Earth. A spot is final when it stays clear and that
+ *   near until the last moment before its own place clears (or through all
+ *   the moments), and the target is the spot nearest its own place then. It
+ *   steps to a final spot when there is one, else to one that stays clear and
+ *   near for `STAY_SECONDS`, else to any; among those, to the nearest its own
+ *   place now and then together, but to the target when the target is final,
+ *   and while it isn't, it keeps a spot that stays clear and near rather than
+ *   move there by way of another. It leaves a spot that isn't final for a
+ *   final one no more than half its height farther, keeps its spot while its
+ *   own place will clear within `STAY_SECONDS`, and goes back early only to a
+ *   place that stays clear that long.
  * - The Sun's label, when Earth's disc comes within `gapPx` of its own place,
  *   steps to above the Sun (`state.sunSpot`), so Earth doesn't fade it: straight
  *   above, or the nearest place along from there (left winning a tie), or left
@@ -164,6 +254,7 @@ export function placeSunAndEarthLabels(
   dt: number,
   gapPx = 3,
   avoid: readonly ScreenSegment[] = [],
+  ahead: readonly SunEarthAhead[] = [],
 ): void {
   const both = sun.shown && earth.shown && sunDisc.r > 0 && earthDisc.r > 0;
   if (both && ring) {
@@ -185,8 +276,13 @@ export function placeSunAndEarthLabels(
     earth.y = top - gapPx - earth.height / 2;
     return;
   }
-  sun.y = sunDisc.y + Math.max(sun.y - sunDisc.y, Math.max(sunDisc.r, 0) + gapPx + sun.height / 2);
-  earth.y = earthDisc.y - Math.max(earthDisc.y - earth.y, Math.max(earthDisc.r, 0) + gapPx + earth.height / 2);
+  // The anchors' offsets from their bodies, which grow and shrink with them.
+  const sunDx = sun.x - sunDisc.x;
+  const sunDrop = sun.y - sunDisc.y;
+  const earthDx = earth.x - earthDisc.x;
+  const earthLift = earthDisc.y - earth.y;
+  sun.y = sunDisc.y + Math.max(sunDrop, Math.max(sunDisc.r, 0) + gapPx + sun.height / 2);
+  earth.y = earthDisc.y - Math.max(earthLift, Math.max(earthDisc.r, 0) + gapPx + earth.height / 2);
   if (!both) {
     state.spot = -1;
     state.spotAge = 0;
@@ -196,71 +292,195 @@ export function placeSunAndEarthLabels(
 
   const w = earth.width;
   const h = earth.height;
-  const homeX = sun.x;
-  const homeY = sun.y;
   placeSunLabel(sun, earth, sunDisc, earthDisc, area, state, gapPx, avoid);
   const away = state.sunSpot >= 0;
+  // Sets `p` to the places for the Sun's and Earth's discs `s` and `e`, and `shapes` to their bounds.
+  const placesAt = (p: SunEarthPlaces, s: ScreenDisc, e: ScreenDisc) => {
+    const sunScale = sunDisc.r > 0 ? s.r / sunDisc.r : 1;
+    const earthScale = earthDisc.r > 0 ? e.r / earthDisc.r : 1;
+    copyDisc(p.sun, s);
+    copyDisc(p.earth, e);
+    p.sunHomeX = s.x + sunDx * sunScale;
+    p.sunHomeY = s.y + Math.max(sunDrop * sunScale, Math.max(s.r, 0) + gapPx + sun.height / 2);
+    p.earthHomeX = e.x + earthDx * earthScale;
+    p.earthHomeY = e.y - Math.max(earthLift * earthScale, Math.max(e.r, 0) + gapPx + h / 2);
+    if (away) {
+      sunSpotAt(state.sunSpot, sun, s, gapPx);
+      p.sunAtX = spot.x;
+      p.sunAtY = spot.y;
+    }
+    setShape(0, s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r);
+    setShape(1, p.sunHomeX - sun.width / 2, p.sunHomeY - sun.height / 2, p.sunHomeX + sun.width / 2, p.sunHomeY + sun.height / 2);
+    setShape(2, e.x - e.r, e.y - e.r, e.x + e.r, e.y + e.r);
+    setShape(
+      3,
+      Math.min(shapes[0], shapes[4], shapes[8]),
+      Math.min(shapes[1], shapes[5], shapes[9]),
+      Math.max(shapes[2], shapes[6], shapes[10]),
+      Math.max(shapes[3], shapes[7], shapes[11]),
+    );
+  };
   // Whether Earth's label centred on (x, y), with `tolerance` taken off the gap, is clear of the Sun's disc, its label
   // (where it is, and its own place) and Earth's disc.
-  const clearAt = (x: number, y: number, tolerance: number) =>
-    !discTouches(sunDisc, x, y, w, h, gapPx - tolerance) &&
-    !boxesTouch(x, y, w, h, homeX, homeY, sun.width, sun.height, gapPx - tolerance) &&
-    !(away && boxesTouch(x, y, w, h, sun.x, sun.y, sun.width, sun.height, gapPx - tolerance)) &&
-    !discTouches(earthDisc, x, y, w, h, gapPx - tolerance);
-  setShape(0, sunDisc.x - sunDisc.r, sunDisc.y - sunDisc.r, sunDisc.x + sunDisc.r, sunDisc.y + sunDisc.r);
-  setShape(1, homeX - sun.width / 2, homeY - sun.height / 2, homeX + sun.width / 2, homeY + sun.height / 2);
-  setShape(2, earthDisc.x - earthDisc.r, earthDisc.y - earthDisc.r, earthDisc.x + earthDisc.r, earthDisc.y + earthDisc.r);
-  setShape(
-    3,
-    Math.min(shapes[0], shapes[4], shapes[8]),
-    Math.min(shapes[1], shapes[5], shapes[9]),
-    Math.max(shapes[2], shapes[6], shapes[10]),
-    Math.max(shapes[3], shapes[7], shapes[11]),
-  );
-  const fromX = earth.x;
-  const fromY = earth.y;
-  const usable = (i: number) => {
-    spotPast(i, fromX, fromY, w, h, gapPx);
+  const clearAt = (p: SunEarthPlaces, x: number, y: number, tolerance: number) =>
+    !discTouches(p.sun, x, y, w, h, gapPx - tolerance) &&
+    !boxesTouch(x, y, w, h, p.sunHomeX, p.sunHomeY, sun.width, sun.height, gapPx - tolerance) &&
+    !(away && boxesTouch(x, y, w, h, p.sunAtX, p.sunAtY, sun.width, sun.height, gapPx - tolerance)) &&
+    !discTouches(p.earth, x, y, w, h, gapPx - tolerance);
+  // Whether spot i is inside the area and clear, for the places `shapes` was last set for; leaves it in `spot`.
+  const usableIn = (p: SunEarthPlaces, i: number) => {
+    spotPast(i, p.earthHomeX, p.earthHomeY, w, h, gapPx);
     return (
       spot.x - w / 2 >= area.left &&
       spot.x + w / 2 <= area.right &&
       spot.y - h / 2 >= area.top &&
       spot.y + h / 2 <= area.bottom &&
-      clearAt(spot.x, spot.y, CLEAR_TOLERANCE_PX)
+      clearAt(p, spot.x, spot.y, CLEAR_TOLERANCE_PX)
     );
   };
-  state.spotAge += dt;
-  // Where the label is now, if that's still clear, and how far it is from its own place.
-  let current = -1;
-  let currentDistance = 0;
-  if (state.spot >= 0 && usable(state.spot)) {
-    current = state.spot;
-    currentDistance = Math.hypot(spot.x - fromX, spot.y - fromY);
+
+  // The moments ahead up to the first with the Sun or Earth behind the camera, and how many of them fall within
+  // `STAY_SECONDS`: at least the first, so a slow playback, whose moments are farther apart, still looks that far.
+  let n = 0;
+  while (n < ahead.length && ahead[n].sun.r > 0 && ahead[n].earth.r > 0) n++;
+  let soon = Math.min(n, 1);
+  while (soon < n && ahead[soon].seconds <= STAY_SECONDS + 1e-9) soon++;
+  // Whether Earth's label's own place stays clear through the moments soon, and the first moment at which it's clear,
+  // or -1.
+  let homeLasts = true;
+  let homeClears = -1;
+  for (let k = 0; k < n; k++) {
+    placesAt(placesAhead, ahead[k].sun, ahead[k].earth);
+    const clear = clearAt(placesAhead, placesAhead.earthHomeX, placesAhead.earthHomeY, CLEAR_TOLERANCE_PX);
+    if (k < soon) homeLasts &&= clear;
+    if (clear && homeClears < 0) homeClears = k;
   }
-  let best: number;
-  if (clearAt(fromX, fromY, 0)) {
-    best = current >= 0 && currentDistance <= h / 2 ? current : -1;
-  } else {
-    best = -1;
-    let bestDistance = Infinity;
-    for (let i = 0; i < 16; i++) {
-      if (!usable(i)) continue;
-      const distance = Math.hypot(spot.x - fromX, spot.y - fromY);
-      // Spots are tried above first, so above wins a tie.
-      if (distance < bestDistance - 0.5) {
-        best = i;
-        bestDistance = distance;
+  // A spot is final when it stays clear until the label can go back to its own place (or for all the moments ahead),
+  // and for `STAY_SECONDS` at least, so moving there is the label's last move before it goes back.
+  const finalAfter = homeClears >= 0 ? Math.max(homeClears, soon) : n;
+  // The last moment before the label can go back to its own place, or the last moment; -1 with none.
+  const judgedAt = (homeClears >= 0 ? homeClears : n) - 1;
+  // Whether Earth's label centred on `spot` is within `MAX_REACH_PX` of Earth's disc in `p`, edge to edge; always,
+  // while no spot that near is clear now.
+  let reachApplies = false;
+  const nearEarth = (p: SunEarthPlaces) => {
+    if (!reachApplies) return true;
+    const dx = Math.max(Math.abs(p.earth.x - spot.x) - w / 2, 0);
+    const dy = Math.max(Math.abs(p.earth.y - spot.y) - h / 2, 0);
+    return Math.hypot(dx, dy) - p.earth.r <= MAX_REACH_PX;
+  };
+
+  placesAt(placesNow, sunDisc, earthDisc);
+  const fromX = placesNow.earthHomeX;
+  const fromY = placesNow.earthHomeY;
+  reachApplies = true;
+  let nearSpot = false;
+  for (let i = 0; i < 16 && !nearSpot; i++) nearSpot = usableIn(placesNow, i) && nearEarth(placesNow);
+  reachApplies = nearSpot;
+  // Spot i's standing: 2 when it's final, 1 when it stays clear for `STAY_SECONDS`, 0 when it's clear only now, -1
+  // when it isn't clear now. While some spot within `MAX_REACH_PX` of Earth is clear, a spot counts as clear at a
+  // moment only while it's that near, except that one too far now is still 0. And how far it is from the label's own
+  // place, now and, when it's final, at `judgedAt`, as one distance.
+  let tier = -1;
+  let score = 0;
+  const rate = (i: number) => {
+    let clearFor = 0;
+    let later = 0;
+    for (let k = 0; k < n; k++) {
+      placesAt(placesAhead, ahead[k].sun, ahead[k].earth);
+      if (!usableIn(placesAhead, i) || !nearEarth(placesAhead)) break;
+      clearFor++;
+      if (k === judgedAt) later = Math.hypot(spot.x - placesAhead.earthHomeX, spot.y - placesAhead.earthHomeY);
+    }
+    placesAt(placesNow, sunDisc, earthDisc);
+    if (!usableIn(placesNow, i)) {
+      tier = -1;
+      return;
+    }
+    const now = Math.hypot(spot.x - fromX, spot.y - fromY);
+    tier = !nearEarth(placesNow) ? 0 : clearFor >= finalAfter ? 2 : clearFor >= soon ? 1 : 0;
+    score = tier === 2 && judgedAt >= 0 ? (now + later) / 2 : now;
+  };
+
+  // The spot nearest the label's own place at `judgedAt`, among those clear and within reach of Earth then: where the
+  // label will end up.
+  let target = -1;
+  if (n > 0) {
+    const k = judgedAt;
+    if (k >= 0) {
+      placesAt(placesAhead, ahead[k].sun, ahead[k].earth);
+      let nearest = Infinity;
+      for (let i = 0; i < 16; i++) {
+        if (!usableIn(placesAhead, i) || !nearEarth(placesAhead)) continue;
+        const d = Math.hypot(spot.x - placesAhead.earthHomeX, spot.y - placesAhead.earthHomeY);
+        if (d < nearest - 0.5) {
+          nearest = d;
+          target = i;
+        }
       }
     }
-    const stick = state.spotAge < MIN_SPOT_SECONDS ? h : h / 2;
-    if (best >= 0 && current >= 0 && current !== best && currentDistance <= bestDistance + stick) best = current;
+  }
+
+  placesAt(placesNow, sunDisc, earthDisc);
+  state.spotAge += dt;
+  // Where the label is now, if that's still clear.
+  const current = state.spot >= 0 && usableIn(placesNow, state.spot) ? state.spot : -1;
+  const currentNear = current >= 0 && nearEarth(placesNow);
+  let best = -1;
+  if (currentNear && state.spotAge < MIN_SPOT_SECONDS) {
+    best = current;
+  } else if (clearAt(placesNow, fromX, fromY, CLEAR_TOLERANCE_PX) && (current < 0 || homeLasts)) {
+    if (current >= 0 && Math.hypot(spot.x - fromX, spot.y - fromY) <= h / 2) best = current;
+  } else if (currentNear && homeClears >= 0 && homeClears < soon) {
+    best = current;
+  } else {
+    // The spot with the highest standing and, among those, the lowest score.
+    let bestTier = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < 16; i++) {
+      rate(i);
+      if (tier < 0) continue;
+      // Spots are tried above first, so above wins a tie.
+      if (tier > bestTier || (tier === bestTier && score < bestScore - 0.5)) {
+        best = i;
+        bestTier = tier;
+        bestScore = score;
+      }
+    }
+    // Where the label will end up, when it can step there now and stay. Until it can, a spot that isn't about to
+    // close is kept, so the label moves there once rather than by way of another.
+    if (bestTier === 2 && target >= 0) {
+      rate(target);
+      if (tier === 2) {
+        best = target;
+        bestScore = score;
+      } else if (current >= 0) {
+        rate(current);
+        if (tier > 0) best = current;
+      }
+    }
+    if (best >= 0 && current >= 0 && current !== best) {
+      rate(current);
+      // A spot about to close gives way to any; otherwise only a final one takes over: one no more than half the
+      // label's height farther when this one isn't final, or one nearer by more than that when it is.
+      const keep =
+        tier > 0 && (bestTier < 2 || (tier < 2 ? bestScore > score + h / 2 : bestScore >= score - h / 2));
+      if (keep) best = current;
+    }
   }
   if (best !== state.spot) state.spotAge = 0;
   state.spot = best;
   if (best < 0) return;
+  placesAt(placesNow, sunDisc, earthDisc);
   spotPast(best, fromX, fromY, w, h, gapPx);
   earth.x = spot.x;
   earth.y = spot.y;
+}
+
+function copyDisc(to: ScreenDisc, from: ScreenDisc) {
+  to.x = from.x;
+  to.y = from.y;
+  to.r = from.r;
 }
 
 /**

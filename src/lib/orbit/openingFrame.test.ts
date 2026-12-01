@@ -7,26 +7,31 @@ import {
   SUN_LABEL_DROP,
   SUN_SPHERE_RADIUS,
 } from "./bodies";
-import { fitBounds, sceneBounds, type Vec3 } from "./cameraFit";
+import { fitBounds, type Vec3 } from "./cameraFit";
 import { RADIUS_UNITS } from "./constants";
 import { startLongitudes } from "./ephemeris";
 import {
+  LOOK_AHEAD_SAMPLES,
+  LOOK_AHEAD_SECONDS,
+  MAX_REACH_PX,
   fadeOverlappingLabels,
   placeSunAndEarthLabels,
   type LabelBox,
   type ScreenSegment,
+  type SunEarthAhead,
   type SunEarthLabelState,
 } from "./labelLayout";
-import { bodyOffset, helixFrame, orbitOffset, playbackRate, sunX } from "./physics";
-import { DEFAULT_ANGLES, FIT_FILL } from "./scene/OrbitCameraController";
+import { bodyOffset, helixFrame, orbitOffset, playbackAhead, playbackRate, sunX } from "./physics";
+import { FIT_FILL, viewAngles, viewBounds, type CameraView } from "./scene/OrbitCameraController";
 import { orbitalPlane } from "./sky";
 import { velocityArrows } from "./velocities";
 import { INITIAL_VIEW, PRESETS, sunAtRest, type ViewState } from "./view";
 
-// The Sun's and Earth's labels about as the Angled view shows them: the camera where the fit that fills the
-// height above the control bar leaves it (not the further-back fit `OrbitScene` takes when that one puts
-// something under the panels at the top), the labels at about their real sizes, placed and faded as
-// `OrbitScene` does each frame (without the slide between places, or the arrows' labels).
+// The Sun's and Earth's labels about as a view shows them: the camera where the fit that fills the height
+// above the control bar leaves it (not the further-back fit `OrbitScene` takes when that one puts something
+// under the panels at the top), the labels at about their real sizes, placed and faded as `OrbitScene` does
+// each frame, looking ahead while playing (without the slide between places, which doesn't change what
+// fades, or the arrows' labels).
 const WINDOWS = [
   { width: 1440, height: 900, bar: 130 },
   { width: 1600, height: 1000, bar: 250 },
@@ -48,10 +53,10 @@ const preset = (id: "lsr" | "galactic" | "heliocentric", rest: Partial<ViewState
   return { preset: id, pitchAU: p.pitchAU, ...(p.skyFrame ? { skyFrame: p.skyFrame } : {}), ...rest };
 };
 
-/** Projects world points to CSS pixels for `view`'s Angled fit in `window`. */
-function angledCamera(view: ViewState, { width, height, bar }: (typeof WINDOWS)[number]) {
-  const { theta, phi } = DEFAULT_ANGLES[view.skyFrame];
-  const fit = fitBounds(sceneBounds(view), {
+/** Projects world points to CSS pixels for `view`'s fit from `cameraView` in `window`. */
+function camera(view: ViewState, { width, height, bar }: (typeof WINDOWS)[number], cameraView: CameraView) {
+  const { theta, phi } = viewAngles(cameraView, view.skyFrame);
+  const fit = fitBounds(viewBounds(view, cameraView), {
     fovDeg: 45,
     aspect: width / height,
     visibleFraction: (height - bar) / height,
@@ -72,6 +77,15 @@ function angledCamera(view: ViewState, { width, height, bar }: (typeof WINDOWS)[
   };
 }
 
+// The camera depends only on the view, the window and where it looks from, not on the time.
+const cameras = new Map<string, ReturnType<typeof camera>>();
+function cachedCamera(view: ViewState, window: (typeof WINDOWS)[number], cameraView: CameraView) {
+  const key = JSON.stringify([view, window, cameraView]);
+  let project = cameras.get(key);
+  if (!project) cameras.set(key, (project = camera(view, window, cameraView)));
+  return project;
+}
+
 /** Whether a line comes within `clear` of a box, sampled along its length. */
 function lineNearBox(s: ScreenSegment, b: LabelBox, clear: number) {
   for (let i = 0; i <= 200; i++) {
@@ -85,6 +99,10 @@ function lineNearBox(s: ScreenSegment, b: LabelBox, clear: number) {
 interface Frame {
   sun: LabelBox;
   earth: LabelBox;
+  /** Where Earth's label is drawn relative to Earth. */
+  earthLabelOffset: { x: number; y: number };
+  /** How far Earth's label is from Earth's disc, edge to edge. */
+  earthLabelReach: number;
   /** The layout's state after this frame. */
   state: SunEarthLabelState;
   /** What's wrong with the labels on this frame, if anything. */
@@ -93,18 +111,46 @@ interface Frame {
   earthShowing: number;
 }
 
-/** One frame's labels, `years` after the epoch; `state` carries from the frame before. */
-function frame(view: ViewState, window: (typeof WINDOWS)[number], years: number, state: SunEarthLabelState, dt: number): Frame {
-  const project = angledCamera(view, window);
+/**
+ * One frame's labels, `years` after the epoch, seen from `cameraView`; `state` carries from the frame before.
+ * `playing` looks ahead as `OrbitScene` does during playback.
+ */
+function frame(
+  view: ViewState,
+  window: (typeof WINDOWS)[number],
+  years: number,
+  state: SunEarthLabelState,
+  dt: number,
+  cameraView: CameraView = "angled",
+  playing = false,
+): Frame {
+  const project = cachedCamera(view, window, cameraView);
   const helix = helixFrame(view.pitchAU, view.spanYears);
   const plane = orbitalPlane(view.skyFrame);
-  const x = sunX(helix, years);
-  const offset = bodyOffset(plane, startLongitudes(view.epoch), "earth", years);
-  const earthAt: Vec3 = [x + offset[0], offset[1], offset[2]];
-  const sunPx = project([x, 0, 0]);
-  const earthPx = project(earthAt);
-  const sunDisc = { x: sunPx.x, y: sunPx.y, r: SUN_GLOW_RADIUS * sunPx.scale, priority: 1 };
-  const earthDisc = { x: earthPx.x, y: earthPx.y, r: EARTH_GLOW_RADIUS * earthPx.scale, priority: 2 };
+  const start = startLongitudes(view.epoch);
+  const discs = (t: number) => {
+    const x = sunX(helix, t);
+    const offset = bodyOffset(plane, start, "earth", t);
+    const sunPx = project([x, 0, 0]);
+    const earthPx = project([x + offset[0], offset[1], offset[2]]);
+    return {
+      x,
+      earthAt: [x + offset[0], offset[1], offset[2]] as Vec3,
+      sunPx,
+      earthPx,
+      sun: { x: sunPx.x, y: sunPx.y, r: SUN_GLOW_RADIUS * sunPx.scale, priority: 1 },
+      earth: { x: earthPx.x, y: earthPx.y, r: EARTH_GLOW_RADIUS * earthPx.scale, priority: 2 },
+    };
+  };
+  const { x, earthAt, sunPx, earthPx, sun: sunDisc, earth: earthDisc } = discs(years);
+  // As `OrbitScene.projectAhead` looks.
+  const yearsAhead = playbackAhead(years, LOOK_AHEAD_SECONDS, view);
+  const ahead: SunEarthAhead[] = playing
+    ? Array.from({ length: LOOK_AHEAD_SAMPLES }, (_, k) => {
+        const t = (yearsAhead * (k + 1)) / LOOK_AHEAD_SAMPLES;
+        return { seconds: t / playbackRate(view), ...discs(years + t) };
+      })
+    : [];
   const label = (at: Vec3, size: { width: number; height: number }, priority: number): LabelBox => {
     const p = project(at);
     return { x: p.x, y: p.y, ...size, depth: p.depth, priority, shown: true, faded: false };
@@ -126,8 +172,15 @@ function frame(view: ViewState, window: (typeof WINDOWS)[number], years: number,
     return { x1: from.x, y1: from.y, x2: to.x, y2: to.y, r: SHAFT_CLEARANCE };
   });
   const area = { left: MARGIN, top: MARGIN, right: window.width - MARGIN, bottom: window.height - window.bar - MARGIN };
-  placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, GAP, shafts);
-  const placed = { sun: { ...sun }, earth: { ...earth } };
+  placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, GAP, shafts, ahead);
+  const placed = {
+    sun: { ...sun },
+    earth: { ...earth },
+    earthLabelOffset: { x: earth.x - earthDisc.x, y: earth.y - earthDisc.y },
+    earthLabelReach:
+      Math.hypot(Math.max(Math.abs(earth.x - earthDisc.x) - earth.width / 2, 0), Math.max(Math.abs(earth.y - earthDisc.y) - earth.height / 2, 0)) -
+      earthDisc.r,
+  };
   fadeOverlappingLabels([sun, earth], undefined, [sunDisc, earthDisc]);
 
   const problems: string[] = [];
@@ -153,17 +206,21 @@ function frame(view: ViewState, window: (typeof WINDOWS)[number], years: number,
 
 const fresh = (): SunEarthLabelState => ({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
 
-describe.each(WINDOWS)("the Sun's and Earth's labels in the Angled view, in a $width × $height window", (window) => {
+describe.each(WINDOWS)("the Sun's and Earth's labels, in a $width × $height window", (window) => {
   /** The opening frame on a load date each week of 2026: what a viewer with reduced motion stays on. */
   const openingFrames = (base: Partial<ViewState>) =>
     WEEKLY.map((epoch) => ({ epoch, ...frame({ ...INITIAL_VIEW, ...base, epoch }, window, 0, fresh(), 0) }));
-  /** Each frame of two orbits of playback from `epoch`, at 60 frames a second. */
-  const playback = (base: Partial<ViewState>, epoch: number, playbackSpeed = 1) => {
+  /** Each frame of two orbits of playback from `epoch`, at 60 frames a second, seen from `cameraView`. */
+  const playback = (base: Partial<ViewState>, epoch: number, playbackSpeed = 1, cameraView: CameraView = "angled") => {
     const view = { ...INITIAL_VIEW, ...base, epoch, playbackSpeed };
     const state = fresh();
     const dt = 1 / 60;
     const perFrame = playbackRate(view) * dt;
-    return Array.from({ length: Math.ceil(2 / perFrame) }, (_, i) => ({ years: i * perFrame, ...frame(view, window, i * perFrame, state, dt) }));
+    return Array.from({ length: Math.ceil(2 / perFrame) }, (_, i) => ({
+      years: i * perFrame,
+      seconds: i * dt,
+      ...frame(view, window, i * perFrame, state, dt, cameraView, true),
+    }));
   };
   const bad = (frames: readonly { epoch?: number; years?: number; problems: string[] }[]) =>
     frames
@@ -215,6 +272,48 @@ describe.each(WINDOWS)("the Sun's and Earth's labels in the Angled view, in a $w
     // At its most hidden, about 37% of Earth's width still shows.
     expect(least).toBeGreaterThan(0.3);
     expect(least).toBeLessThan(1);
+  });
+
+  // Where a spot near Earth is clear, Earth's label waits there and moves on later, rather than go straight to one
+  // farther away to make a single move (Decision, John, 2026-12-01).
+  describe.each([
+    { name: "Angled, the default view", base: preset("lsr"), cameraView: "angled" as const },
+    { name: "Side", base: preset("lsr"), cameraView: "side" as const },
+    { name: "Heliocentric with the inner planets", base: preset("heliocentric", { showInnerPlanets: true }), cameraView: "angled" as const },
+    { name: "Along Path at 2 yr", base: preset("lsr"), cameraView: "alongPath" as const },
+  ])("as Earth passes under the Sun's label in $name", ({ base, cameraView }) => {
+    // A load date each month, so Earth passes the Sun from each place along its orbit.
+    const MONTHLY = Array.from({ length: 12 }, (_, month) => Date.UTC(2026, month, 1));
+
+    it.each([0.25, 0.5, 1])("Earth's label holds each place at least 0.3 s, and waits within reach of Earth, at %s× speed", (speed) => {
+      const short: string[] = [];
+      const far: string[] = [];
+      for (const epoch of MONTHLY) {
+        const frames = playback(base, epoch, speed, cameraView);
+        let last = -Infinity;
+        for (let i = 1; i < frames.length; i++) {
+          const f = frames[i];
+          if (f.earthLabelReach > MAX_REACH_PX + 0.5) far.push(`${day(epoch)}: ${f.earthLabelReach.toFixed(0)} px at ${f.seconds.toFixed(2)} s`);
+          const a = frames[i - 1].earthLabelOffset;
+          // More than it ever shifts from one frame to the next while it holds a place.
+          if (Math.hypot(f.earthLabelOffset.x - a.x, f.earthLabelOffset.y - a.y) <= 30) continue;
+          if (f.seconds - last < 0.3) short.push(`${day(epoch)}: at ${f.seconds.toFixed(2)} s, ${(f.seconds - last).toFixed(2)} s after the last`);
+          last = f.seconds;
+        }
+      }
+      expect(short).toEqual([]);
+      expect(far).toEqual([]);
+    });
+
+    it("leaves both labels readable throughout", () => {
+      for (const epoch of MONTHLY) expect(bad(playback(base, epoch, 1, cameraView))).toEqual([]);
+    });
+  });
+
+  it("leave both labels readable through playback in Along Path at 10 yr, where Earth passes the Sun's label in about 0.2 s", () => {
+    for (const month of [0, 3, 6, 9]) {
+      expect(bad(playback(preset("lsr", { spanYears: 10 }), Date.UTC(2026, month, 1), 1, "alongPath"))).toEqual([]);
+    }
   });
 
   it("stay one cluster at Galactic, the Sun's label below", () => {

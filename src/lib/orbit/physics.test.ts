@@ -20,6 +20,7 @@ import {
   bodyOffset,
   carryPhase,
   fastestBody,
+  playbackAhead,
   playbackRate,
   playbackSlowedFor,
   restAxisReach,
@@ -249,6 +250,18 @@ describe("playback", () => {
 
   it("wraps back to the start of the span", () => {
     expect(advancePlayback(9, SWEEP_SECONDS * 0.2, { ...earthOnly, spanYears: 10 })).toBeCloseTo(1);
+  });
+
+  it("looks ahead as far as 1× goes in the time given, at any playback speed, stopping where the span starts over", () => {
+    const view = { ...earthOnly, spanYears: 10 };
+    for (const playbackSpeed of [0.25, 1, 4]) {
+      expect(playbackAhead(2, 1.2, { ...view, playbackSpeed })).toBeCloseTo(1.2 * playbackRate(view));
+    }
+    expect(playbackAhead(9.9, 1.2, view)).toBeCloseTo(0.1);
+    expect(playbackAhead(10, 1.2, view)).toBe(0);
+    // With the Sun at rest, playback never starts over.
+    const resting = { ...view, pitchAU: 0 };
+    expect(playbackAhead(100, 1.2, resting)).toBeCloseTo(1.2 * playbackRate(resting));
   });
 
   it("leaves the default span's speed alone, even with the Moon shown", () => {
