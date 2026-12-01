@@ -54,6 +54,25 @@ export const MOON_SPHERE_RADIUS = 0.18;
 export const EARTH_RING_HALF_WIDTH = 0.04;
 /** An arrowhead's base radius, as a share of its length. */
 export const ARROWHEAD_RADIUS = 0.45;
+/** The Sun's arrowhead may always be drawn this long on screen, as a share of the view's height. */
+export const ARROWHEAD_MAX_VIEW_SHARE = 0.05;
+/** The Sun's arrowhead may always be drawn this long on screen, as a share of the Sun's glow across. */
+export const ARROWHEAD_MAX_GLOW_SHARE = 1 / 3;
+
+/**
+ * What to scale the Sun's arrowhead by when it would be `lengthPx` long on
+ * screen, in a view `viewHeightPx` tall, with the Sun's glow `sunGlowPx` across:
+ * it's drawn no longer than the larger of the two shares. Fitted views draw it
+ * shorter than that, except where perspective brings its end of the axis close
+ * while the Sun stays far (Face-on at Nearby Stars), where it would otherwise
+ * outweigh the Sun. The glow's share leaves it its size where the Sun is drawn
+ * large, as at slow speeds; zooming in can still trim it where it's long
+ * against the Sun (Galactic, long spans).
+ */
+export function arrowHeadScale(lengthPx: number, viewHeightPx: number, sunGlowPx: number): number {
+  const maxPx = Math.max(ARROWHEAD_MAX_VIEW_SHARE * viewHeightPx, ARROWHEAD_MAX_GLOW_SHARE * sunGlowPx);
+  return lengthPx > maxPx ? maxPx / lengthPx : 1;
+}
 /** How far Jupiter's band and Saturn's rings reach from the planet's centre, in sphere radii. */
 export const JUPITER_BAND_OUTER = 1.42;
 export const SATURN_RINGS_OUTER = 2.35;

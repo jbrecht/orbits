@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
   ARROWHEAD_RADIUS,
+  arrowHeadScale,
   EARTH_GLOW_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
@@ -185,7 +186,14 @@ export class OrbitScene {
   private readonly labelSlotById: Partial<Record<BodyId, LabelSlot>> = {};
   private readonly apexSlot: LabelSlot | null = null;
   private readonly velocitySlots: Partial<Record<VelocityId, LabelSlot>> = {};
-  /** Where the arrowhead's point is on the x axis, and its length. */
+  /** The arrowhead while the Sun moves, where its centre is on the x axis, and its length before `capArrowHead` shrinks it. */
+  private arrowHead: THREE.Mesh | null = null;
+  private arrowCentreX = 0;
+  private arrowFullSize = 0;
+  /** Where the Sun's path starts and ends on the x axis, for the glow `capArrowHead` measures. */
+  private sunPathStartX = 0;
+  private sunPathEndX = 0;
+  /** Where the arrowhead's point is on the x axis, and its length, as drawn this frame. */
   private arrowTipX = 0;
   private arrowSize = 0;
   /** The velocity arrows drawn, with the Sun at rest; otherwise none. */
@@ -511,8 +519,10 @@ export class OrbitScene {
     // The Sun's straight-line path, and its arrow while it moves.
     const { extend, arrowSize } = axisExtension(frame.totalLength);
     const axisExtend = atRest ? restAxisReach(this.view) : extend;
-    this.arrowTipX = xEnd + axisExtend + arrowSize / 2;
-    this.arrowSize = arrowSize;
+    this.arrowCentreX = xEnd + axisExtend;
+    this.arrowFullSize = arrowSize;
+    this.sunPathStartX = frame.xStart;
+    this.sunPathEndX = xEnd;
     const axis = makeLine(
       [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
       0xfacc15,
@@ -522,11 +532,10 @@ export class OrbitScene {
     // At rest one velocity arrow lies along the axis: drawn after it, it mustn't lose to the axis's depth.
     (axis.material as THREE.Material).depthWrite = !atRest;
     this.helixGroup.add(axis);
-    if (!atRest) {
-      this.helixGroup.add(
-        makeArrowHead(new THREE.Vector3(xEnd + axisExtend, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize),
-      );
-    }
+    this.arrowHead = atRest
+      ? null
+      : makeArrowHead(new THREE.Vector3(this.arrowCentreX, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize);
+    if (this.arrowHead) this.helixGroup.add(this.arrowHead);
     this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
     for (const arrow of this.velocities) this.addVelocityArrow(arrow);
     this.velocityShafts = this.velocities.map(() => ({ x1: 0, y1: 0, x2: 0, y2: 0, r: -1 }));
@@ -718,6 +727,7 @@ export class OrbitScene {
     this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
     this.placeSunAndEarthLabels(x, earthX, ey, ez, dt);
+    this.capArrowHead();
     this.placeApexLabel();
     this.placeVelocityLabels();
     this.applyLabels();
@@ -746,6 +756,31 @@ export class OrbitScene {
     slot.x = (p.x * 0.5 + 0.5) * this.width;
     slot.y = (-p.y * 0.5 + 0.5) * this.height;
     slot.depth = p.z;
+  }
+
+  /**
+   * Shrinks the arrowhead about its centre, where the axis ends, so it's no
+   * longer on screen than `arrowHeadScale` allows, and moves the tip the apex
+   * label is placed from with it.
+   */
+  private capArrowHead() {
+    let scale = 1;
+    if (this.arrowHead) {
+      // The Sun's glow where it's smallest along the path, at one end or the other, so the cap holds still through playback.
+      const fromStart = this.pxPerUnitOnAxis(this.sunPathStartX);
+      const fromEnd = this.pxPerUnitOnAxis(this.sunPathEndX);
+      const glowPx = 2 * SUN_GLOW_RADIUS * (fromStart > 0 && fromEnd > 0 ? Math.min(fromStart, fromEnd) : Math.max(fromStart, fromEnd));
+      scale = arrowHeadScale(this.arrowFullSize * this.pxPerUnitOnAxis(this.arrowCentreX), this.height, glowPx);
+      this.arrowHead.scale.setScalar(scale);
+    }
+    this.arrowSize = this.arrowFullSize * scale;
+    this.arrowTipX = this.arrowCentreX + this.arrowSize / 2;
+  }
+
+  /** CSS pixels on screen per world unit across the view, at the point `x` along the axis; 0 when it's behind the camera. */
+  private pxPerUnitOnAxis(x: number): number {
+    const depth = -this.tempVec.set(x, 0, 0).applyMatrix4(this.camera.matrixWorldInverse).z;
+    return depth > 0 ? (this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth : 0;
   }
 
   /** Writes where a sphere of `radius` centred on (x, y, z) lands on screen to `out`; its radius is 0 when it's behind the camera. */
