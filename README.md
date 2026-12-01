@@ -36,4 +36,4 @@ Noto Sans Symbols is under the SIL Open Font License 1.1, and so is Orbit Glyphs
 
 ## Deploying
 
-The app is a standard Next.js project with one static page. Import the repository in Vercel and keep the default settings.
+The app is a standard Next.js project with one static page. Import the repository in Vercel and keep the default settings, then turn on Web Analytics in the project's Analytics tab and redeploy: the page reports its visits there through `<Analytics />` in `src/app/layout.tsx`, and only deployments made after Analytics is on can serve its script.
