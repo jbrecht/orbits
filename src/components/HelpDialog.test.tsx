@@ -114,6 +114,16 @@ describe("Help's tabs", () => {
   });
 });
 
+describe("Help's scroll area", () => {
+  it("is focusable by a click but not by Tab", () => {
+    renderOpen();
+    const area = dialog().firstElementChild as HTMLElement;
+    expect(area.contains(screen.getByRole("tablist"))).toBe(true);
+    // Without the attribute a div's tabIndex is -1 too, but a click can't focus it.
+    expect(area.getAttribute("tabindex")).toBe("-1");
+  });
+});
+
 describe("Help's account of the Sun's motions", () => {
   it("lists the four motions, each with its speed, direction and a source that opens in a new tab", () => {
     renderOpen();
