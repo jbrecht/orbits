@@ -320,7 +320,7 @@ describe("the Sun's velocity arrows", () => {
     expect((arrowsButton() as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("refit at the pressed view when turned on in Heliocentric, and leave the camera alone when turned off", async () => {
+  it("refit at the pressed view when turned on or off in Heliocentric", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
     toggle("Settings");
@@ -328,6 +328,20 @@ describe("the Sun's velocity arrows", () => {
     toggle("Sun’s Velocity Arrows");
     expect(lastView().showVelocities).toBe(true);
     expectFitAfterUpdate("faceOn");
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expect(lastView().showVelocities).toBe(false);
+    expectFitAfterUpdate("faceOn");
+  });
+
+  it("once the camera is turned, refit at its angle when turned on, and leave it alone when turned off", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    orbitCamera();
+    toggle("Settings");
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expectFitAfterUpdate(null);
     vi.clearAllMocks();
     toggle("Sun’s Velocity Arrows");
     expect(lastView().showVelocities).toBe(false);

@@ -140,8 +140,10 @@ export function HelixVisualization() {
     // Showing bodies makes room for them if they'd be off screen, unless the user's zoom or pan already left
     // something off; hiding them leaves the camera alone.
     if (BODY_TOGGLES.has(key) && !chosenView[key]) setFitRequest({ view: cameraView, shownFrom: chosenView });
-    // The velocity arrows reach well past Earth's orbit, and the fit before them left them no room.
-    if (key === "showVelocities" && !chosenView.showVelocities && sunAtRest(chosenView.pitchAU)) refit();
+    // The velocity arrows reach well past Earth's orbit (though not past the outer planets'), so turning them on refits
+    // to take them in. Turning them off leaves that wider fit far too wide, so it refits too, but only while a view is
+    // still pressed: once the user has turned the camera, the camera is theirs.
+    if (key === "showVelocities" && sunAtRest(chosenView.pitchAU) && (!chosenView.showVelocities || cameraView !== null)) refit();
   };
 
   const togglePlay = () => setPlayChoice(!isPlaying);
