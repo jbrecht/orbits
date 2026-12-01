@@ -5,10 +5,13 @@ import {
   fadeOverlappingLabels,
   easeLabel,
   placeSunAndEarthLabels,
+  sunSpotSide,
   type LabelBox,
   type LabelEase,
+  type RankedDisc,
   type ScreenDisc,
   type ScreenRect,
+  type ScreenSegment,
   type SunEarthLabelState,
 } from "./labelLayout";
 
@@ -110,7 +113,7 @@ describe("placeSunAndEarthLabels", () => {
     shown: true,
     faded: false,
   });
-  const fresh = (): SunEarthLabelState => ({ cluster: false, spot: -1, spotAge: 0 });
+  const fresh = (): SunEarthLabelState => ({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
   // A ring of Earth's orbit `rx` wide and `ry` tall either side of the Sun's centre.
   const ringAround = (d: ScreenDisc, rx: number, ry = rx): ScreenRect => ({
     left: d.x - rx,
@@ -121,11 +124,21 @@ describe("placeSunAndEarthLabels", () => {
   const place = (
     sunDisc: ScreenDisc,
     earthDisc: ScreenDisc,
-    { state = fresh(), area = AREA, ring = ringAround(sunDisc, 300) as ScreenRect | null, dt = 1, sunWidth = 40, earthWidth = 50, sunAnchorDrop = 2, earthAnchorLift = 1 } = {},
+    {
+      state = fresh(),
+      area = AREA,
+      ring = ringAround(sunDisc, 300) as ScreenRect | null,
+      dt = 1,
+      sunWidth = 40,
+      earthWidth = 50,
+      sunAnchorDrop = 2,
+      earthAnchorLift = 1,
+      avoid = [] as ScreenSegment[],
+    } = {},
   ) => {
     const sun = label(sunDisc.x, sunDisc.y + sunAnchorDrop, sunWidth, 1);
     const earth = label(earthDisc.x, earthDisc.y - earthAnchorLift, earthWidth, 2);
-    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3);
+    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3, avoid);
     return { sun, earth, state };
   };
   // Whether the box comes within `gap` of the disc.
@@ -275,10 +288,10 @@ describe("placeSunAndEarthLabels", () => {
     const sunDisc = { x: 400, y: 300, r: 12 };
     const sun = label(400, 302, 40, 1);
     const earth = { ...label(400, 329, 50, 2), shown: false };
-    const state = { cluster: true, spot: 3, spotAge: 1 };
+    const state = { cluster: true, spot: 3, spotAge: 1, sunSpot: 0 };
     placeSunAndEarthLabels(sun, earth, sunDisc, { x: 400, y: 330, r: 3 }, ringAround(sunDisc, 30), AREA, state, 1, 3);
     expect(sun.y).toBe(300 + 12 + 3 + 11);
-    expect(state).toEqual({ cluster: false, spot: -1, spotAge: 0 });
+    expect(state).toEqual({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
   });
 
   it("leaves both labels readable in a cluster, and fades a planet's over them, as the scene ranks them", () => {
@@ -292,13 +305,146 @@ describe("placeSunAndEarthLabels", () => {
     expect(boxes).toEqual([earth, sun, mercury]);
   });
 
-  it("lets Earth's disc fade the Sun's label while Earth passes under it", () => {
+  describe("when Earth passes under the Sun, over the Sun's label's own place", () => {
     const sunDisc = { x: 400, y: 300, r: 30, priority: 1 };
-    const earthDisc = { x: 400, y: 345, r: 4, priority: 2 };
-    const { sun, earth } = place(sunDisc, earthDisc);
-    fadeOverlappingLabels([sun, earth], 2, [sunDisc, earthDisc]);
-    expect(sun.faded).toBe(true);
-    expect(earth.faded).toBe(false);
+    // The Sun's label's own place is (400, 344), 40 × 22; above the Sun it's at (400, 256).
+    const under = { x: 400, y: 345, r: 4, priority: 2 };
+    const faded = (sun: LabelBox, earth: LabelBox, earthDisc: RankedDisc) => {
+      fadeOverlappingLabels([sun, earth], 2, [sunDisc, earthDisc]);
+      return [sun.faded, earth.faded];
+    };
+
+    it("steps the Sun's label to above the Sun, so neither label fades", () => {
+      const { sun, earth, state } = place(sunDisc, under);
+      expect(sun).toMatchObject({ x: 400, y: 300 - 30 - 3 - 11 });
+      expect(state.sunSpot).toBe(0);
+      expect(boxesOverlap(sun, earth) || nearDisc(sun, under) || nearDisc(earth, sunDisc)).toBe(false);
+      expect(faded(sun, earth, under)).toEqual([false, false]);
+    });
+
+    it("keeps Earth's label off the place the Sun's label left", () => {
+      // Earth is just below the Sun's label's place, so its own label, above it, would sit right on that place.
+      const earthDisc = { x: 400, y: 360, r: 4, priority: 2 };
+      const { sun, earth, state } = place(sunDisc, earthDisc);
+      expect(state.sunSpot).toBe(0);
+      expect(boxesOverlap(earth, label(400, 344, 40, 1))).toBe(false);
+      expect(faded(sun, earth, earthDisc)).toEqual([false, false]);
+    });
+
+    it("moves along from straight above to clear a line it's given, taking the nearest place that does", () => {
+      // A line leaving the top of the Sun's glow up and to the left, as the CMB's arrow does.
+      const shaft = { x1: 392, y1: 271, x2: 340, y2: 80, r: 4 };
+      const { sun, earth, state } = place(sunDisc, under, { avoid: [shaft] });
+      expect(sun.y).toBe(256);
+      expect(sun.x).toBeGreaterThan(400);
+      expect(state.sunSpot).toBeGreaterThan(0);
+      // 7 px clear of the line's start, at x 392, in steps of an eighth of the label's width.
+      expect(sun.x - 20).toBeGreaterThanOrEqual(392 + 7);
+      expect(sun.x - 20).toBeLessThan(392 + 7 + 5);
+      expect(faded(sun, earth, under)).toEqual([false, false]);
+    });
+
+    it("ignores a line that isn't on screen", () => {
+      const { sun } = place(sunDisc, under, { avoid: [{ x1: 392, y1: 271, x2: 340, y2: 80, r: -1 }] });
+      expect(sun.x).toBe(400);
+    });
+
+    it("goes left of the Sun when nowhere above is clear", () => {
+      const wall = { x1: 300, y1: 256, x2: 500, y2: 256, r: 4 };
+      const { sun, state } = place(sunDisc, under, { avoid: [wall] });
+      expect(sun).toMatchObject({ x: 400 - 30 - 3 - 20, y: 300 });
+      expect(state.sunSpot).toBeGreaterThan(0);
+    });
+
+    it("keeps off Earth's label where that sits above the Sun", () => {
+      // Earth passes in front of the Sun's lower edge: its label goes above it, over the Sun... and steps straight up, off the Sun's disc.
+      const earthDisc = { x: 400, y: 336, r: 4, priority: 2 };
+      const { sun, earth } = place(sunDisc, earthDisc);
+      expect(boxesOverlap(sun, earth)).toBe(false);
+      expect(faded(sun, earth, earthDisc)).toEqual([false, false]);
+    });
+
+    it("takes a place clear of Earth's label rather than pushing it out of its own", () => {
+      // A small Sun with Earth large in front of its lower half: Earth's label, above Earth, sits just where the
+      // Sun's label would go, straight above the Sun, and is clear of everything there.
+      const small = { x: 400, y: 300, r: 10, priority: 1 };
+      const earthDisc = { x: 400, y: 304, r: 14, priority: 2 };
+      const { sun, earth, state } = place(small, earthDisc);
+      expect(earth).toMatchObject({ x: 400, y: 304 - 14 - 3 - 11 });
+      expect(state.spot).toBe(-1);
+      expect(state.sunSpot).toBeGreaterThan(0);
+      expect(sun.y).toBe(earth.y);
+      expect(boxesOverlap(sun, earth)).toBe(false);
+    });
+
+    it("keeps Earth's label, stepping off the Sun, off the Sun's label above it", () => {
+      const state = fresh();
+      place(sunDisc, under, { state, dt: 0.1 });
+      // Earth now in front of the Sun: its label would step straight up, to where the Sun's label still is.
+      const { sun, earth } = place(sunDisc, { x: 405, y: 310, r: 4 }, { state, dt: 0.1 });
+      expect(sun).toMatchObject({ x: 400, y: 256 });
+      expect(state.spot).toBeGreaterThanOrEqual(0);
+      expect(boxesOverlap(sun, earth) || nearDisc(earth, sunDisc)).toBe(false);
+    });
+
+    it("stays above once Earth has passed, until Earth comes round to it there, then goes back below", () => {
+      const state = fresh();
+      place(sunDisc, under, { state });
+      // Earth well clear of both places, on its way round.
+      expect(place(sunDisc, { x: 500, y: 300, r: 4 }, { state }).sun).toMatchObject({ x: 400, y: 256 });
+      expect(place(sunDisc, { x: 460, y: 240, r: 4 }, { state, dt: 30 }).sun).toMatchObject({ x: 400, y: 256 });
+      // Earth's disc within 3 px of the label above the Sun.
+      const above = { x: 400 + 20 + 2 + 4, y: 256, r: 4, priority: 2 };
+      const { sun, earth } = place(sunDisc, above, { state });
+      expect(sun).toMatchObject({ x: 400, y: 344 });
+      expect(state.sunSpot).toBe(-1);
+      expect(faded(sun, earth, above)).toEqual([false, false]);
+      // And it stays below as Earth goes on.
+      expect(place(sunDisc, { x: 460, y: 240, r: 4 }, { state }).sun.y).toBe(344);
+    });
+
+    it("says which side of the Sun each spot is on", () => {
+      expect(sunSpotSide(-1)).toBe("below");
+      expect(sunSpotSide(place(sunDisc, under).state.sunSpot)).toBe("above");
+      const shifted = place(sunDisc, under, { avoid: [{ x1: 392, y1: 271, x2: 340, y2: 80, r: 4 }] }).state.sunSpot;
+      expect(shifted).not.toBe(0);
+      expect(sunSpotSide(shifted)).toBe("above");
+      const left = place(sunDisc, under, { avoid: [{ x1: 300, y1: 256, x2: 500, y2: 256, r: 4 }] });
+      expect(left.sun.y).toBe(300);
+      expect(sunSpotSide(left.state.sunSpot)).toBe("left");
+    });
+
+    it("starts in its own place again when the caller clears its spot, as for a new view", () => {
+      const state = fresh();
+      place(sunDisc, under, { state });
+      state.sunSpot = -1;
+      expect(place(sunDisc, { x: 500, y: 300, r: 4 }, { state }).sun.y).toBe(344);
+    });
+
+    it("keeps its place above while that stays clear, and takes another when it doesn't", () => {
+      const state = fresh();
+      const shaft = { x1: 392, y1: 271, x2: 340, y2: 80, r: 4 };
+      const shifted = place(sunDisc, under, { state, avoid: [shaft] }).sun.x;
+      expect(place(sunDisc, { ...under, x: 398 }, { state }).sun.x).toBe(shifted);
+      expect(place(sunDisc, { ...under, x: 398 }, { state, avoid: [{ ...shaft, x1: 420, x2: 420 }] }).sun.x).not.toBe(shifted);
+    });
+
+    it("with no clear spot inside the area, stays in its own place and fades under Earth", () => {
+      const tight = { left: 360, top: 262, right: 440, bottom: 588 };
+      const { sun, earth, state } = place(sunDisc, under, { area: tight });
+      expect(sun).toMatchObject({ x: 400, y: 344 });
+      expect(state.sunSpot).toBe(-1);
+      expect(faded(sun, earth, under)).toEqual([true, false]);
+    });
+
+    it("leaves the cluster as it is", () => {
+      const small = { x: 400, y: 300, r: 10 };
+      const state = fresh();
+      place(sunDisc, under, { state });
+      const { sun } = place(small, { x: 400, y: 340, r: 3 }, { state, ring: ringAround(small, 40) });
+      expect(sun).toMatchObject({ x: 400, y: 340 + 3 + 3 + 11 });
+      expect(state).toMatchObject({ cluster: true, sunSpot: -1 });
+    });
   });
 });
 

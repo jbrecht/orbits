@@ -2,6 +2,7 @@ import * as THREE from "three";
 import {
   ARROWHEAD_RADIUS,
   EARTH_GLOW_RADIUS,
+  EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
   EARTH_RING_HALF_WIDTH,
   JUPITER_BAND_OUTER,
@@ -11,6 +12,7 @@ import {
   PLANETS,
   SATURN_RINGS_OUTER,
   SUN_GLOW_RADIUS,
+  SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   type BodyId,
   type PlanetConfig,
@@ -23,11 +25,13 @@ import {
   easeLabel,
   fadeOverlappingLabels,
   placeSunAndEarthLabels,
+  sunSpotSide,
   type LabelBox,
   type LabelEase,
   type RankedDisc,
   type ScreenDisc,
   type ScreenRect,
+  type ScreenSegment,
   type SunEarthLabelState,
 } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
@@ -127,6 +131,8 @@ const SUN_LABEL_PRIORITY = 1;
 const ARROW_LABEL_PRIORITY = -1;
 /** The time constant with which the Sun's and Earth's labels slide to a new place relative to their body (see `easeLabel`). */
 const LABEL_EASE_SECONDS = 0.05;
+/** How long the Sun's label takes to fade in where it lands when it steps out from under Earth or back, as long as the labels' opacity transition. */
+const SUN_LABEL_FADE_MS = 150;
 /** Points on Earth's orbit projected to find its outline on screen. */
 const RING_SAMPLES = 32;
 /** How far a velocity arrow's label keeps from the other arrows' heads and labels. */
@@ -226,7 +232,13 @@ export class OrbitScene {
   private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
   /** The box around the ring of Earth's orbit on screen. */
   private readonly ringRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
-  private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, spot: -1, spotAge: 0 };
+  private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, spot: -1, spotAge: 0, sunSpot: -1 };
+  /** The velocity arrows on screen, one per arrow in `velocities`, which the Sun's label keeps off when it steps aside. */
+  private velocityShafts: ScreenSegment[] = [];
+  /** The Sun's label changed sides of the Sun this frame, so it fades in there (see `applyLabels`). */
+  private sunLabelMoved = false;
+  /** The Sun and Earth have jumped on screen (a fit, or a new speed, sky or date), so the Sun's label starts from its own place again. */
+  private sunLabelHome = true;
   private readonly sunLabelEase: LabelEase = { x: 0, y: 0, dx: 0, dy: 0, shown: false };
   private readonly earthLabelEase: LabelEase = { x: 0, y: 0, dx: 0, dy: 0, shown: false };
   /** Set when bodies or the camera jump, so the labels go straight to their new places. */
@@ -275,7 +287,7 @@ export class OrbitScene {
     this.scene.add(this.helixGroup);
 
     this.sunGroup.add(
-      new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
+      new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
       new THREE.Mesh(new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32), this.sunGlow),
       makeSunMask(SUN_GLOW_RADIUS),
     );
@@ -283,7 +295,7 @@ export class OrbitScene {
 
     this.earthGroup.add(
       new THREE.Mesh(
-        new THREE.SphereGeometry(0.46, 32, 32),
+        new THREE.SphereGeometry(EARTH_SPHERE_RADIUS, 32, 32),
         new THREE.MeshStandardMaterial({
           color: 0x38bdf8,
           emissive: 0x0284c7,
@@ -379,6 +391,8 @@ export class OrbitScene {
     }
     if (next.epoch !== prev.epoch) this.start = startLongitudes(next.epoch);
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
+    // Showing or hiding a body moves neither the Sun nor Earth, so it leaves the Sun's label where it is.
+    if (next.pitchAU !== prev.pitchAU || next.skyFrame !== prev.skyFrame || next.epoch !== prev.epoch) this.sunLabelHome = true;
     this.snapLabels = true;
   }
 
@@ -403,6 +417,7 @@ export class OrbitScene {
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
     this.snapLabels = true;
+    this.sunLabelHome = true;
   }
 
   dispose() {
@@ -514,6 +529,7 @@ export class OrbitScene {
     }
     this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
     for (const arrow of this.velocities) this.addVelocityArrow(arrow);
+    this.velocityShafts = this.velocities.map(() => ({ x1: 0, y1: 0, x2: 0, y2: 0, r: -1 }));
 
     const plane = this.plane;
     // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
@@ -745,7 +761,9 @@ export class OrbitScene {
   /**
    * Keeps the Sun's and Earth's labels off the Sun, its label and Earth (see
    * `placeSunAndEarthLabels`), sliding each to a new place rather than
-   * jumping. A label whose body is behind the camera is hidden.
+   * jumping, except that the Sun's label, stepping out from under Earth or
+   * back, fades in where it lands: a slide would say the Sun had moved. A
+   * label whose body is behind the camera is hidden.
    */
   private placeSunAndEarthLabels(sunX: number, earthX: number, ey: number, ez: number, dt: number) {
     const sun = this.labelSlotById.sun;
@@ -761,7 +779,21 @@ export class OrbitScene {
       state.spot = -1;
       state.spotAge = 0;
     }
-    const { cluster, spot } = state;
+    // Not on every snap: pausing or changing speed while the Sun's label is above the Sun leaves it there.
+    if (this.sunLabelHome) state.sunSpot = -1;
+    this.sunLabelHome = false;
+    for (let i = 0; i < this.velocityShafts.length; i++) {
+      const shaft = this.velocityShafts[i];
+      const { start, tip } = this.velocities[i];
+      const from = this.tempVec.set(...start).project(this.camera);
+      const to = this.tempVec2.set(...tip).project(this.camera);
+      shaft.x1 = (from.x * 0.5 + 0.5) * this.width;
+      shaft.y1 = (-from.y * 0.5 + 0.5) * this.height;
+      shaft.x2 = (to.x * 0.5 + 0.5) * this.width;
+      shaft.y2 = (-to.y * 0.5 + 0.5) * this.height;
+      shaft.r = from.z <= 1 && to.z <= 1 ? HEAD_CLEARANCE_PX : -1;
+    }
+    const { cluster, spot, sunSpot } = state;
     placeSunAndEarthLabels(
       sun,
       earth,
@@ -772,9 +804,14 @@ export class OrbitScene {
       state,
       dt,
       BODY_LABEL_GAP_PX,
+      this.velocityShafts,
     );
+    // The Sun's label fades in where it lands on another side of the Sun, and slides when it only moves along to clear an arrow.
+    const sunSpotChanged = state.sunSpot !== sunSpot && !this.snapLabels && this.sunLabelEase.shown && sun.shown;
+    this.sunLabelMoved = sunSpotChanged && sunSpotSide(state.sunSpot) !== sunSpotSide(sunSpot);
+    if (this.sunLabelMoved) this.sunLabelEase.dx = this.sunLabelEase.dy = 0;
     const keep = this.snapLabels ? 0 : Math.exp(-dt / LABEL_EASE_SECONDS);
-    easeLabel(sun, this.sunDisc.x, this.sunDisc.y, this.sunLabelEase, state.cluster !== cluster, keep);
+    easeLabel(sun, this.sunDisc.x, this.sunDisc.y, this.sunLabelEase, (state.cluster !== cluster || sunSpotChanged) && !this.sunLabelMoved, keep);
     easeLabel(earth, this.earthDisc.x, this.earthDisc.y, this.earthLabelEase, state.cluster !== cluster || state.spot !== spot, keep);
     this.snapLabels = false;
   }
@@ -919,6 +956,9 @@ export class OrbitScene {
       el.style.top = `${y}px`;
       el.style.zIndex = String(count - i);
     }
+    // An animation, not the labels' opacity transition, which would first fade the label out where it has just arrived.
+    if (this.sunLabelMoved) this.labelSlotById.sun?.el.animate?.({ opacity: 0, offset: 0 }, SUN_LABEL_FADE_MS);
+    this.sunLabelMoved = false;
   }
 }
 

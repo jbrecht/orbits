@@ -14,8 +14,10 @@ export interface CameraAngles {
  * Where the Angled view looks from, per sky frame, with the arrow
  * pointing right. The orbits' plane leans a different way in each frame:
  * Nearby Stars looks from behind the Sun, Galactic from ahead of it, so each
- * sees its plane open (about 36° and 31°) rather than edge-on. From further
- * behind, Earth's path would seem to loop back on itself where it doesn't.
+ * sees its plane open (about 36° and 31°) rather than edge-on. At Nearby
+ * Stars, Earth's path seems to loop back on itself from here on most dates,
+ * where it only slows: no angle that sees the plane more than about 21° open
+ * is free of that, and from further behind the loop grows (#57).
  */
 export const DEFAULT_ANGLES: Record<SkyFrameId, CameraAngles> = {
   lsr: { theta: -0.2, phi: 1.18 },
