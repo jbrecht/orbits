@@ -129,7 +129,7 @@ describe("placeSunAndEarthLabels", () => {
     shown: true,
     faded: false,
   });
-  const fresh = (): SunEarthLabelState => ({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
+  const fresh = (): SunEarthLabelState => ({ cluster: false, clusterBelow: false, spot: -1, spotAge: 0, sunSpot: -1 });
   // A ring of Earth's orbit `rx` wide and `ry` tall either side of the Sun's centre.
   const ringAround = (d: ScreenDisc, rx: number, ry = rx): ScreenRect => ({
     left: d.x - rx,
@@ -151,11 +151,12 @@ describe("placeSunAndEarthLabels", () => {
       earthAnchorLift = 1,
       avoid = [] as ScreenSegment[],
       ahead = [] as SunEarthAhead[],
+      obstacles = [] as ScreenRect[],
     } = {},
   ) => {
     const sun = label(sunDisc.x, sunDisc.y + sunAnchorDrop, sunWidth, 1);
     const earth = label(earthDisc.x, earthDisc.y - earthAnchorLift, earthWidth, 2);
-    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3, avoid, ahead);
+    placeSunAndEarthLabels(sun, earth, sunDisc, earthDisc, ring, area, state, dt, 3, avoid, ahead, obstacles);
     return { sun, earth, state };
   };
   // Whether the box comes within `gap` of the disc.
@@ -166,6 +167,8 @@ describe("placeSunAndEarthLabels", () => {
   };
   const boxesOverlap = (a: LabelBox, b: LabelBox) =>
     Math.abs(a.x - b.x) * 2 < a.width + b.width && Math.abs(a.y - b.y) * 2 < a.height + b.height;
+  const onPanel = (b: LabelBox, r: ScreenRect) =>
+    b.x + b.width / 2 > r.left && b.x - b.width / 2 < r.right && b.y + b.height / 2 > r.top && b.y - b.height / 2 < r.bottom;
 
   it("keeps each label clear of its own body's disc when its world offset is only a pixel or two", () => {
     const { sun, earth } = place({ x: 400, y: 300, r: 10 }, { x: 600, y: 100, r: 4 });
@@ -226,6 +229,45 @@ describe("placeSunAndEarthLabels", () => {
       expect(place(sunDisc, earthDisc, { state, ring: ringAround(sunDisc, 63) }).state.cluster).toBe(false);
     });
 
+    it("puts Earth's label below the Sun's when above the orbit would be under a panel", () => {
+      // Above the orbit, Earth's label would span y 232–254; a panel, with its margin, reaches down to 240.
+      const panel = { left: 300, top: 0, right: 500, bottom: 240 };
+      const { sun, earth, state } = place(sunDisc, { x: 400, y: 260, r: 3 }, { ring: ringAround(sunDisc, 40), obstacles: [panel] });
+      expect(state.clusterBelow).toBe(true);
+      expect(sun).toMatchObject({ x: 400, y: 340 + 3 + 3 + 11 });
+      expect(earth).toMatchObject({ x: 400, y: sun.y + 11 + 3 + 11 });
+      expect(onPanel(earth, panel)).toBe(false);
+    });
+
+    it("brings Earth's label back above the orbit once a panel no longer covers that", () => {
+      const panel = { left: 300, top: 0, right: 500, bottom: 240 };
+      const state = fresh();
+      const earthDisc = { x: 400, y: 260, r: 3 };
+      expect(place(sunDisc, earthDisc, { state, ring: ringAround(sunDisc, 40), obstacles: [panel] }).state.clusterBelow).toBe(true);
+      const { earth } = place(sunDisc, earthDisc, { state, ring: ringAround(sunDisc, 40) });
+      expect(state.clusterBelow).toBe(false);
+      expect(earth).toMatchObject({ x: 400, y: 260 - 3 - 3 - 11 });
+    });
+
+    it("keeps Earth's label above the orbit when below the Sun's label is under a panel too", () => {
+      const panel = { left: 300, top: 0, right: 500, bottom: 240 };
+      // Below the Sun's label, Earth's would span y 371–393.
+      const low = { left: 300, top: 380, right: 500, bottom: 420 };
+      const { earth, state } = place(sunDisc, { x: 400, y: 260, r: 3 }, { ring: ringAround(sunDisc, 40), obstacles: [panel, low] });
+      expect(earth).toMatchObject({ x: 400, y: 260 - 3 - 3 - 11 });
+      expect(state.clusterBelow).toBe(false);
+    });
+
+    it("keeps Earth's label above the orbit when below the Sun's label isn't inside the area either", () => {
+      const panel = { left: 300, top: 0, right: 500, bottom: 240 };
+      const { earth } = place(sunDisc, { x: 400, y: 260, r: 3 }, {
+        ring: ringAround(sunDisc, 40),
+        obstacles: [panel],
+        area: { ...AREA, bottom: 380 },
+      });
+      expect(earth).toMatchObject({ x: 400, y: 260 - 3 - 3 - 11 });
+    });
+
     it("isn't used when the orbit's outline isn't known", () => {
       expect(place(sunDisc, { x: 400, y: 340, r: 3 }, { ring: null }).state.cluster).toBe(false);
     });
@@ -236,6 +278,18 @@ describe("placeSunAndEarthLabels", () => {
     const earthDisc = { x: 405, y: 310, r: 4 };
     const { sun, earth } = place(sunDisc, earthDisc);
     expect(earth).toMatchObject({ x: 405, y: 300 - 30 - 3 - 11 });
+    expect(nearDisc(earth, sunDisc) || boxesOverlap(earth, sun) || nearDisc(earth, earthDisc)).toBe(false);
+  });
+
+  it("steps Earth's label off the Sun to a spot clear of a panel, rather than straight up under it", () => {
+    const sunDisc = { x: 400, y: 300, r: 30 };
+    const earthDisc = { x: 405, y: 310, r: 4 };
+    // Straight up, Earth's label would span y 245–267; the panel, with its margin, reaches down to 250.
+    const panel = { left: 300, top: 0, right: 500, bottom: 250 };
+    const { sun, earth, state } = place(sunDisc, earthDisc, { obstacles: [panel] });
+    expect(state.spot).toBeGreaterThanOrEqual(0);
+    expect(earth.y).not.toBe(300 - 30 - 3 - 11);
+    expect(onPanel(earth, panel)).toBe(false);
     expect(nearDisc(earth, sunDisc) || boxesOverlap(earth, sun) || nearDisc(earth, earthDisc)).toBe(false);
   });
 
@@ -341,10 +395,10 @@ describe("placeSunAndEarthLabels", () => {
     const sunDisc = { x: 400, y: 300, r: 12 };
     const sun = label(400, 302, 40, 1);
     const earth = { ...label(400, 329, 50, 2), shown: false };
-    const state = { cluster: true, spot: 3, spotAge: 1, sunSpot: 0 };
+    const state = { cluster: true, clusterBelow: true, spot: 3, spotAge: 1, sunSpot: 0 };
     placeSunAndEarthLabels(sun, earth, sunDisc, { x: 400, y: 330, r: 3 }, ringAround(sunDisc, 30), AREA, state, 1, 3);
     expect(sun.y).toBe(300 + 12 + 3 + 11);
-    expect(state).toEqual({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
+    expect(state).toEqual({ cluster: false, clusterBelow: false, spot: -1, spotAge: 0, sunSpot: -1 });
   });
 
   it("leaves both labels readable in a cluster, and fades a planet's over them, as the scene ranks them", () => {
@@ -395,6 +449,15 @@ describe("placeSunAndEarthLabels", () => {
       expect(sun.x - 20).toBeGreaterThanOrEqual(392 + 7);
       expect(sun.x - 20).toBeLessThan(392 + 7 + 5);
       expect(faded(sun, earth, under)).toEqual([false, false]);
+    });
+
+    it("moves along from straight above to clear a panel", () => {
+      // Straight above, the Sun's label would span x 380–420 and y 245–267; the panel, with its margin, reaches 250.
+      const panel = { left: 200, top: 0, right: 410, bottom: 250 };
+      const { sun, state } = place(sunDisc, under, { obstacles: [panel] });
+      expect(state.sunSpot).toBeGreaterThan(0);
+      expect(sun.y).toBe(256);
+      expect(onPanel(sun, panel)).toBe(false);
     });
 
     it("ignores a line that isn't on screen", () => {

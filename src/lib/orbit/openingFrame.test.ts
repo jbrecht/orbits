@@ -204,7 +204,7 @@ function frame(
   return { ...placed, state: { ...state }, problems, earthShowing };
 }
 
-const fresh = (): SunEarthLabelState => ({ cluster: false, spot: -1, spotAge: 0, sunSpot: -1 });
+const fresh = (): SunEarthLabelState => ({ cluster: false, clusterBelow: false, spot: -1, spotAge: 0, sunSpot: -1 });
 
 describe.each(WINDOWS)("the Sun's and Earth's labels, in a $width × $height window", (window) => {
   /** The opening frame on a load date each week of 2026: what a viewer with reduced motion stays on. */

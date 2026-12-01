@@ -246,7 +246,7 @@ export class OrbitScene {
   private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
   /** The box around the ring of Earth's orbit on screen. */
   private readonly ringRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
-  private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, spot: -1, spotAge: 0, sunSpot: -1 };
+  private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, clusterBelow: false, spot: -1, spotAge: 0, sunSpot: -1 };
   /** Where the Sun's and Earth's discs will be on screen through the next moments of playback (see `placeSunAndEarthLabels`). */
   private readonly sunEarthAhead: SunEarthAhead[] = Array.from({ length: LOOK_AHEAD_SAMPLES }, () => ({
     seconds: 0,
@@ -835,7 +835,7 @@ export class OrbitScene {
       shaft.y2 = (-to.y * 0.5 + 0.5) * this.height;
       shaft.r = from.z <= 1 && to.z <= 1 ? HEAD_CLEARANCE_PX : -1;
     }
-    const { cluster, spot, sunSpot } = state;
+    const { cluster, clusterBelow, spot, sunSpot } = state;
     placeSunAndEarthLabels(
       sun,
       earth,
@@ -848,6 +848,7 @@ export class OrbitScene {
       BODY_LABEL_GAP_PX,
       this.velocityShafts,
       this.view.isPlaying ? this.projectAhead() : NO_AHEAD,
+      this.obstacleRects,
     );
     if (this.placedLabels.length === 0) this.placedLabels.push({ box: sun, at: { x: 0, y: 0 } }, { box: earth, at: { x: 0, y: 0 } });
     this.placedLabels[0].at.x = sun.x;
@@ -860,7 +861,7 @@ export class OrbitScene {
     if (this.sunLabelMoved) this.sunLabelEase.dx = this.sunLabelEase.dy = 0;
     const keep = this.snapLabels ? 0 : Math.exp(-dt / LABEL_EASE_SECONDS);
     easeLabel(sun, this.sunDisc.x, this.sunDisc.y, this.sunLabelEase, (state.cluster !== cluster || sunSpotChanged) && !this.sunLabelMoved, keep);
-    easeLabel(earth, this.earthDisc.x, this.earthDisc.y, this.earthLabelEase, state.cluster !== cluster || state.spot !== spot, keep);
+    easeLabel(earth, this.earthDisc.x, this.earthDisc.y, this.earthLabelEase, state.cluster !== cluster || state.clusterBelow !== clusterBelow || state.spot !== spot, keep);
     this.snapLabels = false;
   }
 
