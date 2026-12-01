@@ -80,12 +80,32 @@ export interface SunEarthLabelState {
   spot: number;
   /** How long, in seconds, Earth's label has been at `spot`. */
   spotAge: number;
+  /** The spot the Sun's label last stepped to out from under Earth (see `placeSunAndEarthLabels`), or -1 while it's in its own place. */
+  sunSpot: number;
+}
+
+/** A line on screen, in CSS pixels, that the Sun's label keeps `r` clear of when it steps aside. An `r` below 0 means it isn't on screen. */
+export interface ScreenSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  r: number;
+}
+
+/** Which side of the Sun a `SunEarthLabelState.sunSpot` puts its label on: its own place below, above, or left. */
+export function sunSpotSide(sunSpot: number): "below" | "above" | "left" {
+  return sunSpot < 0 ? "below" : sunSpot === SUN_SPOT_LEFT ? "left" : "above";
 }
 
 /** Earth's orbit leaves the cluster once it's this much larger than the size that makes one. */
 const CLUSTER_EXIT = 1.25;
 /** How long, in seconds, Earth's label holds a spot off the Sun more firmly, so it doesn't hop from spot to spot as Earth passes. */
 const MIN_SPOT_SECONDS = 0.4;
+/** The Sun's label tries this many places either side of straight above the Sun, each an eighth of its width farther along. */
+const SUN_SHIFTS = 12;
+/** The Sun's label's last resort: left of the Sun. Never right, where its path and arrow are. */
+const SUN_SPOT_LEFT = 2 * SUN_SHIFTS + 1;
 
 // Scratch for `placeSunAndEarthLabels`, which runs every frame: the bounds
 // (left, top, right, bottom) of the Sun's disc, the Sun's label, Earth's disc
@@ -120,6 +140,18 @@ const CLEAR_TOLERANCE_PX = 0.01;
  *   by more than its height, and after that unless it's nearer by more than
  *   half its height. With no spot clear it stays put, and wins the overlap as
  *   Earth's label always does.
+ * - The Sun's label, when Earth's disc comes within `gapPx` of its own place,
+ *   steps to above the Sun (`state.sunSpot`), so Earth doesn't fade it: straight
+ *   above, or the nearest place along from there (left winning a tie), or left
+ *   of the Sun, that is inside `area` and clear of Earth's disc, Earth's label
+ *   in its own place and each of `avoid`. It stays at that spot until it's no
+ *   longer clear, as when Earth comes round to it half an orbit later, and
+ *   then goes back to its own place, or to another spot while Earth is still
+ *   on that: so it moves twice an orbit, however fast Earth goes round, rather
+ *   than out and straight back. With no spot clear it stays in its own place,
+ *   and the caller starts it there again by setting `state.sunSpot` to -1.
+ *   Earth's label keeps off the Sun's label's own place as well as where it
+ *   is, so it never takes the place the Sun's label left.
  */
 export function placeSunAndEarthLabels(
   sun: LabelBox,
@@ -131,6 +163,7 @@ export function placeSunAndEarthLabels(
   state: SunEarthLabelState,
   dt: number,
   gapPx = 3,
+  avoid: readonly ScreenSegment[] = [],
 ): void {
   const both = sun.shown && earth.shown && sunDisc.r > 0 && earthDisc.r > 0;
   if (both && ring) {
@@ -143,6 +176,7 @@ export function placeSunAndEarthLabels(
   if (state.cluster) {
     state.spot = -1;
     state.spotAge = 0;
+    state.sunSpot = -1;
     const top = Math.min(sunDisc.y - sunDisc.r, ring!.top - earthDisc.r);
     const bottom = Math.max(sunDisc.y + sunDisc.r, ring!.bottom + earthDisc.r);
     sun.x = sunDisc.x;
@@ -156,18 +190,25 @@ export function placeSunAndEarthLabels(
   if (!both) {
     state.spot = -1;
     state.spotAge = 0;
+    state.sunSpot = -1;
     return;
   }
 
   const w = earth.width;
   const h = earth.height;
-  // Whether Earth's label centred on (x, y), with `tolerance` taken off the gap, is clear of the Sun's disc and label and Earth's disc.
+  const homeX = sun.x;
+  const homeY = sun.y;
+  placeSunLabel(sun, earth, sunDisc, earthDisc, area, state, gapPx, avoid);
+  const away = state.sunSpot >= 0;
+  // Whether Earth's label centred on (x, y), with `tolerance` taken off the gap, is clear of the Sun's disc, its label
+  // (where it is, and its own place) and Earth's disc.
   const clearAt = (x: number, y: number, tolerance: number) =>
     !discTouches(sunDisc, x, y, w, h, gapPx - tolerance) &&
-    !boxesTouch(x, y, w, h, sun.x, sun.y, sun.width, sun.height, gapPx - tolerance) &&
+    !boxesTouch(x, y, w, h, homeX, homeY, sun.width, sun.height, gapPx - tolerance) &&
+    !(away && boxesTouch(x, y, w, h, sun.x, sun.y, sun.width, sun.height, gapPx - tolerance)) &&
     !discTouches(earthDisc, x, y, w, h, gapPx - tolerance);
   setShape(0, sunDisc.x - sunDisc.r, sunDisc.y - sunDisc.r, sunDisc.x + sunDisc.r, sunDisc.y + sunDisc.r);
-  setShape(1, sun.x - sun.width / 2, sun.y - sun.height / 2, sun.x + sun.width / 2, sun.y + sun.height / 2);
+  setShape(1, homeX - sun.width / 2, homeY - sun.height / 2, homeX + sun.width / 2, homeY + sun.height / 2);
   setShape(2, earthDisc.x - earthDisc.r, earthDisc.y - earthDisc.r, earthDisc.x + earthDisc.r, earthDisc.y + earthDisc.r);
   setShape(
     3,
@@ -220,6 +261,91 @@ export function placeSunAndEarthLabels(
   spotPast(best, fromX, fromY, w, h, gapPx);
   earth.x = spot.x;
   earth.y = spot.y;
+}
+
+/**
+ * Moves the Sun's label out from under Earth's disc, or back (see
+ * `placeSunAndEarthLabels`). `sun` and `earth` come in at their own places.
+ */
+function placeSunLabel(
+  sun: LabelBox,
+  earth: LabelBox,
+  sunDisc: ScreenDisc,
+  earthDisc: ScreenDisc,
+  area: ScreenRect,
+  state: SunEarthLabelState,
+  gapPx: number,
+  avoid: readonly ScreenSegment[],
+): void {
+  const w = sun.width;
+  const h = sun.height;
+  const usable = (i: number) => {
+    sunSpotAt(i, sun, sunDisc, gapPx);
+    const { x, y } = spot;
+    if (x - w / 2 < area.left || x + w / 2 > area.right || y - h / 2 < area.top || y + h / 2 > area.bottom) return false;
+    if (discTouches(earthDisc, x, y, w, h, gapPx)) return false;
+    if (boxesTouch(x, y, w, h, earth.x, earth.y, earth.width, earth.height, gapPx)) return false;
+    for (const s of avoid) {
+      if (segmentTouches(s, x, y, w, h, gapPx)) return false;
+    }
+    return true;
+  };
+  let best = -1;
+  if (state.sunSpot >= 0 && usable(state.sunSpot)) {
+    best = state.sunSpot;
+  } else if (discTouches(earthDisc, sun.x, sun.y, w, h, gapPx)) {
+    for (let i = 0; i <= SUN_SPOT_LEFT; i++) {
+      if (usable(i)) {
+        best = i;
+        break;
+      }
+    }
+  }
+  state.sunSpot = best;
+  if (best < 0) return;
+  sunSpotAt(best, sun, sunDisc, gapPx);
+  sun.x = spot.x;
+  sun.y = spot.y;
+}
+
+/**
+ * Writes to `spot` the centre of the Sun's label at its spot i: 0 is straight
+ * above the Sun's disc, 1 and 2 an eighth of the label's width left and right
+ * of there, 3 and 4 two eighths, and so on; `SUN_SPOT_LEFT` is left of the disc.
+ */
+function sunSpotAt(i: number, sun: LabelBox, sunDisc: ScreenDisc, gapPx: number) {
+  if (i === SUN_SPOT_LEFT) {
+    spot.x = sunDisc.x - sunDisc.r - gapPx - sun.width / 2;
+    spot.y = sunDisc.y;
+    return;
+  }
+  const steps = (i + 1) >> 1;
+  spot.x = sunDisc.x + ((i & 1 ? -steps : steps) * sun.width) / 8;
+  spot.y = sunDisc.y - sunDisc.r - gapPx - sun.height / 2;
+}
+
+/** Whether `s` comes within its `r` plus `gapPx` of the box centred on (x, y), taking the box's corners as square. */
+function segmentTouches(s: ScreenSegment, x: number, y: number, width: number, height: number, gapPx: number): boolean {
+  if (!(s.r >= 0)) return false;
+  const hw = width / 2 + s.r + gapPx;
+  const hh = height / 2 + s.r + gapPx;
+  // The part of the segment inside the grown box, as a range of t from 0 (its start) to 1.
+  let t0 = 0;
+  let t1 = 1;
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  for (let side = 0; side < 4; side++) {
+    const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+    const q = side === 0 ? s.x1 - (x - hw) : side === 1 ? x + hw - s.x1 : side === 2 ? s.y1 - (y - hh) : y + hh - s.y1;
+    if (p === 0) {
+      if (q <= 0) return false;
+    } else if (p < 0) {
+      t0 = Math.max(t0, q / p);
+    } else {
+      t1 = Math.min(t1, q / p);
+    }
+  }
+  return t0 < t1;
 }
 
 function setShape(i: number, left: number, top: number, right: number, bottom: number) {

@@ -298,9 +298,9 @@ export function HelpDialog({
                       The orbits lie in the ecliptic, tilted as it really is against these stars: about {lsr.tiltDeg}° from
                       perpendicular to the Sun’s path relative to nearby stars, and about {galactic.tiltDeg}° as it orbits the
                       galaxy. So each planet swings forward and back along the path as it goes round. At slow speeds, like the
-                      Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year (from some angles, and
-                      over longer spans, that looks like a small loop), and Mercury and Venus, which move faster, really do
-                      loop back.
+                      Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year. In the Angled view that
+                      slow stretch usually looks like a small loop, though Earth never turns back; Mercury and Venus, which
+                      move faster, really do loop back.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}

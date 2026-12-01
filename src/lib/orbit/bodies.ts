@@ -44,8 +44,10 @@ export const PLANETS: readonly PlanetConfig[] = [
   { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", radiusAU: 30.047, periodYr: periodFromRate("neptune"), sphereRadius: 0.6, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
 ];
 
-/** The Sun's glow, Earth's glow and the Moon's sphere, in world units. */
+/** The Sun's sphere and glow, Earth's sphere and glow and the Moon's sphere, in world units. */
+export const SUN_SPHERE_RADIUS = 0.95;
 export const SUN_GLOW_RADIUS = 1.55;
+export const EARTH_SPHERE_RADIUS = 0.46;
 export const EARTH_GLOW_RADIUS = 0.62;
 export const MOON_SPHERE_RADIUS = 0.18;
 /** Half the width of the ring that shows Earth's orbit around where the Sun is now. */
