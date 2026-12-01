@@ -58,7 +58,9 @@ export const SATURN_RINGS_OUTER = 2.35;
 
 /**
  * Where each body's label is anchored, above its centre (the Sun's below), in
- * world units. A label is centred on its anchor.
+ * world units. A label is centred on its anchor, except that the Sun's and
+ * Earth's keep clear of their glow on screen and of each other (see
+ * `placeSunAndEarthLabels`).
  */
 export const SUN_LABEL_DROP = 1.75;
 export const EARTH_LABEL_LIFT = 1.05;

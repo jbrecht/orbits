@@ -10,18 +10,32 @@ export interface LabelBox {
   /** A higher priority wins an overlap whatever the depth. */
   priority?: number;
   shown: boolean;
-  /** Output: the label overlaps one that wins over it (see `fadeOverlappingLabels`) and is itself not faded. */
+  /** Output: the label overlaps one that wins over it and is itself not faded, or a disc that outranks it (see `fadeOverlappingLabels`). */
   faded: boolean;
+}
+
+/** A body's disc on screen, in CSS pixels. A radius of 0 or less means it isn't on screen. */
+export interface ScreenDisc {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** A disc that fades the body labels over it that rank below it. */
+export interface RankedDisc extends ScreenDisc {
+  priority: number;
 }
 
 const byPriorityThenDepth = (a: LabelBox, b: LabelBox) => (b.priority ?? 0) - (a.priority ?? 0) || a.depth - b.depth;
 
 /**
  * Marks each shown label that overlaps a winning, unfaded one as faded: a
- * higher priority wins, then the nearer label. Sorts `boxes` in place, winners
- * first, so callers can stack them in that order.
+ * higher priority wins, then the nearer label. A body's label (priority 0 or
+ * more) over one of `discs` that outranks it is faded too, so the disc shows
+ * through. Sorts `boxes` in place, winners first, so callers can stack them in
+ * that order.
  */
-export function fadeOverlappingLabels(boxes: LabelBox[], gapPx = 2): void {
+export function fadeOverlappingLabels(boxes: LabelBox[], gapPx = 2, discs: readonly RankedDisc[] = []): void {
   boxes.sort(byPriorityThenDepth);
   for (let i = 0; i < boxes.length; i++) {
     const a = boxes[i];
@@ -34,6 +48,208 @@ export function fadeOverlappingLabels(boxes: LabelBox[], gapPx = 2): void {
         break;
       }
     }
+    const priority = a.priority ?? 0;
+    if (a.faded || priority < 0) continue;
+    for (const d of discs) {
+      if (priority < d.priority && discTouches(d, a.x, a.y, a.width, a.height, gapPx)) {
+        a.faded = true;
+        break;
+      }
+    }
+  }
+}
+
+/** Whether `d` comes within `gapPx` of the box centred on (x, y). */
+function discTouches(d: ScreenDisc, x: number, y: number, width: number, height: number, gapPx: number): boolean {
+  if (d.r <= 0) return false;
+  const dx = Math.max(Math.abs(d.x - x) - width / 2, 0);
+  const dy = Math.max(Math.abs(d.y - y) - height / 2, 0);
+  return dx * dx + dy * dy < (d.r + gapPx) * (d.r + gapPx);
+}
+
+/** Whether a box centred on (x, y) comes within `gapPx` of the box centred on (bx, by). */
+function boxesTouch(x: number, y: number, w: number, h: number, bx: number, by: number, bw: number, bh: number, gapPx: number) {
+  return Math.abs(x - bx) * 2 < w + bw + 2 * gapPx && Math.abs(y - by) * 2 < h + bh + 2 * gapPx;
+}
+
+/** What `placeSunAndEarthLabels` carries from one frame to the next. */
+export interface SunEarthLabelState {
+  /** Earth's orbit is small on screen, so the two labels sit above and below it as one cluster. */
+  cluster: boolean;
+  /** The spot Earth's label last stepped to off the Sun (see `placeSunAndEarthLabels`), or -1. */
+  spot: number;
+  /** How long, in seconds, Earth's label has been at `spot`. */
+  spotAge: number;
+}
+
+/** Earth's orbit leaves the cluster once it's this much larger than the size that makes one. */
+const CLUSTER_EXIT = 1.25;
+/** How long, in seconds, Earth's label holds a spot off the Sun more firmly, so it doesn't hop from spot to spot as Earth passes. */
+const MIN_SPOT_SECONDS = 0.4;
+
+// Scratch for `placeSunAndEarthLabels`, which runs every frame: the bounds
+// (left, top, right, bottom) of the Sun's disc, the Sun's label, Earth's disc
+// and all three together, and the spot being tried.
+const shapes = new Float64Array(16);
+const spot = { x: 0, y: 0 };
+/** How much a spot just clear of a shape may round into it and still count as clear. */
+const CLEAR_TOLERANCE_PX = 0.01;
+
+/**
+ * Places the Sun's and Earth's labels so neither covers the Sun's disc, its
+ * label or Earth. `sun` and `earth` come in centred on their world anchors
+ * (the Sun's below it, Earth's above it) and go out centred where they're
+ * drawn. `ring` is the box around the ring of Earth's orbit on screen, or null
+ * when it isn't wholly in front of the camera.
+ *
+ * - While Earth's orbit is small on screen, reaching no farther from the Sun
+ *   than both labels stacked, so that Earth's label couldn't sit beside Earth
+ *   clear of the Sun's label, the two labels sit as one cluster: Earth's
+ *   centred above the ring and the Sun's disc, the Sun's below them, so
+ *   neither moves as Earth goes round. The cluster ends once the orbit is a
+ *   quarter larger than that.
+ * - Otherwise each label keeps at least `gapPx` clear of its own body's disc,
+ *   moving only along y, and Earth's label, where it would still cover the
+ *   Sun's disc or label, moves to the nearest spot just past a side of the
+ *   Sun's disc, the Sun's label, Earth's disc or all three together that is
+ *   clear of all three and inside `area`, above winning a tie. It goes back to
+ *   its own place as soon as that's clear (unless last frame's spot,
+ *   `state.spot`, is within half its height of it). Otherwise it keeps last
+ *   frame's spot while that stays clear: for at least `MIN_SPOT_SECONDS`
+ *   (`dt` is the time since the last frame) unless the nearest spot is nearer
+ *   by more than its height, and after that unless it's nearer by more than
+ *   half its height. With no spot clear it stays put, and wins the overlap as
+ *   Earth's label always does.
+ */
+export function placeSunAndEarthLabels(
+  sun: LabelBox,
+  earth: LabelBox,
+  sunDisc: ScreenDisc,
+  earthDisc: ScreenDisc,
+  ring: ScreenRect | null,
+  area: ScreenRect,
+  state: SunEarthLabelState,
+  dt: number,
+  gapPx = 3,
+): void {
+  const both = sun.shown && earth.shown && sunDisc.r > 0 && earthDisc.r > 0;
+  if (both && ring) {
+    const size = sun.height + earth.height + 2 * gapPx;
+    const reach = Math.max(ring.right - ring.left, ring.bottom - ring.top) / 2;
+    state.cluster = reach < (state.cluster ? size * CLUSTER_EXIT : size);
+  } else {
+    state.cluster = false;
+  }
+  if (state.cluster) {
+    state.spot = -1;
+    state.spotAge = 0;
+    const top = Math.min(sunDisc.y - sunDisc.r, ring!.top - earthDisc.r);
+    const bottom = Math.max(sunDisc.y + sunDisc.r, ring!.bottom + earthDisc.r);
+    sun.x = sunDisc.x;
+    sun.y = Math.max(sun.y, bottom + gapPx + sun.height / 2);
+    earth.x = sunDisc.x;
+    earth.y = top - gapPx - earth.height / 2;
+    return;
+  }
+  sun.y = sunDisc.y + Math.max(sun.y - sunDisc.y, Math.max(sunDisc.r, 0) + gapPx + sun.height / 2);
+  earth.y = earthDisc.y - Math.max(earthDisc.y - earth.y, Math.max(earthDisc.r, 0) + gapPx + earth.height / 2);
+  if (!both) {
+    state.spot = -1;
+    state.spotAge = 0;
+    return;
+  }
+
+  const w = earth.width;
+  const h = earth.height;
+  // Whether Earth's label centred on (x, y), with `tolerance` taken off the gap, is clear of the Sun's disc and label and Earth's disc.
+  const clearAt = (x: number, y: number, tolerance: number) =>
+    !discTouches(sunDisc, x, y, w, h, gapPx - tolerance) &&
+    !boxesTouch(x, y, w, h, sun.x, sun.y, sun.width, sun.height, gapPx - tolerance) &&
+    !discTouches(earthDisc, x, y, w, h, gapPx - tolerance);
+  setShape(0, sunDisc.x - sunDisc.r, sunDisc.y - sunDisc.r, sunDisc.x + sunDisc.r, sunDisc.y + sunDisc.r);
+  setShape(1, sun.x - sun.width / 2, sun.y - sun.height / 2, sun.x + sun.width / 2, sun.y + sun.height / 2);
+  setShape(2, earthDisc.x - earthDisc.r, earthDisc.y - earthDisc.r, earthDisc.x + earthDisc.r, earthDisc.y + earthDisc.r);
+  setShape(
+    3,
+    Math.min(shapes[0], shapes[4], shapes[8]),
+    Math.min(shapes[1], shapes[5], shapes[9]),
+    Math.max(shapes[2], shapes[6], shapes[10]),
+    Math.max(shapes[3], shapes[7], shapes[11]),
+  );
+  const fromX = earth.x;
+  const fromY = earth.y;
+  const usable = (i: number) => {
+    spotPast(i, fromX, fromY, w, h, gapPx);
+    return (
+      spot.x - w / 2 >= area.left &&
+      spot.x + w / 2 <= area.right &&
+      spot.y - h / 2 >= area.top &&
+      spot.y + h / 2 <= area.bottom &&
+      clearAt(spot.x, spot.y, CLEAR_TOLERANCE_PX)
+    );
+  };
+  state.spotAge += dt;
+  // Where the label is now, if that's still clear, and how far it is from its own place.
+  let current = -1;
+  let currentDistance = 0;
+  if (state.spot >= 0 && usable(state.spot)) {
+    current = state.spot;
+    currentDistance = Math.hypot(spot.x - fromX, spot.y - fromY);
+  }
+  let best: number;
+  if (clearAt(fromX, fromY, 0)) {
+    best = current >= 0 && currentDistance <= h / 2 ? current : -1;
+  } else {
+    best = -1;
+    let bestDistance = Infinity;
+    for (let i = 0; i < 16; i++) {
+      if (!usable(i)) continue;
+      const distance = Math.hypot(spot.x - fromX, spot.y - fromY);
+      // Spots are tried above first, so above wins a tie.
+      if (distance < bestDistance - 0.5) {
+        best = i;
+        bestDistance = distance;
+      }
+    }
+    const stick = state.spotAge < MIN_SPOT_SECONDS ? h : h / 2;
+    if (best >= 0 && current >= 0 && current !== best && currentDistance <= bestDistance + stick) best = current;
+  }
+  if (best !== state.spot) state.spotAge = 0;
+  state.spot = best;
+  if (best < 0) return;
+  spotPast(best, fromX, fromY, w, h, gapPx);
+  earth.x = spot.x;
+  earth.y = spot.y;
+}
+
+function setShape(i: number, left: number, top: number, right: number, bottom: number) {
+  shapes[i * 4] = left;
+  shapes[i * 4 + 1] = top;
+  shapes[i * 4 + 2] = right;
+  shapes[i * 4 + 3] = bottom;
+}
+
+/**
+ * Writes to `spot` the centre of a w × h label just past one side of one of
+ * `shapes`, `gapPx` from it, staying level with (x, y) along that side. Spot i
+ * is side ⌊i / 4⌋ (above, below, left, right) of shape i mod 4.
+ */
+function spotPast(i: number, x: number, y: number, w: number, h: number, gapPx: number) {
+  const s = (i % 4) * 4;
+  spot.x = x;
+  spot.y = y;
+  switch (i >> 2) {
+    case 0:
+      spot.y = shapes[s + 1] - gapPx - h / 2;
+      break;
+    case 1:
+      spot.y = shapes[s + 3] + gapPx + h / 2;
+      break;
+    case 2:
+      spot.x = shapes[s] - gapPx - w / 2;
+      break;
+    default:
+      spot.x = shapes[s + 2] + gapPx + w / 2;
   }
 }
 
@@ -70,6 +286,48 @@ export function beyondTip(
   // How far the box's edge is from its centre along the arrow's direction.
   const reach = (Math.abs(dx) * width) / 2 + (Math.abs(dy) * height) / 2 + gapPx;
   return { x: tip.x + dx * reach, y: tip.y + dy * reach };
+}
+
+/** What `easeLabel` carries from one frame to the next for one label. */
+export interface LabelEase {
+  /** Where the label was drawn last frame, relative to its body. */
+  x: number;
+  y: number;
+  /** How far it still has to slide to where it was placed. */
+  dx: number;
+  dy: number;
+  shown: boolean;
+}
+
+/** A jump larger than this, in CSS pixels, isn't slid: the label goes straight there. */
+const MAX_SLIDE_PX = 200;
+
+/**
+ * Slides a label that jumped to a new place relative to its body, as when it
+ * steps off the Sun or joins a cluster, rather than moving it at once: on a
+ * frame where `jumped` is set, the label starts from where it was drawn, and
+ * the distance left shrinks by `keep` each frame. Otherwise it follows its
+ * place exactly, so it never lags its body. `keep` 0 snaps; so does a label
+ * hidden last frame, and a jump too large to slide.
+ */
+export function easeLabel(box: LabelBox, bodyX: number, bodyY: number, ease: LabelEase, jumped: boolean, keep: number): void {
+  const tx = box.x - bodyX;
+  const ty = box.y - bodyY;
+  if (jumped && ease.shown) {
+    ease.dx = ease.x - tx;
+    ease.dy = ease.y - ty;
+  }
+  ease.dx *= keep;
+  ease.dy *= keep;
+  if (!ease.shown || !box.shown || !(Math.hypot(ease.dx, ease.dy) <= MAX_SLIDE_PX)) {
+    ease.dx = 0;
+    ease.dy = 0;
+  }
+  ease.shown = box.shown;
+  ease.x = tx + ease.dx;
+  ease.y = ty + ease.dy;
+  box.x = bodyX + ease.x;
+  box.y = bodyY + ease.y;
 }
 
 export interface ScreenRect {
