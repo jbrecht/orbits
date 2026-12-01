@@ -18,7 +18,18 @@ import {
 import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { startLongitudes, type StartLongitudes } from "../ephemeris";
-import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type ScreenRect } from "../labelLayout";
+import {
+  apexLabelCentre,
+  easeLabel,
+  fadeOverlappingLabels,
+  placeSunAndEarthLabels,
+  type LabelBox,
+  type LabelEase,
+  type RankedDisc,
+  type ScreenDisc,
+  type ScreenRect,
+  type SunEarthLabelState,
+} from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
   advancePlayback,
@@ -100,8 +111,21 @@ const FADED_LABEL_OPACITY = 0.2;
 const APEX_LABEL_HIDE_COS = Math.cos((20 * Math.PI) / 180);
 /** A body label's size in CSS pixels before the labels are measured. */
 const TYPICAL_LABEL_SIZE = { width: 80, height: 24 };
-/** How far the apex label keeps from the edges of the view, the control bar and the other panels. */
+/** How far the arrows' labels keep from the edges of the view, the control bar and the other panels, and Earth's, when it steps off the Sun, from the edges and the bar. */
 const APEX_LABEL_MARGIN_PX = 12;
+/** How far the Sun's and Earth's labels keep from the Sun's and Earth's discs and each other. */
+const BODY_LABEL_GAP_PX = 3;
+/**
+ * Which label wins an overlap: Earth's, which the page is read from, then the
+ * Sun's, which every path circles, then the other bodies', then the arrows'.
+ */
+const EARTH_LABEL_PRIORITY = 2;
+const SUN_LABEL_PRIORITY = 1;
+const ARROW_LABEL_PRIORITY = -1;
+/** The time constant with which the Sun's and Earth's labels slide to a new place relative to their body (see `easeLabel`). */
+const LABEL_EASE_SECONDS = 0.05;
+/** Points on Earth's orbit projected to find its outline on screen. */
+const RING_SAMPLES = 32;
 /** How far a velocity arrow's label keeps from the other arrows' heads and labels. */
 const HEAD_CLEARANCE_PX = 4;
 /** A velocity arrow shorter on screen than this, in CSS pixels, goes unlabelled: too small to see what the label names. */
@@ -191,6 +215,19 @@ export class OrbitScene {
   private belowPanels = false;
   /** The `obstacles` overlays' boxes in the view, grown by `APEX_LABEL_MARGIN_PX`. */
   private obstacleRects: ScreenRect[] = [];
+  /** Where labels kept inside the view may go: the view less the control bar, inset by `APEX_LABEL_MARGIN_PX`. */
+  private readonly labelArea: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The Sun's and Earth's glows on screen, which fade the body labels over them that rank below their own. */
+  private readonly sunDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: SUN_LABEL_PRIORITY };
+  private readonly earthDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: EARTH_LABEL_PRIORITY };
+  private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
+  /** The box around the ring of Earth's orbit on screen. */
+  private readonly ringRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  private readonly sunEarthLabels: SunEarthLabelState = { cluster: false, spot: -1, spotAge: 0 };
+  private readonly sunLabelEase: LabelEase = { x: 0, y: 0, dx: 0, dy: 0, shown: false };
+  private readonly earthLabelEase: LabelEase = { x: 0, y: 0, dx: 0, dy: 0, shown: false };
+  /** Set when bodies or the camera jump, so the labels go straight to their new places. */
+  private snapLabels = true;
   private readonly tempVec = new THREE.Vector3();
   private readonly tempVec2 = new THREE.Vector3();
   /** The canvas size in CSS pixels, which line-mode orbit paths need for their width. */
@@ -307,13 +344,12 @@ export class OrbitScene {
       return slot;
     };
     for (const [id, el] of Object.entries(labels) as [BodyId, HTMLElement | null][]) {
-      // Earth is what the page is read from, so its label wins any overlap (notably with the Sun's).
-      if (el) this.labelSlotById[id] = addSlot(el, id === "earth" ? 1 : 0);
+      const priority = id === "earth" ? EARTH_LABEL_PRIORITY : id === "sun" ? SUN_LABEL_PRIORITY : 0;
+      if (el) this.labelSlotById[id] = addSlot(el, priority);
     }
-    // Any body's label wins over the arrows'.
-    if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, -1);
+    if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, ARROW_LABEL_PRIORITY);
     for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
-      if (el) this.velocitySlots[id] = addSlot(el, -1);
+      if (el) this.velocitySlots[id] = addSlot(el, ARROW_LABEL_PRIORITY);
     }
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -340,6 +376,7 @@ export class OrbitScene {
     }
     if (next.epoch !== prev.epoch) this.start = startLongitudes(next.epoch);
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
+    this.snapLabels = true;
   }
 
   /**
@@ -362,6 +399,7 @@ export class OrbitScene {
     if (this.insets.top > 0 && this.controls.covers(bounds.points!, this.topPanels, this.width, this.height, this.labelSize())) distance = fit(true);
     // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
+    this.snapLabels = true;
   }
 
   dispose() {
@@ -585,6 +623,10 @@ export class OrbitScene {
     // The band below the panels starts the margin below them, so nothing drawn or labelled meets their edge.
     this.insets = viewInsets(this.height, bar ? bar.top - view.top : null, this.obstacleRects);
     this.topPanels = topPanels(this.height, this.obstacleRects);
+    this.labelArea.left = m;
+    this.labelArea.top = m;
+    this.labelArea.right = this.width - m;
+    this.labelArea.bottom = this.height - this.insets.bottom - m;
     this.applyViewOffset();
     this.renderer.setSize(this.width, this.height, false);
     this.lineResolution.set(this.width, this.height);
@@ -599,6 +641,8 @@ export class OrbitScene {
     const dt = this.lastTime === null ? 0 : Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
     this.controls.tick(dt);
+    // Labels are projected before the render would update the camera's matrices, so they'd lag a camera that moved this frame.
+    this.camera.updateMatrixWorld();
     this.sky.followCamera(this.camera);
 
     const view = this.view;
@@ -654,6 +698,7 @@ export class OrbitScene {
 
     this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
+    this.placeSunAndEarthLabels(x, earthX, ey, ez, dt);
     this.placeApexLabel();
     this.placeVelocityLabels();
     this.applyLabels();
@@ -682,6 +727,76 @@ export class OrbitScene {
     slot.x = (p.x * 0.5 + 0.5) * this.width;
     slot.y = (-p.y * 0.5 + 0.5) * this.height;
     slot.depth = p.z;
+  }
+
+  /** Writes where a sphere of `radius` centred on (x, y, z) lands on screen to `out`; its radius is 0 when it's behind the camera. */
+  private discOnScreen(out: ScreenDisc, x: number, y: number, z: number, radius: number) {
+    const p = this.tempVec.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
+    const depth = -p.z;
+    p.applyMatrix4(this.camera.projectionMatrix);
+    out.x = (p.x * 0.5 + 0.5) * this.width;
+    out.y = (-p.y * 0.5 + 0.5) * this.height;
+    out.r = depth > 0 ? (radius * this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth : 0;
+  }
+
+  /**
+   * Keeps the Sun's and Earth's labels off the Sun, its label and Earth (see
+   * `placeSunAndEarthLabels`), sliding each to a new place rather than
+   * jumping. A label whose body is behind the camera is hidden.
+   */
+  private placeSunAndEarthLabels(sunX: number, earthX: number, ey: number, ez: number, dt: number) {
+    const sun = this.labelSlotById.sun;
+    const earth = this.labelSlotById.earth;
+    this.discOnScreen(this.sunDisc, sunX, 0, 0, SUN_GLOW_RADIUS);
+    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_GLOW_RADIUS);
+    if (!sun || !earth) return;
+    if (this.sunDisc.r <= 0) sun.shown = false;
+    if (this.earthDisc.r <= 0) earth.shown = false;
+    const state = this.sunEarthLabels;
+    if (this.snapLabels) {
+      // After a jump, a spot chosen for the old view means nothing.
+      state.spot = -1;
+      state.spotAge = 0;
+    }
+    const { cluster, spot } = state;
+    placeSunAndEarthLabels(
+      sun,
+      earth,
+      this.sunDisc,
+      this.earthDisc,
+      this.ringOnScreen() ? this.ringRect : null,
+      this.labelArea,
+      state,
+      dt,
+      BODY_LABEL_GAP_PX,
+    );
+    const keep = this.snapLabels ? 0 : Math.exp(-dt / LABEL_EASE_SECONDS);
+    easeLabel(sun, this.sunDisc.x, this.sunDisc.y, this.sunLabelEase, state.cluster !== cluster, keep);
+    easeLabel(earth, this.earthDisc.x, this.earthDisc.y, this.earthLabelEase, state.cluster !== cluster || state.spot !== spot, keep);
+    this.snapLabels = false;
+  }
+
+  /** Writes the box around the ring of Earth's orbit on screen to `ringRect`; false when part of it is behind the camera. */
+  private ringOnScreen(): boolean {
+    const ring = this.movingPlaneRing;
+    ring.updateMatrixWorld();
+    const r = this.ringRect;
+    r.left = r.top = Infinity;
+    r.right = r.bottom = -Infinity;
+    for (let i = 0; i < RING_SAMPLES; i++) {
+      const t = (i / RING_SAMPLES) * Math.PI * 2;
+      const p = this.tempVec.set(RADIUS_UNITS * Math.cos(t), RADIUS_UNITS * Math.sin(t), 0).applyMatrix4(ring.matrixWorld);
+      p.applyMatrix4(this.camera.matrixWorldInverse);
+      if (p.z >= 0) return false;
+      p.applyMatrix4(this.camera.projectionMatrix);
+      const x = (p.x * 0.5 + 0.5) * this.width;
+      const y = (-p.y * 0.5 + 0.5) * this.height;
+      r.left = Math.min(r.left, x);
+      r.right = Math.max(r.right, x);
+      r.top = Math.min(r.top, y);
+      r.bottom = Math.max(r.bottom, y);
+    }
+    return true;
   }
 
   /**
@@ -776,13 +891,12 @@ export class OrbitScene {
   private placeArrowLabel(slot: LabelSlot, arrow: ArrowOnScreen, show: boolean, obstacles: readonly ScreenRect[]) {
     slot.shown = labelsVisible(this.view) && show && !arrow.hidden;
     slot.depth = arrow.depth;
-    const m = APEX_LABEL_MARGIN_PX;
     const at = apexLabelCentre(
       arrow.tip,
       arrow.back,
       slot.width,
       slot.height,
-      { left: m, top: m, right: this.width - m, bottom: this.height - this.insets.bottom - m },
+      this.labelArea,
       arrow.clearPx,
       { obstacles, arrowhead: arrow.head },
     );
@@ -792,7 +906,7 @@ export class OrbitScene {
 
   /** Fades labels that overlap a winning one and stacks the winners on top. */
   private applyLabels() {
-    fadeOverlappingLabels(this.labelSlots);
+    fadeOverlappingLabels(this.labelSlots, undefined, this.fadingDiscs);
     const count = this.labelSlots.length;
     for (let i = 0; i < count; i++) {
       const { el, shown, faded, x, y } = this.labelSlots[i];
