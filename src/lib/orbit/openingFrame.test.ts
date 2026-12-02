@@ -88,6 +88,9 @@ describe.each(WINDOWS)("the Angled view, in a $width × $height window", (window
       ...openingFrames(preset("lsr")),
       ...playback(preset("heliocentric"), WEEKLY[0]),
       ...playback(preset("heliocentric", { skyFrame: "galactic" }), WEEKLY[0]),
+      // With the velocity arrows shown the fit is wider, and Earth smaller beside the Sun.
+      ...playback(preset("heliocentric", { showVelocities: true }), WEEKLY[0]),
+      ...playback(preset("heliocentric", { skyFrame: "galactic", showVelocities: true }), WEEKLY[0]),
     ];
     const least = Math.min(...frames);
     // At its most hidden, about 37% of Earth's width still shows.

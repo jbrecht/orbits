@@ -262,8 +262,10 @@ export function HelpDialog({
                   <section>
                     <h3 className="mb-1 font-semibold text-white">The Sun’s Motions</h3>
                     <p className="text-slate-400">
-                      With the Sun held still, arrows from it show how fast it really moves, and which way. Their lengths, from
-                      the edge of the Sun’s glow, are in proportion. An arrow too short on screen to show its direction, as when seen end-on or from far out, is hidden until you turn or zoom in.
+                      With the Sun held still, arrows from it can show how fast it really moves, and which way: turn on Sun’s
+                      Velocity Arrows in Settings (the gear button). Their lengths, from the edge of the Sun’s glow, are in
+                      proportion. An arrow too short on screen to show its direction, as when seen end-on or from far out, is
+                      hidden until you turn or zoom in.
                     </p>
                     <ul className="mt-1.5 space-y-1.5 text-slate-400">
                       {SUN_VELOCITIES.map((v) => {
@@ -322,8 +324,9 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
                         The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc and no Moon
-                        path. The sky and dashed line stay as the last moving frame left them, without the yellow arrow, so
-                        the line runs along that frame’s own colored arrow (see The Sun’s Motions).
+                        path. The sky stays as the last moving frame left it. With the Sun’s velocity arrows shown, the dashed
+                        line comes back, without the yellow arrow, running along that frame’s own colored arrow (see The Sun’s
+                        Motions).
                       </li>
                     </ul>
                   </section>
@@ -410,8 +413,14 @@ export function HelpDialog({
                         leaves the camera where it is; press a View button to reframe.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">Symbols / Names:</span> Independently toggle
-                        astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full body names.
+                        <span className="font-semibold text-slate-200">Symbols / Names:</span> In Settings (the gear
+                        button). Independently toggle astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full
+                        body names.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">Sun’s Velocity Arrows:</span> Also in Settings. In{" "}
+                        {heliocentric.label}, draws the arrows described in The Sun’s Motions and reframes the camera to fit
+                        them; turning them off reframes it again, unless you’ve turned the camera since pressing a View.
                       </li>
                     </ul>
                   </section>

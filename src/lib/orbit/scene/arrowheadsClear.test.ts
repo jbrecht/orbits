@@ -108,7 +108,7 @@ function covered(heads: ReturnType<typeof arrowheads>, page: Page): string[] {
 
 const atPreset = (id: string, sky: "lsr" | "galactic", extra: Partial<ViewState> = {}): ViewState => {
   const p = PRESETS.find((p) => p.id === id)!;
-  return { ...INITIAL_VIEW, preset: p.id, pitchAU: p.pitchAU, skyFrame: p.skyFrame ?? sky, ...extra };
+  return { ...INITIAL_VIEW, showVelocities: true, preset: p.id, pitchAU: p.pitchAU, skyFrame: p.skyFrame ?? sky, ...extra };
 };
 const atSpeed = (pitchAU: number, sky: "lsr" | "galactic"): ViewState => ({ ...INITIAL_VIEW, preset: null, pitchAU, skyFrame: sky });
 const where = (page: Page, labelSize: { width: number }) => `${page.width}×${page.height}, ${labelSize.width} px labels`;

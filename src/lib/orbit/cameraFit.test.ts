@@ -71,6 +71,7 @@ describe("sceneBounds", () => {
       ["every body over 2 years", all],
       ["every body over 100 years at galactic speed", { ...all, pitchAU: 52.95, spanYears: 100 }],
       ["the Sun at rest", { ...all, pitchAU: 0 }],
+      ["the Sun at rest with its velocity arrows", { ...all, pitchAU: 0, showVelocities: true }],
     ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
@@ -110,27 +111,38 @@ describe("sceneBounds", () => {
     expect(b.min[2]).toBeLessThan(-RADIUS_UNITS);
   });
 
-  it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow", () => {
-    const b = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true });
+  it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow beside the velocity arrows", () => {
+    const b = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true, showVelocities: true });
     const neptune = auToUnits(30.047);
     // Neptune's orbit is tilted out of the y–z plane, so it spans less than its diameter there, but far more than its 2-year arc.
     expect(Math.min(b.max[1] - b.min[1], b.max[2] - b.min[2])).toBeGreaterThan(1.5 * neptune);
-    const axisEnd = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0 }).points!.filter((q) => q.on === "axis");
+    const axisEnd = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, showVelocities: true }).points!.filter((q) => q.on === "axis");
     expect(Math.max(...axisEnd.map((q) => q.p[0]))).toBe(axisExtension(0).extend);
     // At the outer planets' scale the axis reaches past Neptune's orbit, so it can still be seen.
     expect(b.max[0]).toBe(restAxisReach({ ...INITIAL_VIEW, pitchAU: 0, showOuterPlanets: true }));
     expect(b.max[0]).toBeGreaterThan(neptune);
   });
 
-  it("with the Sun at rest, and only then, takes in each velocity arrow's tip and the room past it for its label", () => {
+  it("with the Sun at rest and the velocity arrows hidden, leaves out the axis, which isn't drawn", () => {
+    for (const extra of [{}, { showOuterPlanets: true }]) {
+      const view = { ...INITIAL_VIEW, ...extra, pitchAU: 0 };
+      const b = sceneBounds(view);
+      expect(b.points!.some((q) => q.on === "axis")).toBe(false);
+      // Only the disc, the orbits and the Sun reach out along x, and the disc stops short of where the axis would.
+      expect(b.max[0]).toBeLessThan(restAxisReach(view));
+    }
+  });
+
+  it("with the velocity arrows shown and the Sun at rest, and only then, takes in each arrow's tip and the room past it for its label", () => {
     for (const skyFrame of ["lsr", "galactic"] as const) {
-      const points = sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, skyFrame }).points!;
+      const points = sceneBounds({ ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, skyFrame }).points!;
       for (const { tip, dir } of velocityArrows(skyFrame)) {
         expect(points.some((q) => q.on === "arrow" && q.p.every((v, i) => v === tip[i]))).toBe(true);
         const room = tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH);
         expect(points.some((q) => q.on === "label" && q.p.every((v, i) => Math.abs(v - room[i]) < 1e-12))).toBe(true);
       }
-      expect(sceneBounds({ ...INITIAL_VIEW, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
+      expect(sceneBounds({ ...INITIAL_VIEW, showVelocities: true, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
+      expect(sceneBounds({ ...INITIAL_VIEW, pitchAU: 0, skyFrame }).points!.some((q) => q.on === "arrow")).toBe(false);
     }
   });
 
@@ -208,6 +220,8 @@ describe("fitBounds", () => {
       [
         ["Earth alone", {}],
         ["every planet", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+        ["Earth and the velocity arrows", { showVelocities: true }],
+        ["every planet and the velocity arrows", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true, showVelocities: true }],
       ].map(([name, extra]) => [`${name} (${skyFrame})`, { ...INITIAL_VIEW, ...(extra as object), pitchAU: 0, skyFrame }] as const),
     );
 

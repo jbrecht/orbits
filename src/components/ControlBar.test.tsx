@@ -48,6 +48,54 @@ describe("ControlBar sliders", () => {
   });
 });
 
+describe("ControlBar Settings", () => {
+  const settings = () => screen.getByRole("button", { name: "Settings" });
+  const dialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="settings-title"]')!;
+
+  it("keeps Symbols, Names and the velocity arrows in a dialog the gear opens, off the bar", () => {
+    renderBar();
+    expect(settings().getAttribute("aria-haspopup")).toBe("dialog");
+    expect(dialog().open).toBe(false);
+    for (const name of ["Symbols", "Names", "Sun’s Velocity Arrows"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(settings());
+    expect(dialog().open).toBe(true);
+    expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["✕", "Symbols", "Names", "Sun’s Velocity Arrows"]);
+    expect(within(dialog()).getByRole("group", { name: "Heliocentric" }).firstElementChild!.textContent).toBe("Heliocentric:");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Close Settings" }));
+    expect(dialog().open).toBe(false);
+  });
+
+  const arrowsButton = () => within(dialog()).getByRole("button", { name: "Sun’s Velocity Arrows" }) as HTMLButtonElement;
+  const note = (b: HTMLElement) => document.getElementById(b.getAttribute("aria-describedby")!)!.textContent;
+
+  it("reports each toggle, and offers the velocity arrows only with the Sun at rest, saying why otherwise", () => {
+    const moving = renderBar();
+    fireEvent.click(settings());
+    // Unavailable, but still reached with Tab so its note is read.
+    expect(arrowsButton().disabled).toBe(false);
+    expect(arrowsButton().getAttribute("aria-disabled")).toBe("true");
+    expect(note(arrowsButton())).toBe("Shown only in Heliocentric, with the Sun held still.");
+    fireEvent.click(arrowsButton());
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Symbols" }));
+    expect(moving.onToggle).toHaveBeenCalledExactlyOnceWith("showSymbols");
+    cleanup();
+    const atRest = renderBar({ view: { pitchAU: 0, preset: "heliocentric", showVelocities: true } });
+    fireEvent.click(settings());
+    expect(arrowsButton().hasAttribute("aria-disabled")).toBe(false);
+    expect(arrowsButton().getAttribute("aria-pressed")).toBe("true");
+    expect(note(arrowsButton())).toBe("Show how fast the Sun really moves, and which way.");
+    fireEvent.click(arrowsButton());
+    expect(atRest.onToggle).toHaveBeenCalledExactlyOnceWith("showVelocities");
+  });
+
+  it("says the velocity arrows are on while the Sun moves, though they aren't drawn", () => {
+    renderBar({ view: { showVelocities: true } });
+    fireEvent.click(settings());
+    expect(arrowsButton().getAttribute("aria-pressed")).toBe("true");
+    expect(note(arrowsButton())).toBe("On: shown in Heliocentric, with the Sun held still.");
+  });
+});
+
 describe("ControlBar reference frames", () => {
   const frameButtons = () => screen.getByRole("group", { name: "Reference frame" }).querySelectorAll("button");
   const pressed = () => [...frameButtons()].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
@@ -55,6 +103,7 @@ describe("ControlBar reference frames", () => {
   it("offers Heliocentric after the other frames, pressed with the Sun at rest", () => {
     renderBar({ view: { pitchAU: 0, preset: "heliocentric" } });
     expect([...frameButtons()].map((b) => b.textContent)).toEqual(["Galactic Orbit", "Nearby Stars (LSR)", "Heliocentric"]);
+    expect(screen.getByRole("group", { name: "Reference frame" }).firstElementChild!.textContent).toBe("Frame:");
     expect(pressed()).toEqual(["Heliocentric"]);
     expect(screen.getByLabelText("Sun Speed").getAttribute("aria-valuetext")).toBe("0.0 km/s · 0.00×");
     expect(screen.queryByText("Custom Speed")).toBeNull();

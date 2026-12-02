@@ -54,7 +54,7 @@ const pressedViews = () =>
     .map((b) => b.textContent);
 /** What the scene does when the user drags the camera round. */
 const orbitCamera = () => act(() => scene.overlays.onOrbit!());
-const helpDialog = () => document.querySelector("dialog")!;
+const helpDialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="help-title"]')!;
 
 /** One fit, made after the scene was given the view it fits. */
 function expectFitAfterUpdate(view: CameraView | null) {
@@ -300,9 +300,53 @@ describe("showing bodies", () => {
 
   it.each(["Symbols", "Names"])("turning %s on or off leaves the camera alone", async (name) => {
     await renderPage();
+    toggle("Settings");
     vi.clearAllMocks();
     toggle(name);
     toggle(name);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Sun's velocity arrows", () => {
+  const toggle = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const arrowsButton = () => screen.getByRole("button", { name: "Sun’s Velocity Arrows" });
+
+  it("are off at first, and can't be turned on while the Sun moves", async () => {
+    await renderPage();
+    expect(scene.firstView!.showVelocities).toBe(false);
+    toggle("Settings");
+    expect(arrowsButton().getAttribute("aria-pressed")).toBe("false");
+    expect(arrowsButton().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(arrowsButton());
+    expect(lastView().showVelocities).toBe(false);
+  });
+
+  it("refit at the pressed view when turned on or off in Heliocentric", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    toggle("Settings");
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expect(lastView().showVelocities).toBe(true);
+    expectFitAfterUpdate("faceOn");
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expect(lastView().showVelocities).toBe(false);
+    expectFitAfterUpdate("faceOn");
+  });
+
+  it("once the camera is turned, refit at its angle when turned on, and leave it alone when turned off", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    orbitCamera();
+    toggle("Settings");
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expectFitAfterUpdate(null);
+    vi.clearAllMocks();
+    toggle("Sun’s Velocity Arrows");
+    expect(lastView().showVelocities).toBe(false);
     expect(scene.fitCamera).not.toHaveBeenCalled();
   });
 });

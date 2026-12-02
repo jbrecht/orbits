@@ -70,7 +70,7 @@ const project = (p: Vec3) => {
 
 const heliocentric = (sky: "galactic" | "lsr", extra: Partial<ViewState> = {}): ViewState => {
   const p = PRESETS.find((p) => p.id === "heliocentric")!;
-  return { ...INITIAL_VIEW, preset: p.id, pitchAU: p.pitchAU, skyFrame: sky, epoch: Date.UTC(2026, 11, 1), ...extra };
+  return { ...INITIAL_VIEW, preset: p.id, pitchAU: p.pitchAU, skyFrame: sky, epoch: Date.UTC(2026, 11, 1), showVelocities: true, ...extra };
 };
 
 function fit(view: ViewState, cameraView: CameraView) {
