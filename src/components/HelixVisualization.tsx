@@ -12,6 +12,8 @@ import {
   PRESETS,
   stepPlaybackSpeed,
   sunAtRest,
+  viewAtSpeed,
+  viewOffered,
   type PresetId,
   type ViewState,
 } from "@/lib/orbit/view";
@@ -128,6 +130,11 @@ export function HelixVisualization() {
   // At the pressed view, which is the camera's angle until it's turned away (Angled and Face-on re-angled for
   // a new frame), or at the camera's angle once it has been. Along Path's fit also leaves out the axis behind it.
   const refit = () => setFitRequest({ view: cameraView });
+  // Stopping or starting the Sun changes which views are offered, and the pressed one with them.
+  const setPitch = (pitchAU: number) => {
+    patch({ pitchAU, preset: sunAtRest(pitchAU) ? "heliocentric" : null });
+    setCameraView(viewAtSpeed(cameraView, pitchAU));
+  };
   const toggle = (key: ToggleKey) => {
     setView((v) => ({ ...v, [key]: !v[key] }));
     // Showing bodies makes room for them if they'd be off screen, unless the user's zoom or pan already left
@@ -145,7 +152,7 @@ export function HelixVisualization() {
     else if (shortcut === "togglePlay") togglePlay();
     else if (shortcut === "slower") stepSpeed(-1);
     else if (shortcut === "faster") stepSpeed(1);
-    else goToView(SHORTCUT_VIEWS[shortcut]);
+    else if (viewOffered(SHORTCUT_VIEWS[shortcut], view.pitchAU)) goToView(SHORTCUT_VIEWS[shortcut]);
   });
   useEffect(() => {
     const focus = trackFocusOrigin();
@@ -166,7 +173,9 @@ export function HelixVisualization() {
   const selectPreset = (id: PresetId) => {
     const preset = PRESETS.find((p) => p.id === id)!;
     setView((v) => ({ ...v, pitchAU: preset.pitchAU, preset: id, skyFrame: preset.skyFrame ?? v.skyFrame }));
-    refit();
+    const next = viewAtSpeed(cameraView, preset.pitchAU);
+    setCameraView(next);
+    setFitRequest({ view: next });
   };
 
   return (
@@ -204,7 +213,7 @@ export function HelixVisualization() {
         view={view}
         sceneAvailable={webglAvailable}
         onPreset={selectPreset}
-        onPitch={(pitchAU) => patch({ pitchAU, preset: sunAtRest(pitchAU) ? "heliocentric" : null })}
+        onPitch={setPitch}
         onSpan={(spanYears) => patch({ spanYears })}
         onSliderCommit={refit}
         onTogglePlay={togglePlay}

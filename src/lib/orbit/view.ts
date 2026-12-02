@@ -1,5 +1,6 @@
 import { PLANETS, type PlanetConfig } from "./bodies";
 import { GALACTIC_PITCH_AU, SIDEREAL_YEAR_DAYS } from "./constants";
+import type { CameraView } from "./scene/OrbitCameraController";
 
 /** The frames the sky can be turned to: each has an apex the Sun is heading for. */
 export type SkyFrameId = "galactic" | "lsr";
@@ -28,6 +29,25 @@ export const PRESETS: readonly Preset[] = [
  */
 export function sunAtRest(pitchAU: number): boolean {
   return pitchAU === 0;
+}
+
+/**
+ * Whether a view is offered at this Sun speed. Angled, Along Path and Side are
+ * views of the Sun's path, so they need the Sun moving; Face-on is of the
+ * orbits as circles, so it needs the Sun at rest.
+ */
+export function viewOffered(view: CameraView, pitchAU: number): boolean {
+  return (view === "faceOn") === sunAtRest(pitchAU);
+}
+
+/**
+ * The pressed view once the Sun's speed is `pitchAU`: itself while it's still
+ * offered, or else the view that takes its place, Face-on at rest and Angled
+ * moving. No view pressed stays none, so a camera the user turned keeps its angle.
+ */
+export function viewAtSpeed(view: CameraView | null, pitchAU: number): CameraView | null {
+  if (view === null || viewOffered(view, pitchAU)) return view;
+  return sunAtRest(pitchAU) ? "faceOn" : "angled";
 }
 
 export const CUSTOM_FRAME_NAME = "Custom Speed";

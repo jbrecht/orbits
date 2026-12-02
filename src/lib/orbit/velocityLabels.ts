@@ -1,5 +1,5 @@
 import type { Vec3 } from "./cameraFit";
-import { segmentTouches, type LabelBox, type ScreenDisc, type ScreenRect, type ScreenSegment } from "./labelLayout";
+import type { LabelBox, ScreenDisc, ScreenRect } from "./labelLayout";
 import type { VelocityArrow } from "./velocities";
 
 /**
@@ -20,7 +20,7 @@ const SHAFT_HALF_PX = 1;
 const RINGS = 5;
 /** Spots on each ring, either side of straight past the tip, in steps of 11.25°, all the way round. */
 const STEPS = 16;
-/** How long a nearer spot must stay clear before a label leaves the spot it holds for it, as Earth's label does. */
+/** How long a nearer spot must stay clear before a label leaves the spot it holds for it. */
 export const HOLD_SECONDS = 0.4;
 
 /**
@@ -34,6 +34,39 @@ export function clearlyNearer(own: number, other: number): boolean {
 /** The farthest a label of `height` goes from its own arrowhead: the outermost ring. */
 export function labelReach(height: number): number {
   return LABEL_GAP_PX + ((RINGS - 1) * height) / 2;
+}
+
+/** A line on screen, in CSS pixels, `r` wide either side. An `r` below 0 means it isn't on screen. */
+export interface ScreenSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  r: number;
+}
+
+/** Whether `s` comes within its `r` plus `gapPx` of the box centred on (x, y), taking the box's corners as square. */
+export function segmentTouches(s: ScreenSegment, x: number, y: number, width: number, height: number, gapPx: number): boolean {
+  if (!(s.r >= 0)) return false;
+  const hw = width / 2 + s.r + gapPx;
+  const hh = height / 2 + s.r + gapPx;
+  // The part of the segment inside the grown box, as a range of t from 0 (its start) to 1.
+  let t0 = 0;
+  let t1 = 1;
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  for (let side = 0; side < 4; side++) {
+    const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+    const q = side === 0 ? s.x1 - (x - hw) : side === 1 ? x + hw - s.x1 : side === 2 ? s.y1 - (y - hh) : y + hh - s.y1;
+    if (p === 0) {
+      if (q <= 0) return false;
+    } else if (p < 0) {
+      t0 = Math.max(t0, q / p);
+    } else {
+      t1 = Math.min(t1, q / p);
+    }
+  }
+  return t0 < t1;
 }
 
 export interface ScreenPoint {
