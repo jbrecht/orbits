@@ -24,11 +24,12 @@ const GALACTIC = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const expectSameDirection = (a: Vec3, b: Vec3) => expect(dot(a, b)).toBeCloseTo(1, 9);
 /** Every 20 ms through the intro and into its hold. */
-const STEPS = Array.from({ length: 2700 }, (_, i) => i * 0.02);
+const STEPS = Array.from({ length: 5400 }, (_, i) => i * 0.02);
+const ACT_SECONDS = INTRO_TIMES.hold - INTRO_TIMES.galaxy;
 
 describe("the intro's opening", () => {
   it("starts paused, Face-on onto the Sun at rest, with the inner planets and the first subtitle", () => {
-    const f = introAt(0.5);
+    const f = introAt(1);
     expect(f.pitchAU).toBe(0);
     expect(f.isPlaying).toBe(false);
     expect(f.showOuterPlanets).toBe(false);
@@ -37,7 +38,7 @@ describe("the intro's opening", () => {
     expect(introView(INITIAL_VIEW, f)).toMatchObject({ showInnerPlanets: true, showOuterPlanets: false, showMoon: false, showVelocities: false });
   });
 
-  it("plays from 1.5 s, reaching today's date just as the Sun starts moving", () => {
+  it("plays from 3 s, reaching today's date just as the Sun starts moving", () => {
     expect(introAt(INTRO_TIMES.play - 0.01).isPlaying).toBe(false);
     expect(introAt(INTRO_TIMES.play).isPlaying).toBe(true);
     expect(introAt(INTRO_TIMES.move - 1e-9).phase).toBeCloseTo(0, 6);
@@ -98,7 +99,7 @@ describe("the Sun's speed through the intro", () => {
 
 describe("where the bodies are through the intro", () => {
   it("starts the span over only as one act gives way to the next, never partway through one", () => {
-    const actStarts = [INTRO_TIMES.outer, INTRO_TIMES.galaxy, INTRO_TIMES.hold, INTRO_TIMES.hold + 10, INTRO_TIMES.hold + 20];
+    const actStarts = [INTRO_TIMES.outer, INTRO_TIMES.galaxy, INTRO_TIMES.hold, INTRO_TIMES.hold + ACT_SECONDS, INTRO_TIMES.hold + 2 * ACT_SECONDS];
     for (let i = 1; i < STEPS.length; i++) {
       const [before, now] = [introAt(STEPS[i - 1]), introAt(STEPS[i])];
       if (!sunAtRest(now.pitchAU)) expect(now.phase).toBeLessThan(now.spanYears);

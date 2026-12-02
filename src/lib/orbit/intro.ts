@@ -14,14 +14,14 @@ import { formatKms, PRESETS, type SkyFrameId, type ViewState } from "./view";
  *
  * It's built in acts that each start where the Sun's path starts, so playback
  * goes back to the start of the span only as one subtitle gives way to the next:
- * - Opening (0–10.5 s): the Sun at rest, Earth and the inner planets, seen
+ * - Opening (0–21 s): the Sun at rest, Earth and the inner planets, seen
  *   Face-on, paused for a moment and then going round, until the camera swings
  *   round to the Angled view.
- * - Nearby stars (10.5–20.5 s): the Sun speeds up to its speed against nearby
- *   stars, and the orbits stretch into helices.
- * - Outer planets (20.5–32.5 s): the outer planets join, the span grows from 2
+ * - Nearby stars (21–41 s): the Sun speeds up to its speed against nearby
+ *   stars, and the orbits stretch into helices, traced as the planets go.
+ * - Outer planets (41–65 s): the outer planets join, the span grows from 2
  *   to 50 years, and the camera pulls back from the inner planets to take them in.
- * - The galaxy (32.5–42.5 s): the Sun speeds up to its speed round the galaxy,
+ * - The galaxy (65–85 s): the Sun speeds up to its speed round the galaxy,
  *   turning from Hercules toward Cygnus as it does, and the helices stretch out.
  * - Then it holds there, behind the choice to watch again or explore, until
  *   the outro (`outroAt`) brings the Sun back to nearby stars.
@@ -32,7 +32,8 @@ export type SubtitleId = "picture" | "notStill" | "nearbyStars" | "outerPlanets"
 
 const LSR_PITCH = PRESETS.find((p) => p.id === "lsr")!.pitchAU;
 const GALACTIC_PITCH = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
-const REST_RATE = 0.2;
+/** Earth years a second at rest: half the app's (`REST_YEARS_PER_SECOND`), like everything else in the intro, so there's time to take it in. */
+const REST_RATE = 0.1;
 
 /** The span drawn while the Sun is at rest and moving against nearby stars, and the one the outer planets' act grows it to. */
 export const INTRO_SPAN_YEARS = 2;
@@ -41,45 +42,45 @@ export const INTRO_END_SPAN_YEARS = 50;
 /** When each thing happens, in seconds from the start. */
 export const INTRO_TIMES = {
   /** Playback starts. */
-  play: 1.5,
+  play: 3,
   /** The camera swings from Face-on to Angled. */
-  turn: [5.5, 9.5],
+  turn: [11, 19],
   /** The ecliptic's disc and its circle on the sky fade out, before the Sun moves. */
-  discFade: [9.6, 10.4],
+  discFade: [19.2, 20.8],
   /** The Sun starts moving, on today's date, at the start of its path. */
-  move: 10.5,
+  move: 21,
   /** It reaches its speed against nearby stars. */
-  lsrRamp: [10.5, 14.5],
+  lsrRamp: [21, 29],
   /** The axis and arrowhead fade in as it starts. */
-  axisFade: [10.5, 11.3],
+  axisFade: [21, 22.6],
   /** The label at the arrow's tip is shown. */
-  apexLabel: 12.3,
+  apexLabel: 24.6,
   /** The outer planets join, and playback starts the span over. */
-  outer: 20.5,
+  outer: 41,
   /** The span grows to `INTRO_END_SPAN_YEARS`. */
-  spanGrowth: [21, 30.5],
+  spanGrowth: [42, 61],
   /** The camera pulls back from the inner planets to take in every planet. */
-  zoomOut: [22.5, 31],
+  zoomOut: [45, 62],
   /** Playback starts the span over for the galaxy's act. */
-  galaxy: 32.5,
+  galaxy: 65,
   /** The Sun speeds up to its speed round the galaxy, turning as it does. */
-  galacticRamp: [33, 39],
+  galacticRamp: [66, 78],
   /** The choice between watching again and exploring appears. */
-  choice: 42,
+  choice: 84,
   /** From here the galaxy's act repeats. */
-  hold: 42.5,
+  hold: 85,
 } as const;
 
 const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
-  ["picture", 0.4, 6],
-  ["notStill", 9, 11.1],
-  ["nearbyStars", 11.5, 19.6],
-  ["outerPlanets", 21, 31.6],
-  ["galaxy", 33, 41.6],
+  ["picture", 0.8, 12],
+  ["notStill", 18, 22.2],
+  ["nearbyStars", 23, 39.2],
+  ["outerPlanets", 42, 63.2],
+  ["galaxy", 66, 83.2],
 ];
 
 /** How long the outro takes to bring the Sun back to nearby stars. */
-export const OUTRO_SECONDS = 3;
+export const OUTRO_SECONDS = 6;
 
 /** One moment of the intro: what the scene draws, where the Sun is along its path, and where the camera looks from. */
 export interface IntroFrame {
