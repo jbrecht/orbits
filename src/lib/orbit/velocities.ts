@@ -2,8 +2,8 @@ import { SUN_GLOW_RADIUS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { RADIUS_UNITS } from "./constants";
 import { sunSpeedKms } from "./physics";
-import { galactic, SOLAR_APEX_LB, toScene } from "./sky";
-import { formatKms, PRESETS, type PresetId, type SkyFrameId } from "./view";
+import { galactic, SOLAR_APEX_LB, toScene, type Sky } from "./sky";
+import { formatKms, PRESETS, type PresetId } from "./view";
 
 export const VELOCITY_IDS = ["lsr", "galactic", "localGroup", "cmb"] as const;
 export type VelocityId = (typeof VELOCITY_IDS)[number];
@@ -109,7 +109,7 @@ export interface VelocityArrow {
  * at the origin. Each starts at the edge of the Sun's glow, since the slowest
  * would otherwise lie inside the Sun, and its length past there is in proportion to its speed.
  */
-export function velocityArrows(frame: SkyFrameId): VelocityArrow[] {
+export function velocityArrows(frame: Sky): VelocityArrow[] {
   return SUN_VELOCITIES.map((v) => {
     const dir = toScene(frame, galactic(v.l, v.b));
     const length = (v.kms / FASTEST_KMS) * LONGEST_ARROW_UNITS;

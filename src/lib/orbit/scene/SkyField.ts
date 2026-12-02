@@ -5,10 +5,11 @@ import {
   STAR_SIZE_GROUPS,
   skyAxes,
   starColor,
+  type Sky,
   starIntensity,
   type StarCatalog,
 } from "../sky";
-import { sunAtRest, type SkyFrameId, type ViewState } from "../view";
+import { sunAtRest, type ViewState } from "../view";
 import type { Line2 } from "three/examples/jsm/lines/Line2.js";
 import type { Vec3 } from "../cameraFit";
 import {
@@ -66,6 +67,11 @@ export class SkyField {
     this.ecliptic.visible = sunAtRest(view.pitchAU);
   }
 
+  /** Dims the ecliptic's circle by `fade`, from 0 (gone) to 1 (as usual), for the intro to fade it out before the Sun moves. */
+  fadeEcliptic(fade: number) {
+    this.ecliptic.material.opacity = ECLIPTIC_LINE_OPACITY * fade;
+  }
+
   /** Builds the points, one set per drawn size. Called once the catalogue has loaded. */
   setCatalog(catalog: StarCatalog) {
     this.texture ??= roundStarTexture();
@@ -81,8 +87,9 @@ export class SkyField {
     }
   }
 
-  setFrame(frame: SkyFrameId) {
-    const [x, y, z] = skyAxes(frame);
+  /** Turns the sky so the scene's x axis points at `sky`'s apex. */
+  setFrame(sky: Sky) {
+    const [x, y, z] = skyAxes(sky);
     // Rows are the scene's axes in galactic coordinates, so this maps galactic directions into the scene.
     this.rotation.set(...x, 0, ...y, 0, ...z, 0, 0, 0, 0, 1);
     this.group.setRotationFromMatrix(this.rotation);

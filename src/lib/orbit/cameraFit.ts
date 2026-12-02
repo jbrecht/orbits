@@ -15,7 +15,7 @@ import {
 import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./constants";
 import { orbitsAt } from "./ephemeris";
 import { axisExtension, axisOverhang, bodyOffset, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sceneOrbits, sunX, type HelixFrame, type SceneOrbits } from "./physics";
-import { orbitalPlane, type OrbitalPlane } from "./sky";
+import { orbitalPlane, type OrbitalPlane, type Sky } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
 import { axisShown, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
 
@@ -59,10 +59,10 @@ const ARC_SAMPLES = 96;
  * looking down the path from behind, it's end-on and shows nothing, and
  * framing it would keep the nearest orbits small.
  */
-export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
+export function sceneBounds(view: ViewState, axisBehind = true, sky: Sky = view.skyFrame): Bounds {
   const atRest = sunAtRest(view.pitchAU);
   const frame = helixFrame(view.pitchAU, view.spanYears);
-  const plane = orbitalPlane(view.skyFrame);
+  const plane = orbitalPlane(sky);
   const xReach = atRest ? restAxisReach(view) : frame.totalLength / 2 + axisOverhang(frame.totalLength);
   const xMin = axisBehind ? -xReach : frame.xStart;
   const axis = axisShown(view);
@@ -105,7 +105,7 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   if (!atRest) {
     for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane, orbits.earth.centre);
   } else {
-    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(view.skyFrame) : []) {
+    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(sky) : []) {
       addPoint(bounds, points, tip, headLength * ARROWHEAD_RADIUS, "arrow");
       addPoint(bounds, points, tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH) as Vec3, 0, "label");
     }
@@ -120,8 +120,8 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
  * visible path with the room its body needs: what `sceneBounds` samples, less
  * the axis, the labels' anchors, Earth's moving ring, the ecliptic's disc and the velocity arrows.
  */
-export function bodyPoints(view: ViewState): FitPoint[] {
-  return sceneBounds(view).points!.filter((q) => q.on === "sun" || q.on === "path");
+export function bodyPoints(view: ViewState, sky: Sky = view.skyFrame): FitPoint[] {
+  return sceneBounds(view, true, sky).points!.filter((q) => q.on === "sun" || q.on === "path");
 }
 
 /** Earth's moving ring, around `centre` from the Sun at `x`: Earth's orbit's centre. */

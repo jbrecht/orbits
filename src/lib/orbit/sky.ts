@@ -1,5 +1,5 @@
 import type { Vec3 } from "./cameraFit";
-import type { SkyFrameId } from "./view";
+import { PRESETS, type SkyFrameId } from "./view";
 
 /** The stars in `public/stars.bin` (built by `scripts/build-stars.mjs`), brightest first. */
 export interface StarCatalog {
@@ -102,20 +102,38 @@ export const APEX_LABELS: Record<SkyFrameId, string> = {
 const NORTH_GALACTIC_POLE: Vec3 = [0, 0, 1];
 
 /**
+ * Which way the sky is turned: to a frame's apex, or to any direction the Sun
+ * heads in (in galactic coordinates, a unit vector), as while the intro turns
+ * it from one frame's apex to the other's.
+ */
+export type Sky = SkyFrameId | Vec3;
+
+/** Where the Sun heads against `sky`, in galactic coordinates. */
+export function apexOf(sky: Sky): Vec3 {
+  return typeof sky === "string" ? SOLAR_APEX[sky] : sky;
+}
+
+/**
  * The scene's x, y and z axes in galactic coordinates, so the sky can be turned
- * to match: x (the Sun's path) points at the frame's apex and y (up) as close
+ * to match: x (the Sun's path) points at the apex and y (up) as close
  * to the north galactic pole as it can.
  */
-export function skyAxes(frame: SkyFrameId): [Vec3, Vec3, Vec3] {
-  const x = SOLAR_APEX[frame];
+export function skyAxes(sky: Sky): [Vec3, Vec3, Vec3] {
+  const x = apexOf(sky);
   const along = dot(NORTH_GALACTIC_POLE, x);
   const y = normalize(NORTH_GALACTIC_POLE.map((v, i) => v - along * x[i]) as Vec3);
   return [x, y, cross(x, y)];
 }
 
-/** A direction in galactic coordinates as it lies in the scene, with the sky turned by `skyAxes(frame)`. */
-export function toScene(frame: SkyFrameId, g: Vec3): Vec3 {
-  return skyAxes(frame).map((axis) => dot(axis, g)) as Vec3;
+/** A direction in galactic coordinates as it lies in the scene, with the sky turned by `skyAxes(sky)`. */
+export function toScene(sky: Sky, g: Vec3): Vec3 {
+  return skyAxes(sky).map((axis) => dot(axis, g)) as Vec3;
+}
+
+/** A direction in the scene, with the sky turned by `skyAxes(sky)`, in galactic coordinates: `toScene` undone. */
+export function fromScene(sky: Sky, v: Vec3): Vec3 {
+  const [x, y, z] = skyAxes(sky);
+  return [0, 1, 2].map((k) => v[0] * x[k] + v[1] * y[k] + v[2] * z[k]) as Vec3;
 }
 
 /** The ecliptic's north pole and the north celestial pole, in galactic coordinates (J2000). */
@@ -141,14 +159,68 @@ export const ECLIPTIC: OrbitalPlane = {
   normal: ECLIPTIC_NORTH_POLE,
 };
 
-/** The ecliptic as placed against the sky `skyAxes(frame)` turns to. */
-export function orbitalPlane(frame: SkyFrameId): OrbitalPlane {
-  return { u: toScene(frame, ECLIPTIC.u), v: toScene(frame, ECLIPTIC.v), normal: toScene(frame, ECLIPTIC.normal) };
+/** The ecliptic as placed against the sky `skyAxes(sky)` turns to. */
+export function orbitalPlane(sky: Sky): OrbitalPlane {
+  return { u: toScene(sky, ECLIPTIC.u), v: toScene(sky, ECLIPTIC.v), normal: toScene(sky, ECLIPTIC.normal) };
 }
 
 /** How far the orbits lean from perpendicular to the Sun's path, in degrees. */
-export function orbitTiltDeg(frame: SkyFrameId): number {
-  return (Math.acos(orbitalPlane(frame).normal[0]) * 180) / Math.PI;
+export function orbitTiltDeg(sky: Sky): number {
+  return (Math.acos(orbitalPlane(sky).normal[0]) * 180) / Math.PI;
+}
+
+/** The Sun's velocity against nearby stars and against the galaxy's centre, in AU a year along galactic x, y and z. */
+function frameVelocity(frame: SkyFrameId): Vec3 {
+  const pitch = PRESETS.find((p) => p.id === frame)!.pitchAU;
+  return SOLAR_APEX[frame].map((c) => c * pitch) as Vec3;
+}
+
+/**
+ * The Sun's velocity a share `s` of the way from its velocity against nearby
+ * stars (0) to its velocity against the galaxy's centre (1): their weighted
+ * sum, so its speed and direction change together, and each step between is
+ * its velocity against an observer moving at `s` of the difference. Its speed
+ * rises steadily from one frame's to the other's, but most of the 40° turn
+ * comes early, while it's still slow.
+ */
+export function blendedVelocity(s: number): { apex: Vec3; pitchAU: number } {
+  const a = frameVelocity("lsr");
+  const b = frameVelocity("galactic");
+  const v = a.map((c, i) => c + (b[i] - c) * s) as Vec3;
+  const pitchAU = Math.hypot(...v);
+  return { apex: v.map((c) => c / pitchAU) as Vec3, pitchAU };
+}
+
+/** The share `s` of the blend (see `blendedVelocity`) at which the Sun moves at `pitchAU`, between the two frames' speeds. */
+export function blendForPitch(pitchAU: number): number {
+  const a = frameVelocity("lsr");
+  const d = frameVelocity("galactic").map((c, i) => c - a[i]) as Vec3;
+  // |a + s·d|² = pitch², for the root in [0, 1].
+  const qa = dot(d, d);
+  const qb = 2 * dot(a, d);
+  const qc = dot(a, a) - pitchAU * pitchAU;
+  const s = (-qb + Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+  return Math.min(1, Math.max(0, s));
+}
+
+/** How much of the turn from nearby stars' apex to the galaxy's `apex` has made, from 0 to 1. */
+export function turnShare(apex: Vec3): number {
+  const full = angleBetween(SOLAR_APEX.lsr, SOLAR_APEX.galactic);
+  return Math.min(1, angleBetween(SOLAR_APEX.lsr, apex) / full);
+}
+
+/** The angle between two unit vectors, in radians. */
+export function angleBetween(a: Vec3, b: Vec3): number {
+  return Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
+}
+
+/** The unit vector a share `t` of the way along the great circle from unit vector `a` to `b`. */
+export function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
+  const angle = angleBetween(a, b);
+  if (angle < 1e-9) return [...a];
+  const wa = Math.sin((1 - t) * angle) / Math.sin(angle);
+  const wb = Math.sin(t * angle) / Math.sin(angle);
+  return normalize([a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb]);
 }
 
 // Declarations, not arrow functions, so the constants above can call them.
