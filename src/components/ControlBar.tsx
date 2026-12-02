@@ -23,7 +23,7 @@ const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[
   { id: "angled", label: "Angled", does: "the starting view", keys: [SHORTCUT_KEYS.angledView, SHORTCUT_KEYS.resetView] },
   { id: "alongPath", label: "Along Path", does: "look down the Sun’s path", keys: [SHORTCUT_KEYS.pathView] },
   { id: "side", label: "Side", does: "look across the Sun’s path", keys: [SHORTCUT_KEYS.sideView] },
-  { id: "faceOn", label: "Face-on", does: "look straight down onto the orbits’ plane", keys: [SHORTCUT_KEYS.faceOnView] },
+  { id: "faceOn", label: "Face-on", does: "look straight down onto the ecliptic", keys: [SHORTCUT_KEYS.faceOnView] },
 ];
 
 interface ControlBarProps {

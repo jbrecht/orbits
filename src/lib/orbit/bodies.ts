@@ -7,8 +7,6 @@ export interface PlanetConfig {
   name: string;
   symbol: string;
   group: PlanetGroup;
-  /** Semi-major axis. */
-  radiusAU: number;
   /** Orbital period in Earth (sidereal) years, from the rate of its mean longitude. */
   periodYr: number;
   sphereRadius: number;
@@ -35,17 +33,17 @@ export type BodyId = "sun" | "earth" | "moon" | PlanetId;
  * Earth's pitch × its period.
  */
 export const PLANETS: readonly PlanetConfig[] = [
-  { id: "mercury", name: "Mercury", symbol: "☿", group: "inner", radiusAU: 0.387, periodYr: periodFromRate("mercury"), sphereRadius: 0.3, pathWidthPx: 1.6, color: 0xa8a29e, emissive: 0x57534e },
-  { id: "venus", name: "Venus", symbol: "♀", group: "inner", radiusAU: 0.723, periodYr: periodFromRate("venus"), sphereRadius: 0.43, pathWidthPx: 2, color: 0xfde68a, emissive: 0xb45309 },
-  { id: "mars", name: "Mars", symbol: "♂", group: "inner", radiusAU: 1.524, periodYr: periodFromRate("mars"), sphereRadius: 0.36, pathWidthPx: 1.8, color: 0xf87171, emissive: 0x991b1b },
-  { id: "jupiter", name: "Jupiter", symbol: "♃", group: "outer", radiusAU: 5.204, periodYr: periodFromRate("jupiter"), sphereRadius: 0.92, pathWidthPx: 2.8, color: 0xfb923c, emissive: 0x9a3412 },
-  { id: "saturn", name: "Saturn", symbol: "♄", group: "outer", radiusAU: 9.582, periodYr: periodFromRate("saturn"), sphereRadius: 0.78, pathWidthPx: 2.6, color: 0xfcd34d, emissive: 0x92400e },
-  { id: "uranus", name: "Uranus", symbol: "♅", group: "outer", radiusAU: 19.201, periodYr: periodFromRate("uranus"), sphereRadius: 0.62, pathWidthPx: 2.4, color: 0x5eead4, emissive: 0x115e59 },
-  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", radiusAU: 30.047, periodYr: periodFromRate("neptune"), sphereRadius: 0.6, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
+  { id: "mercury", name: "Mercury", symbol: "☿", group: "inner", periodYr: periodFromRate("mercury"), sphereRadius: 0.3, pathWidthPx: 1.6, color: 0xa8a29e, emissive: 0x57534e },
+  { id: "venus", name: "Venus", symbol: "♀", group: "inner", periodYr: periodFromRate("venus"), sphereRadius: 0.43, pathWidthPx: 2, color: 0xfde68a, emissive: 0xb45309 },
+  { id: "mars", name: "Mars", symbol: "♂", group: "inner", periodYr: periodFromRate("mars"), sphereRadius: 0.36, pathWidthPx: 1.8, color: 0xf87171, emissive: 0x991b1b },
+  { id: "jupiter", name: "Jupiter", symbol: "♃", group: "outer", periodYr: periodFromRate("jupiter"), sphereRadius: 0.92, pathWidthPx: 2.8, color: 0xfb923c, emissive: 0x9a3412 },
+  { id: "saturn", name: "Saturn", symbol: "♄", group: "outer", periodYr: periodFromRate("saturn"), sphereRadius: 0.78, pathWidthPx: 2.6, color: 0xfcd34d, emissive: 0x92400e },
+  { id: "uranus", name: "Uranus", symbol: "♅", group: "outer", periodYr: periodFromRate("uranus"), sphereRadius: 0.62, pathWidthPx: 2.4, color: 0x5eead4, emissive: 0x115e59 },
+  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.6, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
 ];
 
 /** The Sun's sphere and glow, Earth's sphere and glow and the Moon's sphere, in world units. */
-export const SUN_SPHERE_RADIUS = 0.95;
+export const SUN_SPHERE_RADIUS = 0.8;
 export const SUN_GLOW_RADIUS = 1.55;
 export const EARTH_SPHERE_RADIUS = 0.46;
 export const EARTH_GLOW_RADIUS = 0.62;
