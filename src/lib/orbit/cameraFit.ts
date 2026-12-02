@@ -116,6 +116,22 @@ export function sceneBounds(view: ViewState, axisBehind = true, sky: Sky = view.
 }
 
 /**
+ * The box round the paths traced over their first `years` (and the axis, labels
+ * and ring that go with them), where they lie along the whole span's helix: the
+ * box `sceneBounds` makes for a span that long, moved back to the span's start.
+ * For the intro's camera to frame what's been traced so far.
+ */
+export function tracedBounds(view: ViewState, years: number, sky: Sky = view.skyFrame): Bounds {
+  const traced = sceneBounds({ ...view, spanYears: years }, true, sky);
+  const dx = helixFrame(view.pitchAU, view.spanYears).xStart - helixFrame(view.pitchAU, years).xStart;
+  return {
+    min: [traced.min[0] + dx, traced.min[1], traced.min[2]],
+    max: [traced.max[0] + dx, traced.max[1], traced.max[2]],
+    points: traced.points!.map((q) => ({ ...q, p: [q.p[0] + dx, q.p[1], q.p[2]] })),
+  };
+}
+
+/**
  * Points on the Sun's sphere where its path starts and ends, and on each
  * visible path with the room its body needs: what `sceneBounds` samples, less
  * the axis, the labels' anchors, Earth's moving ring, the ecliptic's disc and the velocity arrows.

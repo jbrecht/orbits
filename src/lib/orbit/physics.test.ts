@@ -545,3 +545,17 @@ describe("trailSegments", () => {
     expect(trailSegments(57, 1, 360, true)).toBe(360);
   });
 });
+
+describe("carryPhase from before the span's start", () => {
+  it("goes back to today for a moving Sun, as a date past the span does", () => {
+    expect(carryPhase(-1.1, { pitchAU: 4.11, spanYears: 2 })).toBe(0);
+    expect(carryPhase(-1.1, { pitchAU: 0, spanYears: 2 })).toBe(-1.1);
+  });
+});
+
+describe("trailSegments at the span's edges", () => {
+  it("draws none before the span's start and no more than the path past its end", () => {
+    expect(trailSegments(-1, 2, 360, false)).toBe(0);
+    expect(trailSegments(2.5, 2, 360, false)).toBe(360);
+  });
+});

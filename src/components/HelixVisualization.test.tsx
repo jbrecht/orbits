@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import { INTRO_SEEN_KEY, SUBTITLE_TEXT } from "@/lib/orbit/intro";
+import { SUBTITLE_TEXT } from "@/lib/orbit/intro";
+import { INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
 import type { IntroCue, SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
 import type { ViewState } from "@/lib/orbit/view";
 
@@ -96,9 +97,12 @@ describe("the date drawn", () => {
 });
 
 describe("apex label", () => {
-  it("is kept clear of the info panel and the Help button", async () => {
+  it("is kept clear of the info panel, the Help button and what the intro puts in its place", async () => {
     await renderPage();
-    expect(scene.overlays.obstacles).toEqual([screen.getByRole("banner"), screen.getByRole("button", { name: "Help" })]);
+    const [info, help, corner] = scene.overlays.obstacles!;
+    expect([info, help]).toEqual([screen.getByRole("banner"), screen.getByRole("button", { name: "Help" })]);
+    // Empty until an intro puts Skip intro there.
+    expect(corner!.childElementCount).toBe(0);
   });
 });
 
@@ -510,7 +514,7 @@ describe("the intro", () => {
     await renderPage(options);
   }
   const cueScene = (cue: Partial<IntroCue>) =>
-    act(() => scene.overlays.onIntroCue!({ subtitle: null, choice: false, skyFrame: "lsr", ...cue }));
+    act(() => scene.overlays.onIntroCue!({ subtitle: null, choice: false, skyFrame: "lsr", showControls: false, ...cue }));
   const skipButton = () => screen.queryByRole("button", { name: /Skip intro/ });
 
   afterEach(() => {
@@ -549,11 +553,11 @@ describe("the intro", () => {
     expect(document.querySelector("[aria-live=polite]")!.textContent).toBe("");
   });
 
-  it("skips with Escape to every planet over 50 years at nearby stars, Angled, and remembers it was seen", async () => {
+  it("skips with Escape to every planet over 2 years at nearby stars, Angled, and remembers it was seen", async () => {
     await firstVisit();
     press("Escape");
     expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith();
-    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 50, showInnerPlanets: true, showOuterPlanets: true });
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showInnerPlanets: true, showOuterPlanets: true });
     expectFitAfterUpdate("angled");
     expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
     expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
@@ -568,12 +572,56 @@ describe("the intro", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
     expect(scene.exploreIntro).toHaveBeenCalledOnce();
     expect(scene.endIntro).not.toHaveBeenCalled();
-    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 50, showOuterPlanets: true });
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showOuterPlanets: true });
     expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
     expect(document.querySelector("footer")!.inert).toBe(true);
+    // The controls stay hidden until the outro's last second.
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(true);
+    cueScene({ showControls: true });
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
     act(() => scene.overlays.onIntroEnd!());
     expect(document.querySelector("footer")!.inert).toBe(false);
     expect(screen.getByRole("img").getAttribute("aria-label")).not.toMatch(/introduction/);
+    expect(document.activeElement).toBe(playButton());
+  });
+
+  it("explores with Escape at the choice, and Escape does nothing more during the outro", async () => {
+    await firstVisit();
+    cueScene({ choice: true });
+    press("Escape");
+    expect(scene.exploreIntro).toHaveBeenCalledOnce();
+    expect(scene.endIntro).not.toHaveBeenCalled();
+    press("Escape");
+    expect(scene.exploreIntro).toHaveBeenCalledOnce();
+    expect(scene.endIntro).not.toHaveBeenCalled();
+  });
+
+  it("names, at the arrow's tip, the frame the intro has turned to", async () => {
+    await firstVisit();
+    cueScene({ skyFrame: "galactic" });
+    expect(screen.getByText(/Toward Cygnus/)).toBeTruthy();
+  });
+
+  it("offers Watch the intro only when it can play", async () => {
+    await firstVisit();
+    press("?");
+    expect(screen.queryByRole("button", { name: "Watch the intro" })).toBeNull();
+    cleanup();
+    document.documentElement.removeAttribute("data-intro");
+    await renderPage({ webgl: false });
+    press("?");
+    expect(screen.queryByRole("button", { name: "Watch the intro" })).toBeNull();
+  });
+
+  it("calls a replay off when it's skipped during the fade before it starts", async () => {
+    vi.useFakeTimers();
+    await firstVisit();
+    cueScene({ choice: true });
+    fireEvent.click(screen.getByRole("button", { name: "Watch again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
+    act(() => vi.advanceTimersByTime(300));
+    expect(scene.playIntro).toHaveBeenCalledOnce();
+    expect(scene.exploreIntro).toHaveBeenCalledOnce();
   });
 
   it("pauses with Space and while Help is open, and ignores the other shortcuts", async () => {
@@ -591,10 +639,12 @@ describe("the intro", () => {
     expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
   });
 
-  it("plays again from Help, and Skip gives back the user's own view and camera", async () => {
+  /** Plays the intro again from Help, past the fade before it starts, with the user at Galactic and Side pressed. */
+  async function replayFromHelp() {
     vi.useFakeTimers();
     await renderPage();
     fireEvent.click(viewButton("Galactic Orbit"));
+    fireEvent.click(viewButton("Side"));
     const own = lastView();
     press("?");
     fireEvent.click(screen.getByRole("button", { name: "Watch the intro" }));
@@ -603,11 +653,29 @@ describe("the intro", () => {
     expect(scene.playIntro).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(300));
     expect(scene.playIntro).toHaveBeenCalledOnce();
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(true);
     expect(document.activeElement).toBe(skipButton());
+    return own;
+  }
+
+  it("plays again from Help, and Skip gives back the user's own view, camera and pressed view", async () => {
+    const own = await replayFromHelp();
     fireEvent.click(skipButton()!);
     expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith({ restoreCamera: true });
     expect(lastView()).toBe(own);
-    expect(pressedViews()).toEqual(["Angled"]);
+    expect(pressedViews()).toEqual(["Side"]);
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Help" }));
+  });
+
+  it("gives back the user's own view after a replay's Start exploring too, without the outro", async () => {
+    const own = await replayFromHelp();
+    cueScene({ choice: true });
+    fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
+    expect(scene.exploreIntro).not.toHaveBeenCalled();
+    expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith({ restoreCamera: true });
+    expect(lastView()).toBe(own);
+    expect(pressedViews()).toEqual(["Side"]);
   });
 
   it("starts again from Watch again", async () => {

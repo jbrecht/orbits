@@ -23,13 +23,15 @@ import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
 import {
-  INTRO_END_SPAN_YEARS,
+  INTRO_SPAN_YEARS,
+  TRACK_MIN_YEARS,
   anglesFrom,
   introAt,
   introView,
   outroAt,
   type SubtitleId,
 } from "../intro";
+import { tracedBounds, type Bounds } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
@@ -76,9 +78,9 @@ import {
   viewAngles,
   viewBounds,
   type CameraAngles,
+  type CameraState,
   type CameraView,
   type FitWindow,
-  type Placement,
 } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
 import {
@@ -139,6 +141,8 @@ export interface IntroCue {
   choice: boolean;
   /** The frame the arrow's label names. */
   skyFrame: SkyFrameId;
+  /** The outro is nearly done: the controls can come back. */
+  showControls: boolean;
 }
 
 /** The intro as it plays: its clock, the view it started from, and where the camera was, to go back to. */
@@ -148,8 +152,12 @@ interface IntroRun {
   base: ViewState;
   /** Seconds into the outro, once Start exploring was pressed. */
   outro: number | null;
-  restore: { placement: Placement; belowPanels: boolean };
+  /** The camera, fog and date as they were before, for a replay to give back. */
+  restore: { camera: CameraState; belowPanels: boolean; fog: number; phase: number };
   cue: string;
+  /** Whether the last frame's two fits kept below the panels at the top, to tell when one leaps. */
+  innerBelow: boolean | null;
+  allBelow: boolean | null;
 }
 
 /** A body's path, drawn while the Sun moves only as far as its body has gone: `segments` evenly in time over `years`. */
@@ -289,8 +297,9 @@ export class OrbitScene {
   /** The paths, as last built, for `drawTrails`. */
   private trails: Trail[] = [];
   private readonly fades = { disc: 1, axis: 1 };
-  /** Whether the arrow's label may show: the intro hides it until the Sun has got going, and while it turns. */
-  private apexLabelAllowed = true;
+  /** How much the body labels and the arrow's label show: the intro shows them for each shot's first seconds; 1 outside it. */
+  private labelFade = 1;
+  private apexFade = 1;
   /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
   private readonly earthOffset: Vec3 = [0, 0, 0];
   private readonly moonOffset: Vec3 = [0, 0, 0];
@@ -491,8 +500,13 @@ export class OrbitScene {
    * `exploreIntro` starts ends it. Views `update` is given meanwhile wait until then.
    */
   playIntro() {
-    const restore = this.intro?.restore ?? { placement: this.controls.placement(), belowPanels: this.belowPanels };
-    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "" };
+    const restore = this.intro?.restore ?? {
+      camera: this.controls.saveState(),
+      belowPanels: this.belowPanels,
+      fog: this.fog.density,
+      phase: this.phase,
+    };
+    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "", innerBelow: null, allBelow: null };
     this.controls.setInputEnabled(false);
     this.stepIntro(0, true);
     this.render();
@@ -509,9 +523,10 @@ export class OrbitScene {
   }
 
   /**
-   * Ends the intro at once and draws the page's view, with the camera where it
-   * was before the intro when `restoreCamera` is set, or else where it was left
-   * for the page to fit.
+   * Ends the intro at once and draws the page's view. With `restoreCamera` (a
+   * replay), the camera, fog and date go back to how they were before it;
+   * otherwise the camera is left for the page to fit, and the date carries on
+   * from the intro's (from today, if that was before the span's start).
    */
   endIntro({ restoreCamera = false }: { restoreCamera?: boolean } = {}) {
     const intro = this.intro;
@@ -519,15 +534,17 @@ export class OrbitScene {
     this.intro = null;
     this.controls.stopFollowing();
     this.controls.setInputEnabled(true);
-    this.apexLabelAllowed = true;
+    this.labelFade = 1;
+    this.apexFade = 1;
     this.fades.disc = 1;
     this.fades.axis = 1;
+    if (restoreCamera) this.phase = intro.restore.phase;
     this.applyView(this.pageView, this.pageView.skyFrame);
     this.applyFades();
     if (restoreCamera) {
       this.belowPanels = intro.restore.belowPanels;
-      this.controls.place(intro.restore.placement);
-      this.thinFog(intro.restore.placement.radius);
+      this.controls.restoreState(intro.restore.camera);
+      this.fog.density = intro.restore.fog;
     }
   }
 
@@ -567,38 +584,43 @@ export class OrbitScene {
     const intro = this.intro!;
     const step = intro.paused ? 0 : dt;
     const wasAtRest = sunAtRest(this.view.pitchAU);
-    let view: ViewState, sky: Sky, look: Vec3, zoom: number, phase: number;
+    const lastPhase = this.phase;
+    let view: ViewState, sky: Sky, look: Vec3, zoom: number, track: boolean, phase: number;
     let cue: IntroCue;
     if (intro.outro !== null) {
       intro.outro += step;
       const o = outroAt(intro.outro, playbackRate(this.pageView));
-      view = introView(intro.base, { pitchAU: o.pitchAU, spanYears: INTRO_END_SPAN_YEARS, showOuterPlanets: true, isPlaying: true, skyFrame: o.skyFrame });
-      ({ sky, look } = o);
-      zoom = 1;
-      phase = (this.phase + o.rate * step) % INTRO_END_SPAN_YEARS;
-      this.fades.disc = 0;
-      this.fades.axis = 1;
-      this.apexLabelAllowed = typeof sky === "string";
-      cue = { subtitle: null, choice: false, skyFrame: o.skyFrame };
       if (o.done) {
         this.finishOutro();
         return;
       }
+      view = introView(intro.base, { pitchAU: o.pitchAU, spanYears: INTRO_SPAN_YEARS, isPlaying: true, skyFrame: o.skyFrame });
+      ({ sky, look, phase } = o);
+      zoom = 1;
+      track = false;
+      this.fades.disc = 0;
+      this.fades.axis = 1;
+      this.labelFade = o.labels;
+      this.apexFade = typeof sky === "string" ? o.labels : 0;
+      cue = { subtitle: null, choice: false, skyFrame: o.skyFrame, showControls: o.showControls };
     } else {
       intro.t += step;
       const f = introAt(intro.t);
       view = introView(intro.base, f);
-      ({ sky, look, zoom, phase } = f);
+      ({ sky, look, zoom, track, phase } = f);
       this.fades.disc = f.discFade;
       this.fades.axis = f.axisFade;
-      this.apexLabelAllowed = f.apexLabel;
-      cue = { subtitle: f.subtitle, choice: f.choice, skyFrame: f.skyFrame };
+      this.labelFade = f.labels;
+      this.apexFade = f.apexLabel;
+      cue = { subtitle: f.subtitle, choice: f.choice, skyFrame: f.skyFrame, showControls: false };
     }
     this.applyView(view, sky);
     this.phase = phase;
     this.applyFades();
-    this.frameIntro(anglesFrom(look), zoom, dt, snap, wasAtRest !== sunAtRest(view.pitchAU));
-    const key = `${cue.subtitle}|${cue.choice}|${cue.skyFrame}`;
+    // The Sun starting to move, or playback starting the span over, changes what's framed at once.
+    const leapt = wasAtRest !== sunAtRest(view.pitchAU) || (!sunAtRest(view.pitchAU) && phase < lastPhase);
+    this.frameIntro(anglesFrom(look), zoom, track, step, snap, leapt);
+    const key = `${cue.subtitle}|${cue.choice}|${cue.skyFrame}|${cue.showControls}`;
     if (key !== intro.cue) {
       intro.cue = key;
       this.overlays.onIntroCue?.(cue);
@@ -613,31 +635,38 @@ export class OrbitScene {
   }
 
   /**
-   * Fits what's drawn from `angles`: everything, or, a share `1 − zoom` of the
-   * way, the inner planets alone, so the camera pulls back to the outer planets
-   * as `zoom` rises. Follows that fit, gliding out the jump when the Sun starts
-   * moving (what's framed changes from the ecliptic's disc to the axis) or the
-   * fit moves below the panels at the top, or out of it.
+   * Fits what's drawn from `angles`: everything (or, with `track`, only what's
+   * been traced so far), or, a share `1 − zoom` of the way, the inner planets
+   * alone, so the camera closes in on them and pulls back out as `zoom` falls
+   * and rises. Follows that fit over `dt`, gliding out the jump when what's
+   * framed `leapt` (the Sun started moving, or playback started the span over)
+   * or either fit moved below the panels at the top, or out of it.
    */
-  private frameIntro(angles: CameraAngles, zoom: number, dt: number, snap: boolean, startedMoving: boolean) {
+  private frameIntro(angles: CameraAngles, zoom: number, track: boolean, dt: number, snap: boolean, leapt: boolean) {
+    const intro = this.intro!;
     const before = this.controls.placement();
     const area = this.fitWindow();
-    const fit = (view: ViewState) => {
-      const { belowPanels } = this.controls.fitInWindow(viewBounds(view, "angled", this.orientation), area, angles);
+    const fit = (bounds: Bounds) => {
+      const { belowPanels } = this.controls.fitInWindow(bounds, area, angles);
       return { placement: this.controls.placement(), belowPanels };
     };
+    const bounds = (view: ViewState) =>
+      track ? tracedBounds(view, Math.max(this.phase, TRACK_MIN_YEARS), this.orientation) : viewBounds(view, "angled", this.orientation);
     // The inner planets' fit first: the last fit sets the far plane, and everything's reaches farther.
-    const inner = zoom < 1 ? fit({ ...this.view, showOuterPlanets: false }) : null;
-    const all = zoom > 0 || !inner ? fit(this.view) : inner;
+    const inner = zoom < 1 ? fit(bounds({ ...this.view, showOuterPlanets: false })) : null;
+    const all = zoom > 0 || !inner ? fit(bounds(this.view)) : inner;
     const goal = inner ? lerpPlacement(inner.placement, all.placement, zoom) : all.placement;
-    const belowPanels = (zoom < 0.5 && inner ? inner : all).belowPanels;
-    const jumped = startedMoving || belowPanels !== this.belowPanels;
-    this.belowPanels = belowPanels;
+    const flipped =
+      (inner !== null && intro.innerBelow !== null && inner.belowPanels !== intro.innerBelow) ||
+      (intro.allBelow !== null && all.belowPanels !== intro.allBelow);
+    intro.innerBelow = inner?.belowPanels ?? null;
+    intro.allBelow = all.belowPanels;
+    this.belowPanels = (zoom < 0.5 && inner ? inner : all).belowPanels;
     if (snap) {
       this.controls.stopFollowing();
       this.controls.place(goal);
     } else {
-      this.controls.follow(goal, dt, jumped ? before : undefined);
+      this.controls.follow(goal, dt, leapt || flipped ? before : undefined);
     }
     this.thinFog(goal.radius);
   }
@@ -647,7 +676,12 @@ export class OrbitScene {
     for (const { material, opacity, by } of this.fading) {
       const fade = this.fades[by];
       material.opacity = opacity * fade;
-      material.transparent = opacity * fade < 1;
+      const transparent = opacity * fade < 1;
+      // Whether a material is opaque is compiled into its shader.
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
+        material.needsUpdate = true;
+      }
     }
     this.sky.fadeEcliptic(this.fades.disc);
   }
@@ -1054,7 +1088,7 @@ export class OrbitScene {
     const slot = this.apexSlot;
     if (!slot) return;
     const arrow = this.arrowOnScreen([this.arrowTipX, 0, 0], X_AXIS, this.arrowSize, this.arrowSize * ARROWHEAD_RADIUS);
-    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.apexLabelAllowed, this.obstacleRects);
+    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.apexFade > 0, this.obstacleRects);
   }
 
   /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun's glow on screen to see which way it points. */
@@ -1166,7 +1200,8 @@ export class OrbitScene {
       const { el, faded, x, y } = slot;
       // A velocity label is placed clear of the labels that would fade it, so one faded all the same is hidden.
       const shown = slot.shown && !(faded && this.velocitySlotSet.has(slot));
-      el.style.opacity = !shown ? "0" : faded ? String(FADED_LABEL_OPACITY) : "1";
+      const fade = slot === this.apexSlot ? this.apexFade : this.velocitySlotSet.has(slot) ? 1 : this.labelFade;
+      el.style.opacity = !shown ? "0" : String((faded ? FADED_LABEL_OPACITY : 1) * fade);
       if (!shown) continue;
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;

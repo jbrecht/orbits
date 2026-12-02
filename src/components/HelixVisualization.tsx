@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { BodyId } from "@/lib/orbit/bodies";
-import { INTRO_SEEN_KEY, introEndView } from "@/lib/orbit/intro";
+import { introEndView } from "@/lib/orbit/intro";
+import { INTRO_ATTRIBUTE, INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene, type IntroCue } from "@/lib/orbit/scene/OrbitScene";
@@ -22,7 +23,7 @@ import { BodyLabels } from "./BodyLabels";
 import { ControlBar, type ToggleKey } from "./ControlBar";
 import { HelpDialog } from "./HelpDialog";
 import { InfoPanel } from "./InfoPanel";
-import { IntroOverlay } from "./IntroOverlay";
+import { IntroCorner, IntroOverlay } from "./IntroOverlay";
 
 let webgl2Support: boolean | undefined;
 
@@ -65,11 +66,11 @@ function subscribeReducedMotion(onChange: () => void) {
 const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
 
 /**
- * Set on <html> while the intro plays, which hides the control bar, the Help
- * button and the info panel's hints. On a first visit the script in
- * `layout.tsx` sets it before the page paints, so the controls never flash up.
+ * While the intro plays, `INTRO_ATTRIBUTE` on <html> hides the control bar, the
+ * Help button and the info panel's hints, and shows the intro's keys in their
+ * place. On a first visit the script in `layout.tsx` sets it before the page
+ * paints, so the controls never flash up.
  */
-const INTRO_ATTRIBUTE = "data-intro";
 const setIntroAttribute = (on: boolean) => document.documentElement.toggleAttribute(INTRO_ATTRIBUTE, on);
 
 let firstVisit: boolean | undefined;
@@ -124,7 +125,7 @@ export function HelixVisualization() {
   // Unset until the first visit's intro ends or the user starts one from Help.
   const [introChoice, setIntro] = useState<IntroState | null | undefined>(undefined);
   const intro = introChoice === undefined ? (firstLoad && webglAvailable ? FIRST_VISIT : null) : introChoice;
-  const [cue, setCue] = useState<IntroCue>({ subtitle: null, choice: false, skyFrame: "lsr" });
+  const [cue, setCue] = useState<IntroCue>({ subtitle: null, choice: false, skyFrame: "lsr", showControls: false });
   // Paused with Space; Help open pauses it too.
   const [introPaused, setIntroPaused] = useState(false);
   // The scene fading out to start the intro again, or in once it has.
@@ -140,6 +141,12 @@ export function HelixVisualization() {
   const infoRef = useRef<HTMLElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const appliedFit = useRef<FitRequest | null>(null);
+  // Where Skip intro and the paused note sit, measured as an obstacle like the Help button it stands in for.
+  const introCornerRef = useRef<HTMLDivElement>(null);
+  // The fade before the intro starts again, so ending it meanwhile can call the start off.
+  const startTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Where focus goes once the intro has ended and its buttons are gone.
+  const focusAfterIntro = useRef<"play" | "help" | null>(null);
 
   useEffect(() => {
     if (!supportsWebGL2()) {
@@ -151,7 +158,7 @@ export function HelixVisualization() {
       drawnDate: drawnDateRef.current,
       apexLabel: apexRef.current,
       velocityLabels: velocityLabelsRef.current,
-      obstacles: [infoRef.current, helpButtonRef.current],
+      obstacles: [infoRef.current, helpButtonRef.current, introCornerRef.current],
       onOrbit: () => setCameraView(null),
       onIntroCue: setCue,
       onIntroEnd: () => setIntro(null),
@@ -160,6 +167,7 @@ export function HelixVisualization() {
     // The script in layout.tsx decided before the page painted: a first visit, without reduced motion.
     if (isFirstVisit()) scene.playIntro();
     return () => {
+      if (startTimer.current) clearTimeout(startTimer.current);
       scene.dispose();
       sceneRef.current = null;
     };
@@ -176,9 +184,24 @@ export function HelixVisualization() {
     }
   }, [view, fitRequest]);
 
+  // Re-sent when an intro starts, since starting one plays it.
   useEffect(() => {
     sceneRef.current?.setIntroPaused(introPaused || helpOpenedBy !== null);
-  }, [introPaused, helpOpenedBy]);
+  }, [introPaused, helpOpenedBy, intro]);
+
+  // The controls come back in the outro's last second, as the scene reaches what they describe.
+  useEffect(() => {
+    if (cue.showControls) setIntroAttribute(false);
+  }, [cue.showControls]);
+
+  // Once the intro's buttons are gone, focus goes to Play on a first visit, or back to Help after a replay.
+  useEffect(() => {
+    if (intro || !focusAfterIntro.current) return;
+    const target =
+      focusAfterIntro.current === "help" ? helpButtonRef.current : barRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Play"]');
+    focusAfterIntro.current = null;
+    target?.focus();
+  }, [intro]);
 
   const patch = useCallback((changes: Partial<ViewState>) => setView((v) => ({ ...v, ...changes })), []);
   const goToView = useCallback((v: CameraView) => {
@@ -207,7 +230,9 @@ export function HelixVisualization() {
   /** Fades the scene out, starts the intro from the top, and fades it back in. */
   const startIntro = (replay: boolean) => {
     setCovered(true);
-    setTimeout(() => {
+    if (startTimer.current) clearTimeout(startTimer.current);
+    startTimer.current = setTimeout(() => {
+      startTimer.current = null;
       setIntroAttribute(true);
       sceneRef.current?.playIntro();
       setIntro({ replay, ending: false });
@@ -216,18 +241,24 @@ export function HelixVisualization() {
     }, COVER_MS);
   };
   /**
-   * Ends the intro: a replay gives back the user's own view and camera; a
-   * first visit's hands over where the outro would end, at nearby stars with
-   * every planet over 50 years, Angled. With `outro`, the scene first brings the
-   * Sun back there, while the controls fade in.
+   * Ends the intro: a replay gives back the user's own view, camera and date; a
+   * first visit's hands over where the outro ends, at nearby stars with every
+   * planet over 2 years, Angled. With `outro`, the scene first brings the Sun
+   * back there, and the controls come back in its last second.
    */
   const finishIntro = (outro: boolean) => {
     if (!intro) return;
     const scene = sceneRef.current;
+    if (startTimer.current) {
+      clearTimeout(startTimer.current);
+      startTimer.current = null;
+      setCovered(false);
+    }
     rememberIntroSeen();
-    setIntroAttribute(false);
     setIntroPaused(false);
+    focusAfterIntro.current = intro.replay ? "help" : "play";
     if (intro.replay) {
+      setIntroAttribute(false);
       scene?.endIntro({ restoreCamera: true });
       setIntro(null);
       return;
@@ -238,6 +269,7 @@ export function HelixVisualization() {
       scene?.exploreIntro();
       setIntro({ replay: false, ending: true });
     } else {
+      setIntroAttribute(false);
       scene?.endIntro();
       setFitRequest({ view: "angled" });
       setIntro(null);
@@ -312,16 +344,18 @@ export function HelixVisualization() {
       />
       <InfoPanel ref={infoRef} webglAvailable={webglAvailable} />
       {intro && (
-        <IntroOverlay
-          cue={cue}
-          ending={intro.ending}
-          paused={introPaused}
-          focusSkip={intro.replay}
-          onSkip={() => finishIntro(false)}
-          onWatchAgain={() => startIntro(intro.replay)}
-          onExplore={() => finishIntro(true)}
-        />
+        <IntroOverlay cue={cue} ending={intro.ending} onWatchAgain={() => startIntro(intro.replay)} onExplore={() => finishIntro(true)} />
       )}
+      <div ref={introCornerRef} className="fixed top-3 right-3 z-20 flex items-center gap-2 sm:top-5 sm:right-5">
+        {intro && (
+          <IntroCorner
+            showSkip={!cue.choice && !intro.ending}
+            paused={introPaused && !intro.ending}
+            focusSkip={intro.replay}
+            onSkip={() => finishIntro(false)}
+          />
+        )}
+      </div>
       <div
         aria-hidden
         className={`pointer-events-none fixed inset-0 z-30 bg-[#050811] transition-opacity motion-reduce:transition-none ${

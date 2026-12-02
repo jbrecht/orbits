@@ -224,13 +224,13 @@ export function advancePlayback(phase: number, dtSeconds: number, view: Playback
 
 /**
  * The phase once the speed or span changes. It's a date, so it stays put while
- * the span reaches it; once the span doesn't, it goes back to today, as at the
- * end of playback. At rest it isn't a place along the span: it runs on from
- * wherever it was.
+ * the span reaches it; once the span doesn't (or it's before the span's start,
+ * as the intro's opening is), it goes back to today, as at the end of
+ * playback. At rest it isn't a place along the span: it runs on from wherever it was.
  */
 export function carryPhase(phase: number, next: PhaseInputs): number {
   if (sunAtRest(next.pitchAU)) return phase;
-  return phase < next.spanYears ? phase : 0;
+  return phase >= 0 && phase < next.spanYears ? phase : 0;
 }
 
 /**

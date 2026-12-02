@@ -8,12 +8,20 @@ export function InfoPanel({ webglAvailable, ref }: { webglAvailable: boolean; re
       <div className="mb-1 text-xs font-semibold tracking-wider text-slate-400 uppercase">Planetary orbits as the Sun moves</div>
       <h1 className="text-lg leading-tight font-bold text-white sm:text-2xl">Helical Trajectories</h1>
       {webglAvailable ? (
-        // Hidden during the intro, when the camera can't be moved; kept in place, so the panel doesn't change size.
-        <p data-intro-hide className="mt-1 text-xs leading-relaxed text-slate-400">
-          Drag to orbit • Scroll or pinch to zoom • Shift‑drag to pan
-          <br />
-          Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
-        </p>
+        // During the intro the camera can't be moved, so the intro's keys stand in for the hints, in the same
+        // place: stacked in one cell, the panel keeps its size and fits don't shift when the intro ends.
+        <div className="mt-1 grid text-xs leading-relaxed text-slate-400">
+          <p data-intro-hide className="[grid-area:1/1]">
+            Drag to orbit • Scroll or pinch to zoom • Shift‑drag to pan
+            <br />
+            Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
+          </p>
+          <p data-intro-show className="[grid-area:1/1]">
+            Press <Kbd>Space</Kbd> to pause • <Kbd>Esc</Kbd> to skip
+            <br />
+            Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
+          </p>
+        </div>
       ) : (
         <p role="alert" className="mt-1 text-xs leading-relaxed text-amber-300">
           This view needs WebGL 2, which this browser doesn’t support or has turned off.

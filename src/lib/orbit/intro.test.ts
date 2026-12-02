@@ -5,6 +5,7 @@ import {
   INTRO_END_SPAN_YEARS,
   INTRO_SPAN_YEARS,
   INTRO_TIMES,
+  LABEL_SECONDS,
   OUTRO_SECONDS,
   SUBTITLE_TEXT,
   introAt,
@@ -16,8 +17,8 @@ import {
 } from "./intro";
 import { formatKms, INITIAL_VIEW, PRESETS, sunAtRest } from "./view";
 import { DEFAULT_ANGLES } from "./scene/OrbitCameraController";
-import { apexOf, blendedVelocity, blendForPitch, orbitalPlane, SOLAR_APEX } from "./sky";
-import { sunSpeedKms } from "./physics";
+import { apexOf, blendedVelocity, blendForPitch, orbitalPlane, SOLAR_APEX, turnShare } from "./sky";
+import { carryPhase, playbackRate, sunSpeedKms } from "./physics";
 
 const LSR = PRESETS.find((p) => p.id === "lsr")!.pitchAU;
 const GALACTIC = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
@@ -28,14 +29,20 @@ const STEPS = Array.from({ length: 5400 }, (_, i) => i * 0.02);
 const ACT_SECONDS = INTRO_TIMES.hold - INTRO_TIMES.galaxy;
 
 describe("the intro's opening", () => {
-  it("starts paused, Face-on onto the Sun at rest, with the inner planets and the first subtitle", () => {
+  it("starts paused, Face-on onto the Sun at rest, framing every planet, with the first subtitle", () => {
     const f = introAt(1);
     expect(f.pitchAU).toBe(0);
     expect(f.isPlaying).toBe(false);
-    expect(f.showOuterPlanets).toBe(false);
+    expect(f.zoom).toBe(1);
     expect(f.subtitle).toBe("picture");
     expectSameDirection(introAt(0).look, orbitalPlane("lsr").normal);
-    expect(introView(INITIAL_VIEW, f)).toMatchObject({ showInnerPlanets: true, showOuterPlanets: false, showMoon: false, showVelocities: false });
+    expect(introView(INITIAL_VIEW, f)).toMatchObject({ showInnerPlanets: true, showOuterPlanets: true, showMoon: false, showVelocities: false });
+  });
+
+  it("closes in on the inner planets as it swings round to nearby stars", () => {
+    expect(introAt(INTRO_TIMES.turn[0]).zoom).toBe(1);
+    expect(introAt(INTRO_TIMES.turn[1]).zoom).toBe(0);
+    expect(introAt(INTRO_TIMES.outer - 0.01).zoom).toBe(0);
   });
 
   it("plays from 3 s, reaching today's date just as the Sun starts moving", () => {
@@ -59,8 +66,20 @@ describe("the intro's opening", () => {
     expect(introAt(INTRO_TIMES.move - 0.05).discFade).toBe(0);
     expect(introAt(INTRO_TIMES.move).axisFade).toBe(0);
     expect(introAt(INTRO_TIMES.axisFade[1]).axisFade).toBe(1);
-    expect(introAt(INTRO_TIMES.apexLabel - 0.01).apexLabel).toBe(false);
-    expect(introAt(INTRO_TIMES.apexLabel).apexLabel).toBe(true);
+    expect(introAt(INTRO_TIMES.apexLabel - 0.01).apexLabel).toBe(0);
+    expect(introAt(INTRO_TIMES.apexLabel + 1).apexLabel).toBe(1);
+  });
+
+  it("shows labels for each shot's first seconds only, then fades them out", () => {
+    expect(introAt(0).labels).toBe(1);
+    expect(introAt(LABEL_SECONDS - 0.01).labels).toBe(1);
+    expect(introAt(LABEL_SECONDS + 2).labels).toBe(0);
+    expect(introAt(INTRO_TIMES.turn[1] + 1).labels).toBe(1);
+    expect(introAt(INTRO_TIMES.turn[1] + LABEL_SECONDS + 2).labels).toBe(0);
+    expect(introAt(INTRO_TIMES.apexLabel + LABEL_SECONDS + 2).apexLabel).toBe(0);
+    // Each shot shows them for the same few seconds: no more than a quarter of the intro.
+    const shown = STEPS.filter((t) => t < INTRO_TIMES.hold && introAt(t).labels > 0).length;
+    expect(shown / STEPS.filter((t) => t < INTRO_TIMES.hold).length).toBeLessThan(0.25);
   });
 });
 
@@ -82,10 +101,20 @@ describe("the Sun's speed through the intro", () => {
       expect(typeof f.sky).not.toBe("string");
       expectSameDirection(apexOf(f.sky), blendedVelocity(blendForPitch(f.pitchAU)).apex);
       // The arrow's label would name the wrong place mid-turn.
-      expect(f.apexLabel).toBe(false);
+      expect(f.apexLabel).toBe(0);
     }
     expect(introAt(INTRO_TIMES.galacticRamp[1]).sky).toBe("galactic");
-    expect(introAt(INTRO_TIMES.galacticRamp[1]).apexLabel).toBe(true);
+    expect(introAt(INTRO_TIMES.galacticRamp[1] + 1).apexLabel).toBe(1);
+  });
+
+  it("turns steadily: the share of the turn made only grows over the ramp", () => {
+    let last = 0;
+    for (let t = INTRO_TIMES.galacticRamp[0]; t <= INTRO_TIMES.galacticRamp[1]; t += 0.05) {
+      const share = turnShare(apexOf(introAt(t).sky));
+      expect(share).toBeGreaterThanOrEqual(last - 1e-12);
+      last = share;
+    }
+    expect(last).toBeCloseTo(1, 9);
   });
 
   it("ends the turn on the galaxy's Angled view, and keeps the camera off the Sun's path while it turns", () => {
@@ -107,11 +136,16 @@ describe("where the bodies are through the intro", () => {
     }
   });
 
-  it("grows the span from 2 to 50 years with the outer planets on, while the camera pulls back to them", () => {
-    expect(introAt(INTRO_TIMES.outer - 0.01)).toMatchObject({ spanYears: INTRO_SPAN_YEARS, showOuterPlanets: false });
-    expect(introAt(INTRO_TIMES.outer)).toMatchObject({ showOuterPlanets: true, zoom: 0 });
+  it("grows the span from 2 to 50 years while the camera pulls back to the outer planets", () => {
+    expect(introAt(INTRO_TIMES.outer - 0.01)).toMatchObject({ spanYears: INTRO_SPAN_YEARS, zoom: 0 });
     expect(introAt(INTRO_TIMES.spanGrowth[1])).toMatchObject({ spanYears: INTRO_END_SPAN_YEARS });
     expect(introAt(INTRO_TIMES.zoomOut[1]).zoom).toBe(1);
+  });
+
+  it("frames only what's been traced from the galaxy's act on", () => {
+    expect(introAt(INTRO_TIMES.galaxy - 0.01).track).toBe(false);
+    expect(introAt(INTRO_TIMES.galaxy).track).toBe(true);
+    expect(introAt(INTRO_TIMES.hold + 5).track).toBe(true);
   });
 
   it("sweeps the galaxy's act at the rate it holds at", () => {
@@ -139,34 +173,59 @@ describe("the intro's subtitles", () => {
   });
 
   it("gives the presets' speeds as the help does", () => {
-    expect(SUBTITLE_TEXT.nearbyStars).toContain(formatKms(sunSpeedKms(LSR)));
-    expect(SUBTITLE_TEXT.galaxy).toContain(formatKms(sunSpeedKms(GALACTIC)));
+    const unbroken = (s: string) => s.replace(" ", "\u00a0");
+    expect(SUBTITLE_TEXT.nearbyStars).toContain(unbroken(formatKms(sunSpeedKms(LSR))));
+    expect(SUBTITLE_TEXT.galaxy).toContain(unbroken(formatKms(sunSpeedKms(GALACTIC))));
     expect(SUBTITLE_TEXT.outerPlanets).toContain("165 years");
   });
 });
 
 describe("the outro", () => {
-  it("brings the Sun back to nearby stars, turning with it, and slows playback to the app's rate", () => {
-    const start = outroAt(0, 0.5);
-    expect(start).toMatchObject({ pitchAU: GALACTIC, sky: "galactic", rate: HOLD_RATE, done: false });
+  const endRate = playbackRate(introEndView(INITIAL_VIEW));
+
+  it("brings the Sun back to nearby stars, turning with it, tracing the span afresh at the app's rate", () => {
+    const start = outroAt(0, endRate);
+    expect(start).toMatchObject({ pitchAU: GALACTIC, sky: "galactic", phase: 0, labels: 0, showControls: false, done: false });
     expectSameDirection(start.look, lookFrom(DEFAULT_ANGLES.galactic));
-    const end = outroAt(OUTRO_SECONDS, 0.5);
-    expect(end).toMatchObject({ pitchAU: LSR, sky: "lsr", skyFrame: "lsr", rate: 0.5, done: true });
+    expect(outroAt(2, endRate).phase - outroAt(1, endRate).phase).toBeCloseTo(endRate, 9);
+    const end = outroAt(OUTRO_SECONDS - 1e-9, endRate);
+    expect(end).toMatchObject({ pitchAU: LSR, sky: "lsr", skyFrame: "lsr", showControls: true });
     expectSameDirection(end.look, lookFrom(DEFAULT_ANGLES.lsr));
+    expect(outroAt(OUTRO_SECONDS, endRate).done).toBe(true);
   });
 
-  it("hands over a view the scene needn't rebuild: the outro's last, with every planet over 50 years", () => {
+  it("never reaches the end of the span it hands over, so playback doesn't start over as control passes", () => {
+    for (let s = 0; s <= OUTRO_SECONDS; s += 0.05) expect(outroAt(s, endRate).phase).toBeLessThan(INTRO_SPAN_YEARS);
+  });
+
+  it("brings the controls and labels back only in its last second", () => {
+    expect(outroAt(OUTRO_SECONDS - 1.01, endRate)).toMatchObject({ showControls: false, labels: 0 });
+    expect(outroAt(OUTRO_SECONDS - 0.01, endRate).labels).toBeGreaterThan(0.99);
+  });
+
+  it("hands over a view the scene needn't rebuild: the outro's last, with every planet over 2 years", () => {
     const end = introEndView({ ...INITIAL_VIEW, showMoon: true, showVelocities: true, pitchAU: 0 });
     expect(end).toMatchObject({
       pitchAU: LSR,
       preset: "lsr",
       skyFrame: "lsr",
-      spanYears: INTRO_END_SPAN_YEARS,
+      spanYears: INTRO_SPAN_YEARS,
       showMoon: false,
       showInnerPlanets: true,
       showOuterPlanets: true,
       showVelocities: false,
     });
     expect(SOLAR_APEX.lsr).toEqual(apexOf(outroAt(OUTRO_SECONDS, 0.5).sky));
+  });
+});
+
+describe("handing over to the page", () => {
+  it("never leaves the page before the span's start or past its end, whenever the intro is skipped", () => {
+    const end = introEndView(INITIAL_VIEW);
+    for (const t of STEPS) {
+      const phase = carryPhase(introAt(t).phase, end);
+      expect(phase).toBeGreaterThanOrEqual(0);
+      expect(phase).toBeLessThan(end.spanYears);
+    }
   });
 });

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
-import { fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
+import { fitBounds, sceneBounds, tracedBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
 import { RADIUS_UNITS, auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
 import { aphelionUnits, axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
@@ -259,5 +259,23 @@ describe("fitBounds", () => {
     const open = fitBounds(bounds, { ...OPTIONS, visibleFraction: 1 }).distance;
     const covered = fitBounds(bounds, { ...OPTIONS, visibleFraction: 0.6 }).distance;
     expect(covered).toBeGreaterThan(open);
+  });
+});
+
+describe("tracedBounds", () => {
+  const view = { ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 50, showInnerPlanets: true, showOuterPlanets: true };
+  const sunStart = (b: Bounds) => b.points!.find((q) => q.on === "sun")!.p;
+
+  it("is the whole span's box once the whole span is traced", () => {
+    expect(tracedBounds(view, 50)).toEqual(sceneBounds(view));
+  });
+
+  it("starts where the whole span starts, and reaches no farther along it than the years traced", () => {
+    const traced = tracedBounds(view, 5);
+    sunStart(traced).forEach((c, i) => expect(c).toBeCloseTo(sunStart(sceneBounds(view))[i], 9));
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    const fiveYearsOn = frame.xStart + 5 * frame.pitchUnits;
+    expect(traced.max[0]).toBeLessThan(fiveYearsOn + 0.1 * (frame.totalLength - 5 * frame.pitchUnits));
+    expect(traced.max[0]).toBeGreaterThan(fiveYearsOn);
   });
 });
