@@ -59,10 +59,13 @@ export function HelpDialog({
   open,
   openedByKeyboard,
   onClose,
+  onWatchIntro,
 }: {
   open: boolean;
   openedByKeyboard: boolean;
   onClose: () => void;
+  /** Plays the intro again; without it, there's no button for that (no WebGL, or the intro is playing). */
+  onWatchIntro?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -176,6 +179,19 @@ export function HelpDialog({
             <h2 id="help-title" className="text-base font-bold text-white sm:text-lg">
               Reading the Helices
             </h2>
+            <div className="flex items-center gap-2">
+              {onWatchIntro && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    ref.current!.close();
+                    onWatchIntro();
+                  }}
+                  className="flex h-8 items-center rounded-lg bg-slate-800/90 px-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-700 hover:text-white"
+                >
+                  Watch the intro
+                </button>
+              )}
             <button
               type="button"
               ref={closeRef}
@@ -185,6 +201,7 @@ export function HelpDialog({
             >
               ✕
             </button>
+            </div>
           </div>
 
           <div

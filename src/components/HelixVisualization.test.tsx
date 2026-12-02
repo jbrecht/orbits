@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import type { SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
+import { INTRO_SEEN_KEY, SUBTITLE_TEXT } from "@/lib/orbit/intro";
+import type { IntroCue, SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
 import type { ViewState } from "@/lib/orbit/view";
 
 const scene = vi.hoisted(() => ({
@@ -14,6 +15,10 @@ const scene = vi.hoisted(() => ({
   update: vi.fn<(view: ViewState) => void>(),
   fitCamera: vi.fn<(view: CameraView | null, options?: { shownFrom?: ViewState }) => void>(),
   dispose: vi.fn(),
+  playIntro: vi.fn(),
+  setIntroPaused: vi.fn<(paused: boolean) => void>(),
+  exploreIntro: vi.fn(),
+  endIntro: vi.fn<(options?: { restoreCamera?: boolean }) => void>(),
 }));
 
 vi.mock("@/lib/orbit/scene/OrbitScene", () => ({
@@ -26,6 +31,10 @@ vi.mock("@/lib/orbit/scene/OrbitScene", () => ({
     update = scene.update;
     fitCamera = scene.fitCamera;
     dispose = scene.dispose;
+    playIntro = scene.playIntro;
+    setIntroPaused = scene.setIntroPaused;
+    exploreIntro = scene.exploreIntro;
+    endIntro = scene.endIntro;
   },
 }));
 
@@ -491,5 +500,123 @@ describe("with WebGL 2", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(playButton()).toHaveProperty("disabled", false);
     for (const name of ["Angled", "Along Path", "Side"]) expect(viewButton(name)).toHaveProperty("disabled", false);
+  });
+});
+
+describe("the intro", () => {
+  /** A first visit: the script in layout.tsx sets data-intro before the page renders. */
+  async function firstVisit(options?: { webgl?: boolean }) {
+    document.documentElement.setAttribute("data-intro", "");
+    await renderPage(options);
+  }
+  const cueScene = (cue: Partial<IntroCue>) =>
+    act(() => scene.overlays.onIntroCue!({ subtitle: null, choice: false, skyFrame: "lsr", ...cue }));
+  const skipButton = () => screen.queryByRole("button", { name: /Skip intro/ });
+
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-intro");
+    localStorage.clear();
+    vi.useRealTimers();
+  });
+
+  it("plays on a first visit, with the controls out of reach, and says what it is", async () => {
+    await firstVisit();
+    expect(scene.playIntro).toHaveBeenCalledOnce();
+    expect(skipButton()).not.toBeNull();
+    expect(document.querySelector("footer")!.inert).toBe(true);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/introduction/);
+  });
+
+  it("doesn't play on a return visit", async () => {
+    await renderPage();
+    expect(scene.playIntro).not.toHaveBeenCalled();
+    expect(skipButton()).toBeNull();
+    expect(document.querySelector("footer")!.inert).toBe(false);
+  });
+
+  it("doesn't play without WebGL 2, and brings the controls back", async () => {
+    await firstVisit({ webgl: false });
+    expect(scene.playIntro).not.toHaveBeenCalled();
+    expect(skipButton()).toBeNull();
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
+  });
+
+  it("shows the scene's subtitles, read out as they change", async () => {
+    await firstVisit();
+    cueScene({ subtitle: "notStill" });
+    expect(document.querySelector("[aria-live=polite]")!.textContent).toBe(SUBTITLE_TEXT.notStill);
+    cueScene({ subtitle: null });
+    expect(document.querySelector("[aria-live=polite]")!.textContent).toBe("");
+  });
+
+  it("skips with Escape to every planet over 50 years at nearby stars, Angled, and remembers it was seen", async () => {
+    await firstVisit();
+    press("Escape");
+    expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith();
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 50, showInnerPlanets: true, showOuterPlanets: true });
+    expectFitAfterUpdate("angled");
+    expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
+    expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
+    expect(skipButton()).toBeNull();
+    expect(pressedViews()).toEqual(["Angled"]);
+  });
+
+  it("explores from the choice through the scene's outro, the controls coming back once it ends", async () => {
+    await firstVisit();
+    cueScene({ choice: true });
+    expect(skipButton()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
+    expect(scene.exploreIntro).toHaveBeenCalledOnce();
+    expect(scene.endIntro).not.toHaveBeenCalled();
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 50, showOuterPlanets: true });
+    expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
+    expect(document.querySelector("footer")!.inert).toBe(true);
+    act(() => scene.overlays.onIntroEnd!());
+    expect(document.querySelector("footer")!.inert).toBe(false);
+    expect(screen.getByRole("img").getAttribute("aria-label")).not.toMatch(/introduction/);
+  });
+
+  it("pauses with Space and while Help is open, and ignores the other shortcuts", async () => {
+    await firstVisit();
+    press(" ");
+    expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText(/to resume/)).toBeTruthy();
+    press(" ");
+    expect(scene.setIntroPaused).toHaveBeenLastCalledWith(false);
+    press("2");
+    press("ArrowLeft");
+    expect(scene.fitCamera).not.toHaveBeenCalled();
+    press("?");
+    expect(helpDialog().open).toBe(true);
+    expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+  });
+
+  it("plays again from Help, and Skip gives back the user's own view and camera", async () => {
+    vi.useFakeTimers();
+    await renderPage();
+    fireEvent.click(viewButton("Galactic Orbit"));
+    const own = lastView();
+    press("?");
+    fireEvent.click(screen.getByRole("button", { name: "Watch the intro" }));
+    expect(helpDialog().open).toBe(false);
+    // It fades the scene out first.
+    expect(scene.playIntro).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(300));
+    expect(scene.playIntro).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(skipButton());
+    fireEvent.click(skipButton()!);
+    expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith({ restoreCamera: true });
+    expect(lastView()).toBe(own);
+    expect(pressedViews()).toEqual(["Angled"]);
+  });
+
+  it("starts again from Watch again", async () => {
+    vi.useFakeTimers();
+    await firstVisit();
+    cueScene({ choice: true });
+    fireEvent.click(screen.getByRole("button", { name: "Watch again" }));
+    act(() => vi.advanceTimersByTime(300));
+    expect(scene.playIntro).toHaveBeenCalledTimes(2);
+    expect(scene.exploreIntro).not.toHaveBeenCalled();
   });
 });

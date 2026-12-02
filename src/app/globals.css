@@ -89,3 +89,33 @@
   transition: opacity 0.15s ease;
   letter-spacing: 0.02em;
 }
+
+/* The controls hidden while the intro plays (HelixVisualization sets data-intro), fading in once it ends. */
+@layer components {
+  [data-intro-hide] {
+    transition: opacity 0.6s ease;
+  }
+  html[data-intro] [data-intro-hide] {
+    opacity: 0;
+    visibility: hidden;
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-intro-hide] {
+      transition: none;
+    }
+  }
+}
+
+@keyframes intro-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility intro-fade-in {
+  animation: intro-fade-in 0.4s ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
