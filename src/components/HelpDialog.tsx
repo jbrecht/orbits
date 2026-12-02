@@ -264,7 +264,8 @@ export function HelpDialog({
                     <p className="text-slate-400">
                       With the Sun held still, arrows from it can show how fast it really moves, and which way: turn on Sun’s
                       Velocity Arrows in Settings (the gear button). Their lengths, from the edge of the Sun’s glow, are in
-                      proportion.
+                      proportion. An arrow too short on screen to show its direction, as when seen end-on or from far out, is
+                      hidden until you turn or zoom in.
                     </p>
                     <ul className="mt-1.5 space-y-1.5 text-slate-400">
                       {SUN_VELOCITIES.map((v) => {
