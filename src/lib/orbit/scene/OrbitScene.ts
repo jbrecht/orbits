@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { InstancedBufferGeometry } from "three";
 import {
   ARROWHEAD_RADIUS,
   arrowHeadScale,
@@ -44,6 +45,7 @@ import {
   helixFrame,
   restAxisReach,
   sunX,
+  trailSegments,
 } from "../physics";
 import {
   formatDrawnDate,
@@ -148,6 +150,13 @@ interface IntroRun {
   outro: number | null;
   restore: { placement: Placement; belowPanels: boolean };
   cue: string;
+}
+
+/** A body's path, drawn while the Sun moves only as far as its body has gone: `segments` evenly in time over `years`. */
+interface Trail {
+  geometry: InstancedBufferGeometry;
+  segments: number;
+  years: number;
 }
 
 /** Something the intro fades: a material, and its opacity when not faded. */
@@ -277,6 +286,8 @@ export class OrbitScene {
   private intro: IntroRun | null = null;
   /** What the intro fades in or out, as last built, and by how much it's drawn: 1 outside the intro. */
   private fading: Fading[] = [];
+  /** The paths, as last built, for `drawTrails`. */
+  private trails: Trail[] = [];
   private readonly fades = { disc: 1, axis: 1 };
   /** Whether the arrow's label may show: the intro hides it until the Sun has got going, and while it turns. */
   private apexLabelAllowed = true;
@@ -717,6 +728,7 @@ export class OrbitScene {
     disposeTree(this.helixGroup);
     this.helixGroup.clear();
     this.fading = [];
+    this.trails = [];
 
     const { spanYears, showMoon } = this.view;
     const atRest = sunAtRest(this.view.pitchAU);
@@ -775,9 +787,7 @@ export class OrbitScene {
       const [x, y, z] = bodyOffset(orbits, "earth", yr);
       return target.set(sunX(frame, yr) + x, y, z);
     });
-    this.helixGroup.add(
-      makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution),
-    );
+    this.addPath(makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution), earthYears);
 
     // At rest the Moon's path never closes, so the Moon would leave it as playback runs on.
     if (showMoon && !atRest) {
@@ -790,7 +800,7 @@ export class OrbitScene {
       // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
       // finely than a plain coil needs, so the loops stay round (until the caps, at long spans).
       const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 48, 480, 16000);
-      this.helixGroup.add(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78));
+      this.addPath(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78), spanYears);
     }
 
     for (const p of PLANETS) {
@@ -803,9 +813,29 @@ export class OrbitScene {
       });
       // Sampled evenly in time, so more finely for a body that speeds up more at perihelion (Mercury by half again).
       const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
-      this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
+      this.addPath(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85), years);
     }
     this.applyFades();
+    this.drawTrails();
+  }
+
+  /** Adds a body's path, `years` long, which `drawTrails` draws as far as its body has gone. */
+  private addPath(line: ReturnType<typeof makeCurveLine>, years: number) {
+    this.helixGroup.add(line);
+    const geometry = line.geometry as InstancedBufferGeometry;
+    // One instance a segment.
+    this.trails.push({ geometry, segments: geometry.getAttribute("instanceStart").count, years });
+  }
+
+  /**
+   * While the Sun moves, draws each path only as far as its body has gone
+   * since the span's start, up to the segment it's on, so the helix is traced
+   * as playback runs and starts over with it. With the Sun at rest each path is
+   * a whole orbit, drawn whole.
+   */
+  private drawTrails() {
+    const atRest = sunAtRest(this.view.pitchAU);
+    for (const { geometry, segments, years } of this.trails) geometry.instanceCount = trailSegments(this.phase, years, segments, atRest);
   }
 
   private fadeWith(material: THREE.Material, by: Fading["by"]) {
@@ -895,6 +925,7 @@ export class OrbitScene {
 
     const view = this.view;
     if (view.isPlaying && !this.intro) this.phase = advancePlayback(this.phase, dt, view);
+    this.drawTrails();
     const drawnDate = formatDrawnDate(view.epoch, this.phase);
     if (drawnDate !== this.drawnDateText && this.overlays.drawnDate) {
       this.overlays.drawnDate.textContent = drawnDate;

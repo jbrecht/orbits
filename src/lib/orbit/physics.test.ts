@@ -17,6 +17,7 @@ import {
 } from "./constants";
 import {
   advancePlayback,
+  trailSegments,
   aphelionUnits,
   axialScale,
   axisExtension,
@@ -527,5 +528,20 @@ describe("describeScene", () => {
     ],
   ])("describes closed orbits, not helices, and the Sun's velocity arrows when shown, with the Sun at rest", (view, expected) => {
     expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);
+  });
+});
+
+describe("trailSegments", () => {
+  it("draws a path while the Sun moves only up to the segment its body is on", () => {
+    expect(trailSegments(0, 2, 360, false)).toBe(0);
+    expect(trailSegments(0.001, 2, 360, false)).toBe(1);
+    expect(trailSegments(1, 2, 360, false)).toBe(180);
+    expect(trailSegments(1.999, 2, 360, false)).toBe(360);
+  });
+
+  it("draws the whole orbit with the Sun at rest, wherever playback is", () => {
+    expect(trailSegments(0, 1, 360, true)).toBe(360);
+    expect(trailSegments(-1.8, 1, 360, true)).toBe(360);
+    expect(trailSegments(57, 1, 360, true)).toBe(360);
   });
 });

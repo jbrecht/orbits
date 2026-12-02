@@ -465,8 +465,9 @@ export function HelpDialog({
                         orbits’ tilt to match. What You’re Seeing describes each.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">Time Span:</span> Sets how far ahead of today the paths
-                        are drawn, from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
+                        <span className="font-semibold text-slate-200">Time Span:</span> Sets how many Earth years from today
+                        playback runs before it starts over, from <Code>{SPAN_RANGE.min}</Code> to{" "}
+                        <Code>{SPAN_RANGE.max}</Code>; each path is drawn as its body goes, and starts over with it. Off in{" "}
                         {heliocentric.label}, which at 1× plays a year every {1 / REST_YEARS_PER_SECOND} s.
                       </li>
                       <li>
