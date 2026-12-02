@@ -10,10 +10,11 @@ import {
   SUN_GLOW_RADIUS,
   SUN_LABEL_DROP,
   planetReach,
+  type PlanetConfig,
 } from "./bodies";
-import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS, auToUnits } from "./constants";
-import { startLongitudes } from "./ephemeris";
-import { axisExtension, axisOverhang, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sunX, type HelixFrame } from "./physics";
+import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./constants";
+import { orbitsAt } from "./ephemeris";
+import { axisExtension, axisOverhang, bodyOffset, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sceneOrbits, sunX, type HelixFrame, type SceneOrbits } from "./physics";
 import { orbitalPlane, type OrbitalPlane } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
 import { axisShown, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
@@ -93,16 +94,16 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   const earthLabels: Label[] = [{ lift: EARTH_LABEL_LIFT, pad: 0 }];
   if (view.showMoon) earthLabels.push({ lift: MOON_LABEL_LIFT, pad: MOON_VISUAL_RADIUS_UNITS });
   const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
-  const start = startLongitudes(view.epoch);
-  addPath(bounds, points, frame, plane, RADIUS_UNITS, 1, start.earth, span(1), earthPad, earthLabels);
+  const orbits = sceneOrbits(plane, orbitsAt(view.epoch));
+  addPath(bounds, points, frame, orbits, "earth", 1, span(1), earthPad, earthLabels);
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
     const labels = [{ lift: p.sphereRadius + PLANET_LABEL_GAP, pad: 0 }];
-    addPath(bounds, points, frame, plane, auToUnits(p.radiusAU), p.periodYr, start.planets[p.id], span(p.periodYr), planetReach(p), labels);
+    addPath(bounds, points, frame, orbits, p, p.periodYr, span(p.periodYr), planetReach(p), labels);
   }
   // The ring reaches farthest back where the Sun's path starts and farthest forward where it ends.
   if (!atRest) {
-    for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane);
+    for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane, orbits.earth.centre);
   } else {
     for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(view.skyFrame) : []) {
       addPoint(bounds, points, tip, headLength * ARROWHEAD_RADIUS, "arrow");
@@ -123,10 +124,13 @@ export function bodyPoints(view: ViewState): FitPoint[] {
   return sceneBounds(view).points!.filter((q) => q.on === "sun" || q.on === "path");
 }
 
-function addRing(bounds: Bounds, points: FitPoint[], x: number, plane: OrbitalPlane) {
+/** Earth's moving ring, around `centre` from the Sun at `x`: Earth's orbit's centre. */
+function addRing(bounds: Bounds, points: FitPoint[], x: number, plane: OrbitalPlane, centre: Vec3) {
   for (let i = 0; i < ARC_SAMPLES; i++) {
     const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
-    offset[0] += x;
+    offset[0] += x + centre[0];
+    offset[1] += centre[1];
+    offset[2] += centre[2];
     addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH, "ring");
   }
 }
@@ -166,10 +170,9 @@ function addPath(
   bounds: Bounds,
   points: FitPoint[],
   frame: HelixFrame,
-  plane: OrbitalPlane,
-  radius: number,
+  orbits: SceneOrbits,
+  body: "earth" | PlanetConfig,
   periodYr: number,
-  phaseOffset: number,
   spanYears: number,
   pad: number,
   labels: Label[],
@@ -178,7 +181,7 @@ function addPath(
   for (const start of window < spanYears ? [0, spanYears - window] : [0]) {
     for (let i = 0; i <= ARC_SAMPLES; i++) {
       const years = start + (i / ARC_SAMPLES) * window;
-      const offset = orbitOffset(plane, radius, years, periodYr, phaseOffset);
+      const offset = bodyOffset(orbits, body, years);
       offset[0] += sunX(frame, years);
       addPoint(bounds, points, offset, pad, "path");
       for (const label of labels) addPoint(bounds, points, [offset[0], offset[1] + label.lift, offset[2]], label.pad, "label");

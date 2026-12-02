@@ -20,7 +20,7 @@ import {
 } from "../bodies";
 import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
-import { startLongitudes, type StartLongitudes } from "../ephemeris";
+import { ELEMENTS, orbitsAt } from "../ephemeris";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
@@ -28,6 +28,9 @@ import {
   axisExtension,
   bodyOffset,
   carryPhase,
+  perihelionSpeedUp,
+  sceneOrbits,
+  type SceneOrbits,
   eclipticDiscRadius,
   helixFrame,
   restAxisReach,
@@ -210,10 +213,14 @@ export class OrbitScene {
   private readonly sky = new SkyField();
 
   private view: ViewState;
-  /** The ecliptic for the view's sky frame: every orbit lies in it. */
+  /** The ecliptic for the view's sky frame: Earth's orbit lies in it, the others close to it. */
   private plane: OrbitalPlane;
-  /** Each body's longitude at t = 0, the view's epoch. */
-  private start: StartLongitudes;
+  /** Each body's orbit, placed against the view's sky, with t = 0 at the view's epoch. */
+  private orbits: SceneOrbits;
+  /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
+  private readonly earthOffset: Vec3 = [0, 0, 0];
+  private readonly moonOffset: Vec3 = [0, 0, 0];
+  private readonly planetOffset: Vec3 = [0, 0, 0];
   /** Earth years since the epoch: t = 0 is the moment the page loaded. */
   private phase = 0;
   private frameId = 0;
@@ -249,7 +256,7 @@ export class OrbitScene {
   ) {
     this.view = initialView;
     this.plane = orbitalPlane(initialView.skyFrame);
-    this.start = startLongitudes(initialView.epoch);
+    this.orbits = sceneOrbits(this.plane, orbitsAt(initialView.epoch));
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -384,7 +391,7 @@ export class OrbitScene {
       this.plane = orbitalPlane(next.skyFrame);
       this.orientRing();
     }
-    if (next.epoch !== prev.epoch) this.start = startLongitudes(next.epoch);
+    if (next.skyFrame !== prev.skyFrame || next.epoch !== prev.epoch) this.orbits = sceneOrbits(this.plane, orbitsAt(next.epoch));
     if (next.pitchAU !== prev.pitchAU || next.skyFrame !== prev.skyFrame || next.epoch !== prev.epoch) this.velocityLabelsJumped = true;
     if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
@@ -533,11 +540,11 @@ export class OrbitScene {
         ),
       );
     }
-    const start = this.start;
+    const orbits = this.orbits;
     const earthYears = pathYears(1);
     const earthCurve = new ParametricCurve((t, target) => {
       const yr = t * earthYears;
-      const [x, y, z] = bodyOffset(plane, start, "earth", yr);
+      const [x, y, z] = bodyOffset(orbits, "earth", yr);
       return target.set(sunX(frame, yr) + x, y, z);
     });
     this.helixGroup.add(
@@ -548,8 +555,8 @@ export class OrbitScene {
     if (showMoon && !atRest) {
       const moonCurve = new ParametricCurve((t, target) => {
         const yr = t * spanYears;
-        const [ex, ey, ez] = bodyOffset(plane, start, "earth", yr);
-        const [mx, my, mz] = bodyOffset(plane, start, "moon", yr);
+        const [ex, ey, ez] = bodyOffset(orbits, "earth", yr);
+        const [mx, my, mz] = bodyOffset(orbits, "moon", yr);
         return target.set(sunX(frame, yr) + ex + mx, ey + my, ez + mz);
       });
       // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
@@ -563,10 +570,11 @@ export class OrbitScene {
       const years = pathYears(p.periodYr);
       const curve = new ParametricCurve((t, target) => {
         const yr = t * years;
-        const [x, y, z] = bodyOffset(plane, start, p, yr);
+        const [x, y, z] = bodyOffset(orbits, p, yr);
         return target.set(sunX(frame, yr) + x, y, z);
       });
-      const segments = clampSegments((years / p.periodYr) * 72, 200, 12000);
+      // Sampled evenly in time, so more finely for a body that speeds up more at perihelion (Mercury by half again).
+      const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
       this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
     }
   }
@@ -661,21 +669,22 @@ export class OrbitScene {
 
     const frame = helixFrame(view.pitchAU, view.spanYears);
     const x = sunX(frame, this.phase);
-    const plane = this.plane;
-    const start = this.start;
-    const [ex, ey, ez] = bodyOffset(plane, start, "earth", this.phase);
+    const orbits = this.orbits;
+    const [ex, ey, ez] = bodyOffset(orbits, "earth", this.phase, this.earthOffset);
     const earthX = x + ex;
 
     this.sunGroup.position.set(x, 0, 0);
     this.sunLight.position.set(x, 0, 0);
     this.earthGroup.position.set(earthX, ey, ez);
-    this.movingPlaneRing.position.set(x, 0, 0);
+    // Earth's orbit is centred off the Sun, toward aphelion.
+    const ringCentre = orbits.earth.centre;
+    this.movingPlaneRing.position.set(x + ringCentre[0], ringCentre[1], ringCentre[2]);
     setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
     this.moonGroup.visible = view.showMoon;
     this.moonTether.visible = view.showMoon;
     if (view.showMoon) {
-      const [dx, dy, dz] = bodyOffset(plane, start, "moon", this.phase);
+      const [dx, dy, dz] = bodyOffset(orbits, "moon", this.phase, this.moonOffset);
       const mx = earthX + dx;
       const my = ey + dy;
       const mz = ez + dz;
@@ -694,7 +703,7 @@ export class OrbitScene {
         this.hideLabel(config.id);
         continue;
       }
-      const [px, py, pz] = bodyOffset(plane, start, config, this.phase);
+      const [px, py, pz] = bodyOffset(orbits, config, this.phase, this.planetOffset);
       group.position.set(x + px, py, pz);
       setTether(tether, x, 0, 0, x + px, py, pz);
       this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);

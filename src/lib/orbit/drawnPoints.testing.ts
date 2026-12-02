@@ -12,9 +12,9 @@ import {
   planetReach,
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { MOON_PERIOD_YR, MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./constants";
-import { startLongitudes } from "./ephemeris";
-import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
+import { MOON_PERIOD_YR, RADIUS_UNITS } from "./constants";
+import { orbitsAt } from "./ephemeris";
+import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sceneOrbits, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
 import { isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
@@ -69,9 +69,9 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     points.push({ orbit: "sun", p: [x, 0, 0], pad: SUN_GLOW_RADIUS }, { orbit: "label", p: [x, -SUN_LABEL_DROP, 0], pad: 0 });
   }
 
-  const start = startLongitudes(view.epoch);
+  const orbits = sceneOrbits(plane, orbitsAt(view.epoch));
   for (const years of times(1)) {
-    const earth = bodyOffset(plane, start, "earth", years);
+    const earth = bodyOffset(orbits, "earth", years);
     earth[0] += sunX(frame, years);
     points.push(
       { orbit: "earth", p: earth, pad: EARTH_GLOW_RADIUS },
@@ -79,7 +79,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     );
     // The Moon goes round 13 times a year, too fast to sample by time, so it's tried all round Earth.
     for (let k = 0; view.showMoon && k < 24; k++) {
-      const moon = orbitOffset(plane, MOON_VISUAL_RADIUS_UNITS, (k / 24) * MOON_PERIOD_YR, MOON_PERIOD_YR);
+      const moon = bodyOffset(orbits, "moon", years + (k / 24) * MOON_PERIOD_YR);
       const m: Vec3 = [earth[0] + moon[0], earth[1] + moon[1], earth[2] + moon[2]];
       points.push({ orbit: "moon", p: m, pad: MOON_SPHERE_RADIUS }, { orbit: "label", p: [m[0], m[1] + MOON_LABEL_LIFT, m[2]], pad: 0 });
     }
@@ -88,7 +88,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
   for (const planet of PLANETS) {
     if (!isPlanetVisible(view, planet)) continue;
     for (const years of times(planet.periodYr)) {
-      const o = bodyOffset(plane, start, planet, years);
+      const o = bodyOffset(orbits, planet, years);
       o[0] += sunX(frame, years);
       points.push(
         { orbit: planet.id, p: o, pad: planetReach(planet) },
@@ -118,11 +118,12 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
       points.push({ orbit: "disc", p: [frame.xStart + o[0], o[1], o[2]], pad: 0 });
     }
   } else {
+    const c = orbits.earth.centre;
     for (let t = 0; t <= 40; t++) {
       const x = sunX(frame, (t / 40) * view.spanYears);
       for (let i = 0; i < 360; i++) {
         const o = orbitOffset(plane, RADIUS_UNITS, i / 360, 1);
-        points.push({ orbit: "ring", p: [x + o[0], o[1], o[2]], pad: EARTH_RING_HALF_WIDTH });
+        points.push({ orbit: "ring", p: [x + c[0] + o[0], c[1] + o[1], c[2] + o[2]], pad: EARTH_RING_HALF_WIDTH });
       }
     }
   }

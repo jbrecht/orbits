@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLANETS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { heliocentricLongitude, moonLongitude, startLongitudes } from "./ephemeris";
+import { ELEMENTS, moonDirection, moonLongitude, moonOrbitAt, orbitsAt, type EclipticVec } from "./ephemeris";
+import { HORIZONS } from "./horizons.testing";
 import {
   CIRCUMFERENCE_AU,
   MAX_ORBITS_PER_SECOND,
@@ -10,11 +11,13 @@ import {
   ORBIT_RADIUS_AU,
   RADIUS_UNITS,
   REST_YEARS_PER_SECOND,
+  SIDEREAL_YEAR_DAYS,
   SWEEP_SECONDS,
   auToUnits,
 } from "./constants";
 import {
   advancePlayback,
+  aphelionUnits,
   axialScale,
   axisExtension,
   bodyOffset,
@@ -26,6 +29,9 @@ import {
   eclipticDiscRadius,
   helixFrame,
   orbitOffset,
+  perihelionSpeedUp,
+  sceneOrbits,
+  type SceneOrbits,
   sunSpeedKms,
   sunX,
 } from "./physics";
@@ -52,12 +58,13 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[0] * b[1] - a[1] * b[0],
 ];
 const FRAMES = ["lsr", "galactic"] as const;
-const START = startLongitudes(INITIAL_VIEW.epoch);
-/** Earth, Mercury (the fastest planet) and the Moon around Earth: radius, period and phase. */
-const BODIES: [string, number, number, number][] = [
-  ["Earth", RADIUS_UNITS, 1, START.earth],
-  ["Mercury", auToUnits(PLANETS[0].radiusAU), PLANETS[0].periodYr, START.planets.mercury],
-  ["the Moon", MOON_VISUAL_RADIUS_UNITS, MOON_PERIOD_YR, START.moon],
+const MERCURY = PLANETS.find((p) => p.id === "mercury")!;
+const orbitsIn = (frame: (typeof FRAMES)[number], epoch = INITIAL_VIEW.epoch): SceneOrbits => sceneOrbits(orbitalPlane(frame), orbitsAt(epoch));
+/** Earth, Mercury (the fastest planet, on the most eccentric and most tilted orbit) and the Moon around Earth, with their periods. */
+const BODIES: ["Earth" | "Mercury" | "the Moon", "earth" | "moon" | typeof MERCURY, number][] = [
+  ["Earth", "earth", 1],
+  ["Mercury", MERCURY, MERCURY.periodYr],
+  ["the Moon", "moon", MOON_PERIOD_YR],
 ];
 
 describe("presets", () => {
@@ -130,31 +137,50 @@ describe("helix geometry", () => {
 
 describe("bodyOffset", () => {
   const DEG = Math.PI / 180;
-  /** The longitude a drawn offset points at, in the ecliptic from the vernal equinox. */
-  const drawnLongitude = (o: Vec3, plane: ReturnType<typeof orbitalPlane>) => Math.atan2(dot(o, plane.v), dot(o, plane.u));
+  /** A drawn offset turned back into ecliptic coordinates. */
+  const toEcliptic = (o: Vec3, plane: ReturnType<typeof orbitalPlane>): EclipticVec => [dot(o, plane.u), dot(o, plane.v), dot(o, plane.normal)];
+  const angle = (a: EclipticVec, b: EclipticVec) => Math.acos(Math.min(1, dot(a as Vec3, b as Vec3) / Math.hypot(...a) / Math.hypot(...b))) / DEG;
   const apart = (a: number, b: number) => Math.abs(((((a - b) / DEG) % 360) + 540) % 360 - 180);
-  const epoch = Date.parse("2026-11-29T00:00:00Z");
-  const start = startLongitudes(epoch);
 
   for (const frame of FRAMES) {
     const plane = orbitalPlane(frame);
-    it(`draws Earth and every planet at t = 0 at its real longitude on the epoch (${frame})`, () => {
-      expect(apart(drawnLongitude(bodyOffset(plane, start, "earth", 0), plane), heliocentricLongitude("earth", epoch))).toBeLessThan(1e-9);
-      for (const p of PLANETS) {
-        expect(apart(drawnLongitude(bodyOffset(plane, start, p, 0), plane), heliocentricLongitude(p.id, epoch))).toBeLessThan(1e-9);
+    for (const [date, bodies] of Object.entries(HORIZONS)) {
+      it(`draws Earth and every planet within half a degree of Horizons for a century from ${date.slice(0, 10)} (${frame})`, () => {
+        const orbits = orbitsIn(frame, Date.parse(date));
+        for (const [id, rows] of Object.entries(bodies)) {
+          const body = id === "earth" ? "earth" : PLANETS.find((p) => p.id === id)!;
+          for (const [days, ...p] of rows) {
+            const drawn = toEcliptic(bodyOffset(orbits, body, days / SIDEREAL_YEAR_DAYS), plane);
+            expect(angle(drawn, p as EclipticVec), `${id} +${days} days`).toBeLessThan(0.5);
+          }
+        }
+      });
+    }
+
+    it(`draws the Moon where moonDirection puts it, its tilt on the right side of the ecliptic (${frame})`, () => {
+      const epoch = Date.parse("1992-04-12T00:00:00Z");
+      const orbits = orbitsIn(frame, epoch);
+      for (const years of [0, 0.01, 0.05, 0.3, 4.7, 9.3]) {
+        const drawn = toEcliptic(bodyOffset(orbits, "moon", years), plane);
+        const real = moonDirection(moonOrbitAt(epoch), years);
+        for (let i = 0; i < 3; i++) expect(drawn[i]).toBeCloseTo(MOON_VISUAL_RADIUS_UNITS * real[i], 10);
       }
+      // Meeus's example 47.a: β −3.23°.
+      const start = toEcliptic(bodyOffset(orbits, "moon", 0), plane);
+      expect(Math.asin(start[2] / MOON_VISUAL_RADIUS_UNITS) / DEG).toBeCloseTo(-3.23, 0);
     });
 
     it(`draws the Moon at t = 0 on the side of Earth it's really on (${frame})`, () => {
-      expect(apart(drawnLongitude(bodyOffset(plane, start, "moon", 0), plane), moonLongitude(epoch))).toBeLessThan(1e-9);
+      const epoch = Date.parse("2026-11-29T00:00:00Z");
+      const drawn = toEcliptic(bodyOffset(orbitsIn(frame, epoch), "moon", 0), plane);
+      expect(apart(Math.atan2(drawn[1], drawn[0]), moonLongitude(epoch))).toBeLessThan(0.2);
     });
   }
 
-  it("moves each body on at its own period", () => {
-    const plane = orbitalPlane("lsr");
-    const mars = PLANETS.find((p) => p.id === "mars")!;
-    const later = drawnLongitude(bodyOffset(plane, start, mars, mars.periodYr / 4), plane);
-    expect(apart(later, start.planets.mars + Math.PI / 2)).toBeLessThan(1e-9);
+  it("writes into the tuple it's given, so a frame allocates nothing", () => {
+    const out: Vec3 = [0, 0, 0];
+    const orbits = orbitsIn("lsr");
+    for (const body of ["earth", "moon", MERCURY] as const) expect(bodyOffset(orbits, body, 0.7, out)).toBe(out);
   });
 });
 
@@ -165,11 +191,11 @@ describe("the Sun at rest", () => {
     for (const years of [0, 0.3, span / 2, span]) expect(sunX(frame, years)).toBeCloseTo(0, 12);
   });
 
-  it.each(BODIES.filter(([name]) => name !== "the Moon"))("closes %s's path into a ring: one period on, it's back where it started", (_, radius, period, phase) => {
-    const plane = orbitalPlane("lsr");
+  it.each(BODIES.filter(([name]) => name !== "the Moon"))("closes %s's path into a ring: one period on, it's back where it started", (_, body, period) => {
+    const orbits = orbitsIn("lsr");
     const frame = helixFrame(0, 2);
     const at = (years: number) => {
-      const o = orbitOffset(plane, radius, years, period, phase);
+      const o = bodyOffset(orbits, body, years);
       return [o[0] + sunX(frame, years), o[1], o[2]];
     };
     const start = at(0.3);
@@ -182,21 +208,35 @@ describe("the Sun at rest", () => {
 
   it("reaches the axis a little past the outermost orbit drawn, never shorter than its shortest", () => {
     expect(restAxisReach(INITIAL_VIEW)).toBe(5);
-    const mars = auToUnits(PLANETS.find((p) => p.id === "mars")!.radiusAU);
+    const mars = aphelionUnits("mars", INITIAL_VIEW.epoch);
     expect(restAxisReach({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(mars * 1.25);
-    const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
+    const neptune = aphelionUnits("neptune", INITIAL_VIEW.epoch);
     expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.25);
   });
 
-  it("makes the ecliptic's disc 19% wider than the outermost orbit shown, the Moon's included", () => {
+  it("makes the ecliptic's disc 19% wider than the farthest any body shown gets from the Sun, the Moon included", () => {
     const widerBy = (view: ViewState, radius: number) => eclipticDiscRadius(view) / radius;
-    const neptune = auToUnits(PLANETS.find((p) => p.id === "neptune")!.radiusAU);
+    const neptune = aphelionUnits("neptune", INITIAL_VIEW.epoch);
+    const earth = aphelionUnits("earth", INITIAL_VIEW.epoch);
     for (const [view, radius] of [
-      [INITIAL_VIEW, RADIUS_UNITS],
-      [{ ...INITIAL_VIEW, showMoon: true }, RADIUS_UNITS + MOON_VISUAL_RADIUS_UNITS],
+      [INITIAL_VIEW, earth],
+      [{ ...INITIAL_VIEW, showMoon: true }, earth + MOON_VISUAL_RADIUS_UNITS],
       [{ ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }, neptune],
     ] as const) {
       expect(widerBy(view, radius)).toBeCloseTo(1.19, 12);
+    }
+  });
+
+  it("keeps the disc wider than every path drawn at rest, out to each aphelion", () => {
+    for (const frame of FRAMES) {
+      const view = { ...INITIAL_VIEW, pitchAU: 0, skyFrame: frame, showInnerPlanets: true, showOuterPlanets: true };
+      const orbits = orbitsIn(frame);
+      for (const body of ["earth", ...PLANETS] as const) {
+        for (let i = 0; i < 360; i++) {
+          const period = body === "earth" ? 1 : body.periodYr;
+          expect(Math.hypot(...bodyOffset(orbits, body, (i / 360) * period))).toBeLessThan(eclipticDiscRadius(view) / 1.18);
+        }
+      }
     }
   });
 
@@ -207,27 +247,57 @@ describe("the Sun at rest", () => {
   });
 });
 
-describe("orbits in the ecliptic", () => {
+describe("orbits", () => {
   for (const frame of FRAMES) {
     const plane = orbitalPlane(frame);
-    it.each(BODIES)(`keeps %s in the ecliptic, at its radius (${frame})`, (_, radius, period, phase) => {
-      for (let i = 0; i < 24; i++) {
-        const offset = orbitOffset(plane, radius, (i / 24) * 3 * period, period, phase);
-        expect(dot(offset, plane.normal)).toBeCloseTo(0, 10);
-        expect(Math.hypot(...offset)).toBeCloseTo(radius, 10);
-      }
+    const orbits = orbitsIn(frame);
+
+    it(`keeps Earth in the ecliptic (${frame})`, () => {
+      for (let i = 0; i < 24; i++) expect(Math.abs(dot(bodyOffset(orbits, "earth", i / 24), plane.normal))).toBeLessThan(1e-5);
     });
 
-    it.each(BODIES)(`sends %s round prograde, anticlockwise seen from ecliptic north (${frame})`, (_, radius, period, phase) => {
+    it.each(PLANETS.map((p) => [p.name, p] as const))(`keeps %s on an ellipse with the Sun at a focus, in a plane tilted by its inclination (${frame})`, (_, p) => {
+      const [a, e, inc] = ELEMENTS[p.id].at2000;
+      const samples = Array.from({ length: 72 }, (_, i) => bodyOffset(orbits, p, (i / 72) * p.periodYr));
+      const distances = samples.map((o) => Math.hypot(...o));
+      expect(Math.min(...distances) / auToUnits(a * (1 - e))).toBeCloseTo(1, 3);
+      expect(Math.max(...distances) / auToUnits(a * (1 + e))).toBeCloseTo(1, 3);
+      // Every sample lies in one plane through the Sun, whose normal is tilted from the ecliptic's by the orbit's inclination.
+      const normal = cross(samples[0], samples[18]);
+      const unit = normal.map((n) => n / Math.hypot(...normal)) as Vec3;
+      for (const o of samples) expect(dot(o, unit) / Math.hypot(...o)).toBeCloseTo(0, 9);
+      expect((Math.acos(dot(unit, plane.normal)) * 180) / Math.PI).toBeCloseTo(inc, 1);
+    });
+
+    it(`tilts the Moon's orbit 5.1° from the ecliptic, at its made-up radius (${frame})`, () => {
+      const lats = Array.from({ length: 96 }, (_, i) => {
+        const o = bodyOffset(orbits, "moon", (i / 96) * MOON_PERIOD_YR);
+        expect(Math.hypot(...o)).toBeCloseTo(MOON_VISUAL_RADIUS_UNITS, 10);
+        return (Math.asin(dot(o, plane.normal) / MOON_VISUAL_RADIUS_UNITS) * 180) / Math.PI;
+      });
+      expect(Math.max(...lats)).toBeCloseTo(5.145, 1);
+      expect(Math.min(...lats)).toBeCloseTo(-5.145, 1);
+    });
+
+    it.each(BODIES)(`sends %s round prograde, anticlockwise seen from ecliptic north (${frame})`, (_, body, period) => {
       for (let i = 0; i < 8; i++) {
         const years = (i / 8) * period;
-        const r = orbitOffset(plane, radius, years, period, phase);
-        const ahead = orbitOffset(plane, radius, years + period / 1000, period, phase);
+        const r = bodyOffset(orbits, body, years);
+        const ahead = bodyOffset(orbits, body, years + period / 1000);
         const spin = cross(r, ahead);
-        expect(dot(spin, plane.normal) / Math.hypot(...spin)).toBeGreaterThan(0.999);
+        expect(dot(spin, plane.normal) / Math.hypot(...spin)).toBeGreaterThan(0.99);
       }
     });
   }
+
+  it("keeps Earth's moving ring on Earth's orbit, centred where the orbit is", () => {
+    const orbits = orbitsIn("lsr");
+    for (let i = 0; i < 24; i++) {
+      const o = bodyOffset(orbits, "earth", i / 24);
+      const fromCentre = Math.hypot(o[0] - orbits.earth.centre[0], o[1] - orbits.earth.centre[1], o[2] - orbits.earth.centre[2]);
+      expect(Math.abs(fromCentre - RADIUS_UNITS)).toBeLessThan(0.01);
+    }
+  });
 
   it("rebuilds the paths when the epoch changes, so they start where the bodies were then", () => {
     expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, epoch: Date.UTC(2026, 10, 29) })).toBe(true);
@@ -243,7 +313,7 @@ describe("playback", () => {
   const earthOnly = { ...INITIAL_VIEW, showMoon: false, showInnerPlanets: false, showOuterPlanets: false };
   const mercury = PLANETS.find((p) => p.id === "mercury")!;
 
-  it.each([1, 2, 30])("sweeps a %s-year span in SWEEP_SECONDS while Earth turns slowly enough", (spanYears) => {
+  it.each([1, 2, 29])("sweeps a %s-year span in SWEEP_SECONDS while Earth turns slowly enough", (spanYears) => {
     expect(advancePlayback(0, SWEEP_SECONDS / 2, { ...earthOnly, spanYears })).toBeCloseTo(spanYears / 2);
   });
 
@@ -257,20 +327,42 @@ describe("playback", () => {
   });
 
   it.each([
-    ["Earth", earthOnly, 1],
-    ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercury.periodYr],
+    ["Earth", earthOnly, 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1])],
+    ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercury.periodYr / perihelionSpeedUp(ELEMENTS.mercury.at2000[1])],
     ["the Moon", { ...earthOnly, showInnerPlanets: true, showMoon: true }, MOON_PERIOD_YR],
-  ])("slows a 100-year span so %s turns at most MAX_ORBITS_PER_SECOND", (name, view, periodYr) => {
-    expect(fastestBody(view)).toMatchObject({ name, periodYr });
+  ])("slows a 100-year span so %s turns at most MAX_ORBITS_PER_SECOND, even at its fastest", (name, view, turnYr) => {
+    expect(fastestBody(view)).toMatchObject({ name, turnYr });
     const rate = playbackRate({ ...view, spanYears: 100 });
     expect(rate).toBeLessThan(100 / SWEEP_SECONDS);
-    expect(rate / periodYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+    expect(rate / turnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
     expect(playbackSlowedFor({ ...view, spanYears: 100 })).toBe(name);
   });
 
-  it("says playback is slowed only once the cap applies", () => {
-    expect(playbackSlowedFor({ ...earthOnly, spanYears: 30 })).toBeNull();
-    expect(playbackSlowedFor({ ...earthOnly, spanYears: 30.5 })).toBe("Earth");
+  it.each([
+    ["Earth", "earth", earthOnly],
+    ["Mercury", mercury, { ...earthOnly, showInnerPlanets: true }],
+    ["Mars", PLANETS.find((p) => p.id === "mars")!, { ...earthOnly, showInnerPlanets: true }],
+  ] as const)("keeps %s under MAX_ORBITS_PER_SECOND as drawn, at perihelion too", (_, body, view) => {
+    const orbits = orbitsIn("lsr");
+    const plane = orbitalPlane("lsr");
+    const rate = playbackRate({ ...view, spanYears: 100 });
+    const period = body === "earth" ? 1 : body.periodYr;
+    const dt = period / 20000;
+    let fastest = 0;
+    for (let i = 0; i < 2000; i++) {
+      const years = (i / 2000) * period;
+      const a = bodyOffset(orbits, body, years);
+      const b = bodyOffset(orbits, body, years + dt);
+      const turned = Math.atan2(dot(cross(a, b), plane.normal) / Math.hypot(...a) / Math.hypot(...b), dot(a, b) / Math.hypot(...a) / Math.hypot(...b));
+      fastest = Math.max(fastest, turned / dt);
+    }
+    // Turns a second, at its fastest.
+    expect((fastest * rate) / (2 * Math.PI)).toBeLessThanOrEqual(MAX_ORBITS_PER_SECOND * 1.001);
+  });
+
+  it("says playback is slowed only once the cap applies, allowing for Earth's speed at perihelion", () => {
+    expect(playbackSlowedFor({ ...earthOnly, spanYears: 29 })).toBeNull();
+    expect(playbackSlowedFor({ ...earthOnly, spanYears: 29.5 })).toBe("Earth");
   });
 
   it("isn't slowed by the outer planets, which all turn slower than Earth", () => {

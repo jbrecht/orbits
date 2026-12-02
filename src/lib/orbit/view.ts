@@ -43,8 +43,8 @@ export function axisShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): 
 
 /**
  * Whether a view is offered at this Sun speed. Angled, Along Path and Side are
- * views of the Sun's path, so they need the Sun moving; Face-on is of the
- * orbits as circles, so it needs the Sun at rest.
+ * views of the Sun's path, so they need the Sun moving; Face-on looks down onto
+ * the closed orbits, so it needs the Sun at rest.
  */
 export function viewOffered(view: CameraView, pitchAU: number): boolean {
   return (view === "faceOn") === sunAtRest(pitchAU);

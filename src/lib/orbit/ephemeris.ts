@@ -59,23 +59,122 @@ export function periodFromRate(id: PlanetId): number {
   return (360 * 36525) / (ELEMENTS[id].perCentury[3] * SIDEREAL_YEAR_DAYS);
 }
 
-/** Heliocentric ecliptic longitude (J2000 ecliptic and equinox) at a date, in radians, 0 to 2π. */
-export function heliocentricLongitude(id: PlanetId | "earth", dateMs: number): number {
-  const t = centuriesSinceJ2000(dateMs);
+/** A direction in J2000 ecliptic coordinates: x toward the vernal equinox, z toward ecliptic north. */
+export type EclipticVec = readonly [number, number, number];
+
+/**
+ * An orbit as it is at the epoch. Its shape and orientation are held there and
+ * only the mean anomaly moves, at the mean longitude's rate, so the orbit is the
+ * same ellipse every time round. Through 2126 that stays within half a degree of
+ * JPL Horizons, as close as moving every element at Table 1's rates.
+ */
+export interface Ellipse {
+  /** Semi-major axis, AU. */
+  a: number;
+  e: number;
+  /** Mean anomaly at the epoch, radians. */
+  m0: number;
+  /** Mean motion, radians per sidereal year. */
+  n: number;
+  /** Toward perihelion. */
+  p: EclipticVec;
+  /** A quarter turn on from `p`, the way the body goes round. */
+  q: EclipticVec;
+}
+
+/** Earth's or a planet's orbit, with its elements at the date `epochMs`. */
+export function orbitAt(id: PlanetId | "earth", epochMs: number): Ellipse {
+  const t = centuriesSinceJ2000(epochMs);
   const { at2000, perCentury } = ELEMENTS[id];
-  const [, e, inc, meanLon, perihelion, node] = at2000.map((v, i) => v + perCentury[i] * t);
-  const m = wrapRadians((meanLon - perihelion) * DEG + Math.PI) - Math.PI;
-  let ecc = m + e * Math.sin(m);
-  for (let k = 0; k < 10; k++) ecc -= (ecc - e * Math.sin(ecc) - m) / (1 - e * Math.cos(ecc));
-  // Position in the orbit's own plane (perihelion along x), then turned into the ecliptic.
-  const xp = Math.cos(ecc) - e;
-  const yp = Math.sqrt(1 - e * e) * Math.sin(ecc);
+  const [a, e, inc, meanLon, perihelion, node] = at2000.map((v, i) => v + perCentury[i] * t);
   const w = (perihelion - node) * DEG;
   const o = node * DEG;
   const i = inc * DEG;
-  const x = (Math.cos(w) * Math.cos(o) - Math.sin(w) * Math.sin(o) * Math.cos(i)) * xp - (Math.sin(w) * Math.cos(o) + Math.cos(w) * Math.sin(o) * Math.cos(i)) * yp;
-  const y = (Math.cos(w) * Math.sin(o) + Math.sin(w) * Math.cos(o) * Math.cos(i)) * xp + (Math.cos(w) * Math.cos(o) * Math.cos(i) - Math.sin(w) * Math.sin(o)) * yp;
-  return wrapRadians(Math.atan2(y, x));
+  const [cw, sw, co, so, ci, si] = [Math.cos(w), Math.sin(w), Math.cos(o), Math.sin(o), Math.cos(i), Math.sin(i)];
+  return {
+    a,
+    e,
+    m0: wrapRadians((meanLon - perihelion) * DEG),
+    // The model's year is Earth's period, so Earth's path closes after exactly one.
+    n: (2 * Math.PI) / (id === "earth" ? 1 : periodFromRate(id)),
+    p: [cw * co - sw * so * ci, cw * so + sw * co * ci, sw * si],
+    q: [-sw * co - cw * so * ci, -sw * so + cw * co * ci, cw * si],
+  };
+}
+
+/** The eccentric anomaly E for mean anomaly `m`, solving Kepler's equation M = E − e sin E. */
+export function solveKepler(m: number, e: number): number {
+  let ecc = m + e * Math.sin(m);
+  for (let k = 0; k < 8; k++) {
+    const step = (ecc - e * Math.sin(ecc) - m) / (1 - e * Math.cos(ecc));
+    ecc -= step;
+    if (Math.abs(step) < 1e-12) break;
+  }
+  return ecc;
+}
+
+/**
+ * Where a body on `orbit` is `years` after the epoch, from the Sun, in AU, in
+ * the orbit's own plane: along `p` and along `q`.
+ */
+function inPlane(orbit: Ellipse, years: number): [number, number] {
+  const ecc = solveKepler(orbit.m0 + orbit.n * years, orbit.e);
+  return [orbit.a * (Math.cos(ecc) - orbit.e), orbit.a * Math.sqrt(1 - orbit.e * orbit.e) * Math.sin(ecc)];
+}
+
+/** Heliocentric ecliptic position (J2000 ecliptic and equinox) `years` after the epoch of `orbit`, in AU. */
+export function heliocentricPosition(orbit: Ellipse, years: number): EclipticVec {
+  const [x, y] = inPlane(orbit, years);
+  const { p, q } = orbit;
+  return [x * p[0] + y * q[0], x * p[1] + y * q[1], x * p[2] + y * q[2]];
+}
+
+/** The Moon's orbit's tilt to the ecliptic (Meeus, Astronomical Algorithms, ch. 47). */
+export const MOON_INCLINATION_DEG = 5.145;
+
+/**
+ * The Moon's path round Earth: a circle at its mean longitude (Meeus 47.1,
+ * which leaves out its periodic terms, so within about 8° of where it really
+ * is), tilted `MOON_INCLINATION_DEG` about its ascending node, which goes
+ * backward round the ecliptic every 18.6 years (Meeus 47.7). Both are moved
+ * from the equinox of date to J2000's.
+ */
+export interface MoonOrbit {
+  /** Mean longitude at the epoch, radians. */
+  lon0: number;
+  /** Radians per sidereal year. */
+  n: number;
+  /** Ascending node's longitude at the epoch, radians. */
+  node0: number;
+  /** Radians per sidereal year; negative, since the node goes backward. */
+  nodeRate: number;
+  inclination: number;
+}
+
+/** Degrees per Julian century to radians per sidereal year. */
+const perYear = (degPerCentury: number) => ((degPerCentury * SIDEREAL_YEAR_DAYS) / 36525) * DEG;
+
+/** Precession in longitude, degrees per Julian century: the equinox of date moves on from J2000's this fast. */
+const PRECESSION = 1.3969713;
+
+export function moonOrbitAt(epochMs: number): MoonOrbit {
+  const t = centuriesSinceJ2000(epochMs);
+  return {
+    lon0: moonLongitude(epochMs),
+    n: perYear(481267.88123421 - PRECESSION),
+    node0: wrapRadians((125.0445479 - (1934.1362891 + PRECESSION) * t) * DEG),
+    nodeRate: perYear(-1934.1362891 - PRECESSION),
+    inclination: MOON_INCLINATION_DEG * DEG,
+  };
+}
+
+/** The Moon's direction from Earth `years` after its epoch, a unit vector in J2000 ecliptic coordinates. */
+export function moonDirection(orbit: MoonOrbit, years: number): EclipticVec {
+  const node = orbit.node0 + orbit.nodeRate * years;
+  // The argument of latitude: how far round from the node, along the orbit.
+  const arg = orbit.lon0 + orbit.n * years - node;
+  const [cn, sn, ca, sa, ci] = [Math.cos(node), Math.sin(node), Math.cos(arg), Math.sin(arg), Math.cos(orbit.inclination)];
+  return [cn * ca - sn * sa * ci, sn * ca + cn * sa * ci, sa * Math.sin(orbit.inclination)];
 }
 
 /**
@@ -87,22 +186,22 @@ export function heliocentricLongitude(id: PlanetId | "earth", dateMs: number): n
 export function moonLongitude(dateMs: number): number {
   const t = centuriesSinceJ2000(dateMs);
   const ofDate = 218.3164477 + 481267.88123421 * t;
-  return wrapRadians((ofDate - 1.3969713 * t) * DEG);
+  return wrapRadians((ofDate - PRECESSION * t) * DEG);
 }
 
-export interface StartLongitudes {
-  earth: number;
-  moon: number;
-  planets: Readonly<Record<PlanetId, number>>;
+export interface Orbits {
+  earth: Ellipse;
+  moon: MoonOrbit;
+  planets: Readonly<Record<PlanetId, Ellipse>>;
 }
 
-/** Where each body is at t = 0, the date `epochMs`, as the angle `orbitOffset` takes. */
-export function startLongitudes(epochMs: number): StartLongitudes {
-  const planets = {} as Record<PlanetId, number>;
+/** Every body's orbit as it is at the date `epochMs`, which is t = 0. */
+export function orbitsAt(epochMs: number): Orbits {
+  const planets = {} as Record<PlanetId, Ellipse>;
   for (const id of Object.keys(ELEMENTS) as (PlanetId | "earth")[]) {
-    if (id !== "earth") planets[id] = heliocentricLongitude(id, epochMs);
+    if (id !== "earth") planets[id] = orbitAt(id, epochMs);
   }
-  return { earth: heliocentricLongitude("earth", epochMs), moon: moonLongitude(epochMs), planets };
+  return { earth: orbitAt("earth", epochMs), moon: moonOrbitAt(epochMs), planets };
 }
 
 function wrapRadians(a: number): number {

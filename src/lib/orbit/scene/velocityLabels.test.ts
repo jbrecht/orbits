@@ -11,9 +11,9 @@ import {
   SUN_LABEL_DROP,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
-import { startLongitudes } from "../ephemeris";
+import { orbitsAt } from "../ephemeris";
 import { fadeOverlappingLabels, type LabelBox, type ScreenDisc, type ScreenRect } from "../labelLayout";
-import { bodyOffset, helixFrame, playbackRate, sunX } from "../physics";
+import { bodyOffset, helixFrame, playbackRate, sceneOrbits, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { velocityArrows, type VelocityId } from "../velocities";
 import {
@@ -100,24 +100,23 @@ interface SceneAt {
 /** The body labels and the Sun's and Earth's glows on screen, `years` into playback. */
 function sceneAt(view: ViewState, years: number): SceneAt {
   const frame = helixFrame(view.pitchAU, view.spanYears);
-  const plane = orbitalPlane(view.skyFrame);
-  const start = startLongitudes(view.epoch);
+  const orbits = sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch));
   const x = sunX(frame, years);
   const boxes: LabelBox[] = [];
   const add = (p: Vec3, size: { width: number; height: number }, priority: number) => {
     const s = project(p);
     if (s.z <= 1) boxes.push({ x: s.x, y: s.y, ...size, depth: s.z, priority, shown: true, faded: false });
   };
-  const [ex, ey, ez] = bodyOffset(plane, start, "earth", years);
+  const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
   add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
   add([x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
   if (view.showMoon) {
-    const [mx, my, mz] = bodyOffset(plane, start, "moon", years);
+    const [mx, my, mz] = bodyOffset(orbits, "moon", years);
     add([x + ex + mx, ey + my + MOON_LABEL_LIFT, ez + mz], MOON_LABEL, 0);
   }
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
-    const [px, py, pz] = bodyOffset(plane, start, p, years);
+    const [px, py, pz] = bodyOffset(orbits, p, years);
     add([x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
   }
   return { bodies: boxes, discs: [disc([x, 0, 0], SUN_GLOW_RADIUS), disc([x + ex, ey, ez], EARTH_GLOW_RADIUS)] };

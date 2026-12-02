@@ -227,7 +227,7 @@ export function HelpDialog({
                   <section>
                     <h3 className="mb-1 font-semibold text-white">The Helices</h3>
                     <p className="text-slate-400">
-                      The Sun moves through space and carries the planets with it. Each planet keeps circling the Sun, so its
+                      The Sun moves through space and carries the planets with it. Each planet keeps going round the Sun, so its
                       path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
                     </p>
                     <p className="mt-1.5 text-slate-400">
@@ -236,10 +236,10 @@ export function HelpDialog({
                       Earth.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      Each body starts where it really is today, the Moon to within about 8°. The orbits are drawn as
-                      circles, though, and the real ones are slightly oval, so as time runs each body gets ahead of or
-                      behind its real place and then catches up: Mercury by up to 47° within weeks, Mars by up to 21°,
-                      Jupiter, Saturn and Uranus by 11–12°, Earth by about 4°.
+                      Each body starts where it really is today. The planets then follow their real orbits: ellipses with
+                      the Sun off-center, most visibly in Mercury’s and Mars’s, so each speeds up as it nears the Sun. For
+                      the next hundred years each planet stays within a degree of its real place, and the Moon within
+                      about 8°.
                     </p>
                   </section>
 
@@ -251,11 +251,18 @@ export function HelpDialog({
                       the galaxy.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      In {heliocentric.label}, a faint purple disc shows the ecliptic, the plane of Earth’s orbit, through the
-                      Sun, with every orbit lying in it, and a faint purple line shows the same plane across the stars. From
-                      Earth, the Sun travels along that line and the Moon and planets stay close to it. It circles the whole
-                      sky, so from some angles it’s off screen: drag to turn the view and it sweeps into sight. Turn the view
-                      until the disc is edge-on and it lies along the line, or press Face-on to see the disc face-on again.
+                      In {heliocentric.label}, a faint purple disc through the Sun shows the ecliptic, the plane of Earth’s
+                      orbit, and a faint purple line shows the same plane across the stars. From Earth, the Sun travels
+                      along that line and the Moon and planets stay close to it. The line circles the whole sky, so from
+                      some angles it’s off screen: drag to turn the view and it sweeps into sight.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      The other orbits are inclined a few degrees to the ecliptic. To see this, turn on Inner Planets and
+                      drag sideways from Face-on a quarter turn or a little more, slowing near the end, until the disc
+                      closes to a line along the one on the stars. Earth’s orbit lies flat along it, and Mars’s tilts away
+                      from it, as a slanted line or a thin loop depending on which way you turned; with Outer Planets on,
+                      so does Neptune’s. Mercury’s is inclined most, by 7°, but its orbit is too close to the Sun to see
+                      from there. Press Face-on to see the disc face-on again.
                     </p>
                   </section>
 
@@ -295,12 +302,12 @@ export function HelpDialog({
                   <section>
                     <h3 className="mb-1 font-semibold text-white">The Tilt</h3>
                     <p className="text-slate-400">
-                      The orbits lie in the ecliptic, tilted as it really is against these stars: about {lsr.tiltDeg}° from
-                      perpendicular to the Sun’s path relative to nearby stars, and about {galactic.tiltDeg}° as it orbits the
-                      galaxy. So each planet swings forward and back along the path as it goes round. At slow speeds, like the
-                      Sun’s relative to nearby stars, Earth’s forward motion nearly stops once a year. In the Angled view that
-                      slow stretch usually looks like a small loop, though Earth never turns back; Mercury and Venus, which
-                      move faster, really do loop back.
+                      The orbits lie in or near the ecliptic, which is tilted as it really is against these stars: about{" "}
+                      {lsr.tiltDeg}° from perpendicular to the Sun’s path relative to nearby stars, and about{" "}
+                      {galactic.tiltDeg}° as it orbits the galaxy. So each planet swings forward and back along the path
+                      as it goes round. At slow speeds, like the Sun’s relative to nearby stars, Earth’s forward motion
+                      nearly stops once a year. In the Angled view that slow stretch usually looks like a small loop,
+                      though Earth never turns back; Mercury and Venus, which move faster, really do loop back.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       From the Angled view you see the orbits from one side at {lsr.label} and from the other at{" "}
@@ -323,7 +330,7 @@ export function HelpDialog({
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
-                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits in the ecliptic’s disc and no Moon
+                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, the ecliptic’s disc and no Moon
                         path. The sky stays as the last moving frame left it. With the Sun’s velocity arrows shown, the dashed
                         line comes back, without the yellow arrow, running along that frame’s own colored arrow (see The Sun’s
                         Motions).
@@ -381,7 +388,7 @@ export function HelpDialog({
                       <dt className="font-medium text-slate-200">
                         <Kbd>{SHORTCUT_KEYS.faceOnView}</Kbd>
                       </dt>
-                      <dd>Face-on: onto the orbits’ plane, in {heliocentric.label}</dd>
+                      <dd>Face-on: down onto the ecliptic, in {heliocentric.label}</dd>
                       <dt className="font-medium text-slate-200">
                         <Kbd>{SHORTCUT_KEYS.help}</Kbd>
                       </dt>
@@ -397,15 +404,16 @@ export function HelpDialog({
                         ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
                         races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t. It
                         starts on the side of Earth where it really is today, so it sits toward the Sun near new moon and
-                        away from it near full.
+                        away from it near full. Its orbit is tilted 5° from Earth’s, as the real one is, though that’s too
+                        little to see here.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars at their
-                        true orbital radii and speeds.
+                        <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars on their
+                        real orbits.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Outer Planets:</span> Toggles Jupiter, Saturn, Uranus, and
-                        Neptune at their true orbital radii and speeds.
+                        Neptune on their real orbits.
                       </li>
                       <li>
                         Turning on the Moon or a group of planets reframes the camera, keeping its angle, if they’d reach
@@ -469,7 +477,8 @@ export function HelpDialog({
                         <span className="font-semibold text-slate-200">View:</span> while the Sun moves, Angled, Along
                         Path and Side turn the camera and fit the visible orbits: Along Path shows each helix as rings,
                         Side its full length. In {heliocentric.label} there’s no path to look along, so Face-on takes
-                        their place: it looks square onto the orbits’ plane, where the orbits are true circles. The
+                        their place: it looks square onto the ecliptic from its north, showing each orbit’s shape and the Sun
+                        off-center in it. The
                         chosen view stays highlighted until you orbit the camera; a reference frame refits at it, or
                         keeps your angle if none is. Stopping the Sun goes to Face-on, and starting it again to Angled.
                       </li>

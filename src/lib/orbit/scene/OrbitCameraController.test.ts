@@ -2,9 +2,9 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyPoints, sceneBounds, type Bounds, type FitPoint, type Vec3 } from "../cameraFit";
 import { PLANETS, SUN_GLOW_RADIUS } from "../bodies";
-import { RADIUS_UNITS, auToUnits } from "../constants";
-import { startLongitudes } from "../ephemeris";
-import { bodyOffset, helixFrame, orbitOffset, sunX } from "../physics";
+import { RADIUS_UNITS } from "../constants";
+import { orbitsAt } from "../ephemeris";
+import { aphelionUnits, bodyOffset, helixFrame, orbitOffset, sceneOrbits, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
 import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "../view";
@@ -201,7 +201,7 @@ describe("viewAngles", () => {
   });
 
   it.each(["lsr", "galactic"] as const)(
-    "draws every orbit as a circle going round counter-clockwise in Face-on with the Sun at rest, %s frame",
+    "looks square down onto the ecliptic from its north in Face-on with the Sun at rest, so a circle in it shows round and counter-clockwise, %s frame",
     (frame) => {
       const view: ViewState = { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric", skyFrame: frame, showOuterPlanets: true };
       controls.fitTo(viewBounds(view, "faceOn"), VIEWPORT, viewAngles("faceOn", frame));
@@ -211,7 +211,7 @@ describe("viewAngles", () => {
       const sun = new THREE.Vector3(sunX(helix, 0), 0, 0);
       const plane = orbitalPlane(frame);
       const sunNdc = sun.clone().project(camera);
-      for (const [radius, period] of [[RADIUS_UNITS, 1], ...PLANETS.filter((p) => p.id === "jupiter").map((p) => [auToUnits(p.radiusAU), p.periodYr])]) {
+      for (const [radius, period] of [[RADIUS_UNITS, 1], ...PLANETS.filter((p) => p.id === "jupiter").map((p) => [aphelionUnits(p.id, view.epoch), p.periodYr])]) {
         const screen = Array.from({ length: 24 }, (_, i) => {
           const ndc = sun.clone().add(new THREE.Vector3(...orbitOffset(plane, radius, (i / 24) * period, period))).project(camera);
           // In pixels' proportions, so a circle measures as one.
@@ -324,8 +324,8 @@ describe("the views' fits", () => {
   }, 30000);
 
   it.each(fittedViews)("keeps every path and sphere inside the fitted area in the %s view at the %s preset over %s years with %s", (cameraView, _, __, ___, view) => {
-    // The fit samples each orbit 96 times, and its chords fall up to 0.05% of the radius inside the circle.
-    const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => auToUnits(p.radiusAU)));
+    // The fit samples each orbit 96 times evenly in time, and its chords fall up to about 0.1% of Mercury's distance inside its path at perihelion, far less of the outermost orbit's.
+    const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => aphelionUnits(p.id, view.epoch)));
     let tightest = Infinity;
     for (const { clearance } of fitView(view, cameraView)) tightest = Math.min(tightest, clearance);
     expect(tightest).toBeGreaterThan(-0.001 * largest);
@@ -343,7 +343,7 @@ describe("the views' fits", () => {
   it.each(views.flatMap((v) => cases.filter(([, span]) => span === 2).map(([name, , shown, view]) => [v, name, shown, view] as const)))(
     "keeps every label's anchor inside the fitted area in the %s view at the %s preset with %s",
     (cameraView, _, __, view) => {
-      const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => auToUnits(p.radiusAU)));
+      const largest = Math.max(RADIUS_UNITS, ...PLANETS.filter((p) => isPlanetVisible(view, p)).map((p) => aphelionUnits(p.id, view.epoch)));
       let tightest = Infinity;
       for (const { orbit, clearance } of fitView(view, cameraView)) if (orbit === "label") tightest = Math.min(tightest, clearance);
       expect(tightest).toBeGreaterThan(-0.001 * largest);
@@ -646,11 +646,10 @@ describe("DEFAULT_ANGLES", () => {
         controls.fitTo(sceneBounds(view), VIEWPORT, DEFAULT_ANGLES[frame]);
         camera.updateMatrixWorld();
         const helix = helixFrame(view.pitchAU, spanYears);
-        const plane = orbitalPlane(frame);
-        const start = startLongitudes(epoch);
+        const orbits = sceneOrbits(orbitalPlane(frame), orbitsAt(epoch));
         const points = Array.from({ length: spanYears * 400 + 1 }, (_, i) => {
           const years = i / 400;
-          const [x, y, z] = bodyOffset(plane, start, "earth", years);
+          const [x, y, z] = bodyOffset(orbits, "earth", years);
           const p = new THREE.Vector3(sunX(helix, years) + x, y, z).project(camera);
           return [p.x * VIEWPORT.aspect, p.y] as const;
         });

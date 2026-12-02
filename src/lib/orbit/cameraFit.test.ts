@@ -4,7 +4,7 @@ import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
 import { fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
 import { RADIUS_UNITS, auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
-import { axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
+import { aphelionUnits, axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
 import { INITIAL_VIEW, isPlanetVisible } from "./view";
 
@@ -75,7 +75,7 @@ describe("sceneBounds", () => {
     ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
-      const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => auToUnits(p.radiusAU)));
+      const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => aphelionUnits(p.id, v.epoch)));
       const points = drawnPoints(v);
       for (const b of [sceneBounds(v), sceneBounds(v, false)]) {
         for (let axis = 0; axis < 3; axis++) {

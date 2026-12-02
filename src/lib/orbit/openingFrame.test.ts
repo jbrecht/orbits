@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { EARTH_SPHERE_RADIUS, SUN_SPHERE_RADIUS } from "./bodies";
 import { fitBounds, type Vec3 } from "./cameraFit";
-import { startLongitudes } from "./ephemeris";
-import { bodyOffset, helixFrame, playbackRate, sunX } from "./physics";
+import { orbitsAt } from "./ephemeris";
+import { bodyOffset, helixFrame, playbackRate, sceneOrbits, sunX } from "./physics";
 import { FIT_FILL, viewAngles, viewBounds, type CameraView } from "./scene/OrbitCameraController";
 import { orbitalPlane } from "./sky";
 import { INITIAL_VIEW, PRESETS, type ViewState } from "./view";
@@ -62,7 +62,7 @@ function cachedCamera(view: ViewState, window: (typeof WINDOWS)[number], cameraV
 function earthShowing(view: ViewState, window: (typeof WINDOWS)[number], years: number, cameraView: CameraView = "angled"): number {
   const project = cachedCamera(view, window, cameraView);
   const x = sunX(helixFrame(view.pitchAU, view.spanYears), years);
-  const offset = bodyOffset(orbitalPlane(view.skyFrame), startLongitudes(view.epoch), "earth", years);
+  const offset = bodyOffset(sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch)), "earth", years);
   const sunPx = project([x, 0, 0]);
   const earthPx = project([x + offset[0], offset[1], offset[2]]);
   if (earthPx.depth < sunPx.depth) return Infinity;

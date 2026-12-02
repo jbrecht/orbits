@@ -122,7 +122,7 @@ export function toScene(frame: SkyFrameId, g: Vec3): Vec3 {
 export const ECLIPTIC_NORTH_POLE = galactic(96.38, 29.81);
 const NORTH_CELESTIAL_POLE = galactic(122.93, 27.13);
 
-/** A plane the orbits lie in: in scene coordinates from `orbitalPlane`, in galactic coordinates for `ECLIPTIC`. */
+/** The ecliptic, which Earth's orbit lies in and the others close to: in scene coordinates from `orbitalPlane`, in galactic coordinates for `ECLIPTIC`. */
 export interface OrbitalPlane {
   /** Toward the vernal equinox, where ecliptic longitude is 0. */
   u: Vec3;

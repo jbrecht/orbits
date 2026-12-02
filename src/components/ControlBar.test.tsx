@@ -218,7 +218,7 @@ describe("ControlBar View buttons", () => {
     expect(viewButton("Side").getAttribute("aria-keyshortcuts")).toBe("3");
     cleanup();
     renderBar({ view: { pitchAU: 0, preset: "heliocentric" } });
-    expect(viewButton("Face-on").title).toBe("Face-on: look straight down onto the orbits’ plane (4)");
+    expect(viewButton("Face-on").title).toBe("Face-on: look straight down onto the ecliptic (4)");
     expect(viewButton("Face-on").getAttribute("aria-keyshortcuts")).toBe("4");
   });
 
