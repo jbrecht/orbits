@@ -43,6 +43,13 @@ export interface Placement {
   shift: number;
 }
 
+/** A placement with the zoom limit and far plane the last fit set: everything to put back after the camera has been elsewhere. */
+export interface CameraState {
+  placement: Placement;
+  maxRadius: number;
+  far: number;
+}
+
 /** How long `follow` takes to close most of a jump: the gap falls to 1/e in this many seconds. */
 export const FOLLOW_SECONDS = 0.35;
 
@@ -180,6 +187,22 @@ export class OrbitCameraController {
   /** Where the camera is now. */
   placement(): Placement {
     return { target: this.target.toArray() as Vec3, radius: this.radius, theta: this.theta, phi: this.phi, shift: this.shift };
+  }
+
+  /** Where the camera is, with the zoom limit and far plane its last fit set. */
+  saveState(): CameraState {
+    return { placement: this.placement(), maxRadius: this.maxRadius, far: this.camera.far };
+  }
+
+  /** Puts the camera back as `saveState` found it. */
+  restoreState(state: CameraState) {
+    this.maxRadius = state.maxRadius;
+    if (this.camera.far !== state.far) {
+      this.camera.far = state.far;
+      this.camera.updateProjectionMatrix();
+    }
+    this.followGap = null;
+    this.place(state.placement);
   }
 
   /** Puts the camera at `p`. */

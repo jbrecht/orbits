@@ -739,3 +739,39 @@ describe("the camera with the user's input off, as during the intro", () => {
     expect(controls.placement().theta).not.toBe(before.theta);
   });
 });
+
+describe("calling a glide off, and letting go of held keys", () => {
+  const at = (radius: number): Placement => ({ target: [0, 0, 0], radius, theta: 0.3, phi: 1.2, shift: 0 });
+
+  it("goes straight to the goal once stopFollowing forgets a jump", () => {
+    controls.place(at(100));
+    controls.follow(at(400), 1 / 60, controls.placement());
+    controls.stopFollowing();
+    controls.follow(at(400), 1 / 60);
+    expect(controls.placement().radius).toBeCloseTo(400, 9);
+  });
+
+  it("puts the camera, zoom limit and far plane back as saveState found them", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const saved = controls.saveState();
+    controls.fitTo(sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 100, showOuterPlanets: true }), VIEWPORT, DEFAULT_ANGLES.galactic);
+    controls.restoreState(saved);
+    expect(controls.saveState()).toEqual(saved);
+    expect(camera.far).toBe(saved.far);
+  });
+
+  it("lets go of a key held as input is switched off", () => {
+    // keyBelongsToTarget checks for an Element, which the stubbed window lacks.
+    vi.stubGlobal("Element", class {});
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    win.listeners.get("keydown")!({ key: "ArrowLeft", code: "ArrowLeft", target: null, preventDefault: () => {} });
+    const held = controls.placement();
+    controls.tick(0.1);
+    // Held, the key turns the camera.
+    expect(controls.placement().theta).not.toBe(held.theta);
+    controls.setInputEnabled(false);
+    const before = controls.placement();
+    controls.tick(0.5);
+    expect(controls.placement()).toEqual(before);
+  });
+});
