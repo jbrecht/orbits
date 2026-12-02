@@ -545,7 +545,7 @@ function sunSpotAt(i: number, sun: LabelBox, sunDisc: ScreenDisc, gapPx: number)
 }
 
 /** Whether `s` comes within its `r` plus `gapPx` of the box centred on (x, y), taking the box's corners as square. */
-function segmentTouches(s: ScreenSegment, x: number, y: number, width: number, height: number, gapPx: number): boolean {
+export function segmentTouches(s: ScreenSegment, x: number, y: number, width: number, height: number, gapPx: number): boolean {
   if (!(s.r >= 0)) return false;
   const hw = width / 2 + s.r + gapPx;
   const hh = height / 2 + s.r + gapPx;

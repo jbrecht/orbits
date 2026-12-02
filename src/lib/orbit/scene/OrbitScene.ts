@@ -62,6 +62,15 @@ import {
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
 import { velocityArrows, type VelocityArrow, type VelocityId } from "../velocities";
+import {
+  VELOCITY_CLEARANCE_PX,
+  grownBox,
+  newHold,
+  placeVelocityLabels,
+  velocityArrowOnScreen,
+  type VelocityArrowOnScreen,
+  type VelocityLabelHold,
+} from "../velocityLabels";
 import { MAX_ZOOM_OUT, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
 import {
@@ -142,10 +151,6 @@ const LABEL_EASE_SECONDS = 0.05;
 const SUN_LABEL_FADE_MS = 150;
 /** Points on Earth's orbit projected to find its outline on screen. */
 const RING_SAMPLES = 32;
-/** How far a velocity arrow's label keeps from the other arrows' heads and labels. */
-const HEAD_CLEARANCE_PX = 4;
-/** A velocity arrow shorter on screen than this, in CSS pixels, goes unlabelled: too small to see what the label names. */
-const MIN_LABELLED_ARROW_PX = 12;
 /** With the Sun at rest the axis is dimmed, so it isn't read as a fifth, longer velocity arrow. */
 const AXIS_OPACITY = 0.75;
 const RESTING_AXIS_OPACITY = 0.35;
@@ -192,6 +197,8 @@ export class OrbitScene {
   private readonly labelSlotById: Partial<Record<BodyId, LabelSlot>> = {};
   private readonly apexSlot: LabelSlot | null = null;
   private readonly velocitySlots: Partial<Record<VelocityId, LabelSlot>> = {};
+  /** The velocity arrows' labels, which are hidden rather than shown faded. */
+  private readonly velocitySlotSet = new Set<LabelSlot>();
   /** The arrowhead while the Sun moves, where its centre is on the x axis, and its length before `capArrowHead` shrinks it. */
   private arrowHead: THREE.Mesh | null = null;
   private arrowCentreX = 0;
@@ -204,6 +211,14 @@ export class OrbitScene {
   private arrowSize = 0;
   /** The velocity arrows drawn, with the Sun at rest; otherwise none. */
   private velocities: VelocityArrow[] = [];
+  /** Each velocity arrow's shaft and head, hidden while it's too short on screen to see which way it points. */
+  private velocityParts: THREE.Object3D[][] = [];
+  /** Each velocity arrow as it lands on screen this frame. */
+  private velocitiesOnScreen: VelocityArrowOnScreen[] = [];
+  /** The velocity arrows' indices, longest first: the order their labels are placed in. */
+  private longestFirst: number[] = [];
+  /** What each velocity arrow's label carries between frames: the spot it holds. */
+  private velocityHolds: VelocityLabelHold[] = [];
 
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
@@ -386,7 +401,9 @@ export class OrbitScene {
     }
     if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, ARROW_LABEL_PRIORITY);
     for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
-      if (el) this.velocitySlots[id] = addSlot(el, ARROW_LABEL_PRIORITY);
+      if (!el) continue;
+      this.velocitySlots[id] = addSlot(el, ARROW_LABEL_PRIORITY);
+      this.velocitySlotSet.add(this.velocitySlots[id]);
     }
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -546,8 +563,10 @@ export class OrbitScene {
       : makeArrowHead(new THREE.Vector3(this.arrowCentreX, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize);
     if (this.arrowHead) this.helixGroup.add(this.arrowHead);
     this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
-    for (const arrow of this.velocities) this.addVelocityArrow(arrow);
+    this.velocityParts = this.velocities.map((arrow) => this.addVelocityArrow(arrow));
     this.velocityShafts = this.velocities.map(() => ({ x1: 0, y1: 0, x2: 0, y2: 0, r: -1 }));
+    this.velocityHolds = this.velocities.map(newHold);
+    this.longestFirst = this.velocities.map((_, i) => i).sort((a, b) => this.velocities[b].length - this.velocities[a].length);
 
     const plane = this.plane;
     // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
@@ -599,7 +618,7 @@ export class OrbitScene {
   }
 
   /** A shaft from the Sun's glow to the head, and the head; drawn after the glow and the axis, so neither covers it. */
-  private addVelocityArrow({ start, tip, dir, headLength, color }: VelocityArrow) {
+  private addVelocityArrow({ start, tip, dir, headLength, color }: VelocityArrow): THREE.Object3D[] {
     const base = new THREE.Vector3(...tip).addScaledVector(new THREE.Vector3(...dir), -headLength);
     const from = new THREE.Vector3(...start);
     const shaft = makeCurveLine(
@@ -621,6 +640,7 @@ export class OrbitScene {
       part.renderOrder = 1;
       this.helixGroup.add(part);
     }
+    return [shaft, head];
   }
 
   /** The largest body label's size, as measured, or a typical one before any is; none while labels are hidden. */
@@ -733,10 +753,14 @@ export class OrbitScene {
 
     this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
+    // Read before placeSunAndEarthLabels clears them.
+    const snapped = this.snapLabels;
+    const jumped = this.sunLabelHome;
+    this.projectVelocityArrows(x);
     this.placeSunAndEarthLabels(x, earthX, ey, ez, dt);
     this.capArrowHead();
     this.placeApexLabel();
-    this.placeVelocityLabels();
+    this.placeVelocityLabels(snapped ? 0 : dt, jumped);
     this.applyLabels();
 
     this.render();
@@ -824,17 +848,6 @@ export class OrbitScene {
     // Not on every snap: pausing or changing speed while the Sun's label is above the Sun leaves it there.
     if (this.sunLabelHome) state.sunSpot = -1;
     this.sunLabelHome = false;
-    for (let i = 0; i < this.velocityShafts.length; i++) {
-      const shaft = this.velocityShafts[i];
-      const { start, tip } = this.velocities[i];
-      const from = this.tempVec.set(...start).project(this.camera);
-      const to = this.tempVec2.set(...tip).project(this.camera);
-      shaft.x1 = (from.x * 0.5 + 0.5) * this.width;
-      shaft.y1 = (-from.y * 0.5 + 0.5) * this.height;
-      shaft.x2 = (to.x * 0.5 + 0.5) * this.width;
-      shaft.y2 = (-to.y * 0.5 + 0.5) * this.height;
-      shaft.r = from.z <= 1 && to.z <= 1 ? HEAD_CLEARANCE_PX : -1;
-    }
     const { cluster, spot, sunSpot } = state;
     placeSunAndEarthLabels(
       sun,
@@ -922,42 +935,63 @@ export class OrbitScene {
   }
 
   /**
-   * Places each velocity arrow's label as the apex label is placed, also keeping
-   * it off the other arrows' heads and, longest arrow first, off the labels
-   * already placed, so neighbours stack rather than fade. A label is hidden while
-   * its arrow is too short on screen to see what it names.
+   * Projects the velocity arrows, hides each one whose tip lands too near the
+   * Sun's glow on screen to see which way it points, and writes each shaft to
+   * `velocityShafts` for the Sun's label to keep off (with r −1 when it's hidden).
    */
-  private placeVelocityLabels() {
-    const velocities = this.velocities;
-    if (velocities.length === 0) {
-      for (const slot of Object.values(this.velocitySlots)) slot.shown = false;
-      return;
+  private projectVelocityArrows(sunX: number) {
+    this.discOnScreen(this.sunDisc, sunX, 0, 0, SUN_GLOW_RADIUS);
+    const project = (p: Vec3) => {
+      const v = this.tempVec.set(...p).project(this.camera);
+      return { x: (v.x * 0.5 + 0.5) * this.width, y: (-v.y * 0.5 + 0.5) * this.height, z: v.z };
+    };
+    this.velocitiesOnScreen = this.velocities.map((a) => velocityArrowOnScreen(a, a.headLength * ARROWHEAD_RADIUS, project, this.sunDisc));
+    for (let i = 0; i < this.velocitiesOnScreen.length; i++) {
+      const arrow = this.velocitiesOnScreen[i];
+      for (const part of this.velocityParts[i]) part.visible = arrow.drawn;
+      const shaft = this.velocityShafts[i];
+      shaft.x1 = arrow.start.x;
+      shaft.y1 = arrow.start.y;
+      shaft.x2 = arrow.tip.x;
+      shaft.y2 = arrow.tip.y;
+      shaft.r = arrow.drawn && arrow.inFront ? VELOCITY_CLEARANCE_PX : -1;
     }
-    const arrows = velocities.map((a) => this.arrowOnScreen(a.tip, a.dir, a.headLength, a.headLength * ARROWHEAD_RADIUS));
-    const grown = (r: ScreenRect, by: number): ScreenRect => ({
-      left: r.left - by,
-      top: r.top - by,
-      right: r.right + by,
-      bottom: r.bottom + by,
-    });
-    const heads = arrows.map((a) => grown(a.head, HEAD_CLEARANCE_PX));
-    const placed: ScreenRect[] = [];
-    const longestFirst = velocities.map((_, i) => i).sort((a, b) => velocities[b].length - velocities[a].length);
-    for (const i of longestFirst) {
-      const slot = this.velocitySlots[velocities[i].id];
-      if (!slot) continue;
-      const start = this.tempVec.set(...velocities[i].start).project(this.camera);
-      const tip = arrows[i].tip;
-      const lengthPx = Math.hypot(tip.x - (start.x * 0.5 + 0.5) * this.width, tip.y - (-start.y * 0.5 + 0.5) * this.height);
-      const obstacles = [...this.obstacleRects, ...heads.filter((_, j) => j !== i), ...placed];
-      this.placeArrowLabel(slot, arrows[i], lengthPx >= MIN_LABELLED_ARROW_PX, obstacles);
-      if (slot.shown) {
-        const half = { x: slot.width / 2, y: slot.height / 2 };
-        placed.push(
-          grown({ left: slot.x - half.x, top: slot.y - half.y, right: slot.x + half.x, bottom: slot.y + half.y }, HEAD_CLEARANCE_PX),
-        );
-      }
+  }
+
+  /**
+   * Places each velocity arrow's label by its own head (see `placeVelocityLabels`),
+   * clear of the panels, the body labels shown, the Sun's and Earth's glows and
+   * the other arrows, holding a spot during playback as Earth's label does. A label
+   * with no clear spot is hidden rather than faded. When the Sun's label starts
+   * from its own place again (a fit, or a new Sun speed, sky or date), so do these.
+   */
+  private placeVelocityLabels(dt: number, jumped: boolean) {
+    const labels = this.velocities.map((a) => this.velocitySlots[a.id]);
+    const shown = new Set<LabelSlot | undefined>(labels);
+    for (const slot of Object.values(this.velocitySlots)) if (!shown.has(slot)) slot.shown = false;
+    if (labels.length === 0) return;
+    if (jumped) for (const hold of this.velocityHolds) Object.assign(hold, newHold());
+    const obstacles = [...this.obstacleRects];
+    const covering: ScreenRect[] = [];
+    for (const slot of Object.values(this.labelSlotById)) {
+      if (!slot.shown) continue;
+      obstacles.push(grownBox(slot, VELOCITY_CLEARANCE_PX));
+      covering.push(grownBox(slot, 0));
     }
+    // Where the Sun's and Earth's labels are going, which they fade others from (see `applyLabels`).
+    for (const { box, at } of this.placedLabels) {
+      if (box.shown) obstacles.push(grownBox({ x: at.x, y: at.y, width: box.width, height: box.height }, VELOCITY_CLEARANCE_PX));
+    }
+    placeVelocityLabels(
+      this.velocitiesOnScreen,
+      labels,
+      this.longestFirst,
+      { area: this.labelArea, obstacles, discs: this.fadingDiscs, covering, coveringDiscs: [this.earthDisc] },
+      labelsVisible(this.view),
+      this.velocityHolds,
+      dt,
+      this.view.isPlaying,
+    );
   }
 
   /** Where an arrow with its tip at `tip`, pointing along `dir` (a unit vector), lands on screen. */
@@ -1023,7 +1057,10 @@ export class OrbitScene {
     fadeFromPlaced(this.labelSlots, this.fadingDiscs, this.placedLabels);
     const count = this.labelSlots.length;
     for (let i = 0; i < count; i++) {
-      const { el, shown, faded, x, y } = this.labelSlots[i];
+      const slot = this.labelSlots[i];
+      const { el, faded, x, y } = slot;
+      // A velocity label is placed clear of the labels that would fade it, so one faded all the same is hidden.
+      const shown = slot.shown && !(faded && this.velocitySlotSet.has(slot));
       el.style.opacity = !shown ? "0" : faded ? String(FADED_LABEL_OPACITY) : "1";
       if (!shown) continue;
       el.style.left = `${x}px`;
