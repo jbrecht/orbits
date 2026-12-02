@@ -8,7 +8,17 @@ import { aphelionUnits, bodyOffset, helixFrame, orbitOffset, sceneOrbits, sunX }
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
 import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "../view";
-import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
+import {
+  DEFAULT_ANGLES,
+  FIT_FILL,
+  FOLLOW_SECONDS,
+  OrbitCameraController,
+  lerpPlacement,
+  viewAngles,
+  viewBounds,
+  type CameraView,
+  type Placement,
+} from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
 
@@ -673,3 +683,59 @@ function selfCrossings(points: readonly (readonly [number, number])[]): number {
   }
   return count;
 }
+
+describe("following a goal, as the intro does", () => {
+  const goal = (radius: number, theta = 0.3): Placement => ({ target: [radius / 10, 0, 0], radius, theta, phi: 1.2, shift: 40 });
+
+  it("tracks a goal that moves smoothly exactly, so a growing scene stays framed", () => {
+    for (let i = 0; i < 30; i++) {
+      const g = goal(50 * 1.1 ** i);
+      controls.follow(g, 1 / 60);
+      expect(controls.placement()).toEqual(g);
+    }
+  });
+
+  it("glides out a jump: starting where the camera was, halfway to the goal after FOLLOW_SECONDS × ln 2", () => {
+    const from = goal(100);
+    controls.place(from);
+    const to = goal(400, 1.0);
+    controls.follow(to, 1 / 60, controls.placement());
+    expect(controls.placement().radius).toBeCloseTo(100, 9);
+    const half = FOLLOW_SECONDS * Math.LN2;
+    for (let t = 0; t < half - 1e-9; t += half / 30) controls.follow(to, half / 30);
+    // Halfway in the logarithm: the geometric mean.
+    expect(controls.placement().radius).toBeCloseTo(200, 6);
+    expect(controls.placement().theta).toBeCloseTo(0.65, 9);
+    for (let i = 0; i < 300; i++) controls.follow(to, 1 / 60);
+    expect(controls.placement().radius).toBeCloseTo(400, 3);
+  });
+
+  it("goes the short way round between angles either side of ±π", () => {
+    const a = { ...goal(100), theta: 3.0 };
+    const b = { ...goal(100), theta: -3.0 };
+    const mid = lerpPlacement(a, b, 0.5).theta;
+    expect(Math.abs(Math.cos(mid) - Math.cos(Math.PI))).toBeLessThan(1e-9);
+  });
+
+  it("puts the view offset's shift back with the rest", () => {
+    controls.setViewBand(1600, 1000, { visibleFraction: 0.8, topFraction: 0, shift: 0 });
+    controls.place(goal(100));
+    expect(camera.view?.offsetY).toBe(40);
+  });
+});
+
+describe("the camera with the user's input off, as during the intro", () => {
+  it("ignores a drag, the wheel and held keys, and takes them again once it's back on", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const before = controls.placement();
+    controls.setInputEnabled(false);
+    drag(120, 40);
+    element.listeners.get("wheel")!({ deltaY: 100, preventDefault: () => {} });
+    win.listeners.get("keydown")!({ key: "ArrowLeft", code: "ArrowLeft", target: null, preventDefault: () => {} });
+    controls.tick(0.5);
+    expect(controls.placement()).toEqual(before);
+    controls.setInputEnabled(true);
+    drag(120, 40);
+    expect(controls.placement().theta).not.toBe(before.theta);
+  });
+});
