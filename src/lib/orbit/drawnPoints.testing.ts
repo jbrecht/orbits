@@ -17,7 +17,7 @@ import { startLongitudes } from "./ephemeris";
 import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
-import { isPlanetVisible, sunAtRest, type ViewState } from "./view";
+import { isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
 
 export interface DrawnPoint {
   /**
@@ -98,7 +98,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
   }
 
   if (atRest) {
-    for (const { tip, dir, headLength } of velocityArrows(view.skyFrame)) {
+    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(view.skyFrame) : []) {
       const radius = headLength * ARROWHEAD_RADIUS;
       // The head's point, and its base's rim all round.
       points.push({ orbit: "arrow", p: tip, pad: 0 });

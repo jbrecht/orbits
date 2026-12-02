@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type Ref } from "react";
 import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { axialScale, playbackSlowedFor, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
+import { SettingsDialog } from "./SettingsDialog";
+import { ACTIVE, BUTTON, GROUP_LABEL, IDLE, Toggle } from "./Toggle";
 import {
   CUSTOM_FRAME_NAME,
   formatKms,
@@ -14,7 +16,7 @@ import {
   type ViewState,
 } from "@/lib/orbit/view";
 
-export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames";
+export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames" | "showVelocities";
 
 /** The View buttons, in order; each is shown only while `viewOffered`. Angled's first key is its own, its second R. */
 const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[] }[] = [
@@ -47,11 +49,6 @@ interface ControlBarProps {
 
 const REST_SPAN_NOTE = "Off in Heliocentric";
 
-const BUTTON = "rounded-lg py-1.5 text-xs transition disabled:opacity-50";
-const IDLE = "border border-slate-700 bg-slate-800/90 hover:border-slate-600 hover:bg-slate-700";
-/** The "on" look shared by the presets, the Show toggles and the View buttons. Colour is kept for the bodies. */
-const ACTIVE = "border border-transparent bg-slate-200 text-slate-950 hover:bg-white";
-
 export function ControlBar({
   ref,
   drawnDateRef,
@@ -71,11 +68,15 @@ export function ControlBar({
   // Without a scene nothing moves, so the disabled button mustn't claim it's playing.
   const playing = sceneAvailable && view.isPlaying;
   const slowedFor = sceneAvailable ? playbackSlowedFor(view) : null;
+  const atRest = sunAtRest(view.pitchAU);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  // How Settings was opened, or null while it's closed.
+  const [settingsOpenedBy, setSettingsOpenedBy] = useState<"keyboard" | "pointer" | null>(null);
 
   return (
     <footer
       ref={ref}
-      className="glass-panel fixed right-3 bottom-3 left-3 z-20 rounded-2xl p-3 sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[94%] sm:max-w-[52rem] sm:-translate-x-1/2 sm:p-4"
+      className="glass-panel fixed right-3 bottom-3 left-3 z-20 rounded-2xl p-3 sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[94%] sm:max-w-[54rem] sm:-translate-x-1/2 sm:p-4"
     >
       <div className="flex flex-col gap-2.5">
         <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -92,6 +93,7 @@ export function ControlBar({
               onCommit={onSliderCommit}
             />
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Reference frame">
+              <span className={GROUP_LABEL}>Frame:</span>
               {PRESETS.map((p) => {
                 const active = view.preset === p.id;
                 return (
@@ -119,8 +121,8 @@ export function ControlBar({
               valueColor="text-slate-200"
               range={SPAN_RANGE}
               // With the Sun at rest every path is one full orbit and playback runs at a fixed rate, so the span changes nothing.
-              disabled={sunAtRest(view.pitchAU)}
-              note={sunAtRest(view.pitchAU) ? REST_SPAN_NOTE : undefined}
+              disabled={atRest}
+              note={atRest ? REST_SPAN_NOTE : undefined}
               value={view.spanYears}
               onChange={onSpan}
               onCommit={onSliderCommit}
@@ -174,7 +176,7 @@ export function ControlBar({
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-700/60 pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show">
-            <span className="mr-1 text-xs font-semibold text-slate-400">Show:</span>
+            <span className={GROUP_LABEL}>Show:</span>
             <Toggle active={view.showMoon} onClick={() => onToggle("showMoon")}>
               Moon
             </Toggle>
@@ -184,15 +186,9 @@ export function ControlBar({
             <Toggle active={view.showOuterPlanets} onClick={() => onToggle("showOuterPlanets")}>
               Outer Planets
             </Toggle>
-            <Toggle active={view.showSymbols} onClick={() => onToggle("showSymbols")}>
-              Symbols
-            </Toggle>
-            <Toggle active={view.showNames} onClick={() => onToggle("showNames")}>
-              Names
-            </Toggle>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-1.5" role="group" aria-label="View">
-            <span className="mr-1 text-xs font-semibold text-slate-400">View:</span>
+            <span className={GROUP_LABEL}>View:</span>
             {VIEW_BUTTONS.filter((v) => viewOffered(v.id, view.pitchAU)).map((v) => (
               <Toggle
                 key={v.id}
@@ -206,8 +202,28 @@ export function ControlBar({
               </Toggle>
             ))}
           </div>
+          <button
+            ref={gearRef}
+            type="button"
+            // A click from Enter or Space has no click count.
+            onClick={(e) => setSettingsOpenedBy(e.detail === 0 ? "keyboard" : "pointer")}
+            className={`${BUTTON} ${IDLE} ml-1.5 inline-flex w-8 justify-center text-slate-300`}
+            aria-label="Settings"
+            title="Settings"
+            aria-haspopup="dialog"
+          >
+            <GearIcon />
+          </button>
         </div>
       </div>
+      <SettingsDialog
+        open={settingsOpenedBy !== null}
+        openedByKeyboard={settingsOpenedBy === "keyboard"}
+        onClose={() => setSettingsOpenedBy(null)}
+        view={view}
+        onToggle={onToggle}
+        anchor={gearRef}
+      />
     </footer>
   );
 }
@@ -297,36 +313,14 @@ function PlayPauseIcon({ playing }: { playing: boolean }) {
   );
 }
 
-function Toggle({
-  active,
-  onClick,
-  children,
-  disabled,
-  title,
-  keyShortcuts,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-  disabled?: boolean;
-  title?: string;
-  keyShortcuts?: string;
-}) {
+function GearIcon() {
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-keyshortcuts={keyShortcuts}
-      className={`${BUTTON} px-2.5 ${
-        active
-          ? `${ACTIVE} font-semibold`
-          : `${IDLE} font-medium text-slate-300`
-      }`}
-    >
-      {children}
-    </button>
+    <svg viewBox="0 0 20 20" className="size-4" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M7.84 1.804A1 1 0 0 1 8.82 1h2.36a1 1 0 0 1 .98.804l.331 1.652a6.993 6.993 0 0 1 1.929 1.115l1.598-.54a1 1 0 0 1 1.186.447l1.18 2.044a1 1 0 0 1-.205 1.251l-1.267 1.113a7.047 7.047 0 0 1 0 2.228l1.267 1.113a1 1 0 0 1 .206 1.25l-1.18 2.045a1 1 0 0 1-1.187.447l-1.598-.54a6.993 6.993 0 0 1-1.929 1.115l-.33 1.652a1 1 0 0 1-.98.804H8.82a1 1 0 0 1-.98-.804l-.331-1.652a6.993 6.993 0 0 1-1.929-1.115l-1.598.54a1 1 0 0 1-1.186-.447l-1.18-2.044a1 1 0 0 1 .205-1.251l1.267-1.114a7.05 7.05 0 0 1 0-2.227L1.821 7.773a1 1 0 0 1-.206-1.25l1.18-2.045a1 1 0 0 1 1.187-.447l1.598.54A6.992 6.992 0 0 1 7.51 3.456l.33-1.652ZM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+      />
+    </svg>
   );
 }

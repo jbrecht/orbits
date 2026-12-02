@@ -35,10 +35,12 @@ import {
 } from "../physics";
 import {
   formatDrawnDate,
+  axisShown,
   helixInputsChanged,
   isPlanetVisible,
   labelsVisible,
   sunAtRest,
+  velocitiesShown,
   type ViewState,
 } from "../view";
 import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
@@ -175,7 +177,7 @@ export class OrbitScene {
   /** Where the arrowhead's point is on the x axis, and its length, as drawn this frame. */
   private arrowTipX = 0;
   private arrowSize = 0;
-  /** The velocity arrows drawn, with the Sun at rest; otherwise none. */
+  /** The velocity arrows drawn, while shown (`velocitiesShown`); otherwise none. */
   private velocities: VelocityArrow[] = [];
 
   private readonly helixGroup = new THREE.Group();
@@ -472,27 +474,29 @@ export class OrbitScene {
     this.sunGlow.depthWrite = !atRest;
     this.sky.showFor(this.view);
 
-    // The Sun's straight-line path, and its arrow while it moves.
+    // The Sun's straight-line path, and its arrow while it moves; at rest the path only beside the velocity arrows.
     const { extend, arrowSize } = axisExtension(frame.totalLength);
     const axisExtend = atRest ? restAxisReach(this.view) : extend;
     this.arrowCentreX = xEnd + axisExtend;
     this.arrowFullSize = arrowSize;
     this.sunPathStartX = frame.xStart;
     this.sunPathEndX = xEnd;
-    const axis = makeLine(
-      [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
-      0xfacc15,
-      atRest ? RESTING_AXIS_OPACITY : AXIS_OPACITY,
-      true,
-    );
-    // At rest one velocity arrow lies along the axis: drawn after it, it mustn't lose to the axis's depth.
-    (axis.material as THREE.Material).depthWrite = !atRest;
-    this.helixGroup.add(axis);
+    if (axisShown(this.view)) {
+      const axis = makeLine(
+        [new THREE.Vector3(frame.xStart - axisExtend, 0, 0), new THREE.Vector3(xEnd + axisExtend, 0, 0)],
+        0xfacc15,
+        atRest ? RESTING_AXIS_OPACITY : AXIS_OPACITY,
+        true,
+      );
+      // At rest one velocity arrow lies along the axis: drawn after it, it mustn't lose to the axis's depth.
+      (axis.material as THREE.Material).depthWrite = !atRest;
+      this.helixGroup.add(axis);
+    }
     this.arrowHead = atRest
       ? null
       : makeArrowHead(new THREE.Vector3(this.arrowCentreX, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize);
     if (this.arrowHead) this.helixGroup.add(this.arrowHead);
-    this.velocities = atRest ? velocityArrows(this.view.skyFrame) : [];
+    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.view.skyFrame) : [];
     for (const arrow of this.velocities) this.addVelocityArrow(arrow);
 
     const plane = this.plane;
