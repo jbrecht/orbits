@@ -87,13 +87,12 @@ describe("the intro's opening", () => {
     expect(introAt(INTRO_TIMES.axisFade[1]).axisFade).toBe(1);
   });
 
-  it("shows labels for the first seconds of the two shots before the Sun moves, and never once they've faded after it starts", () => {
+  it("shows labels for the first seconds of the two shots before the Sun moves, and never once it does", () => {
     expect(introAt(0).labels).toBe(1);
     expect(introAt(LABEL_SECONDS - 0.01).labels).toBe(1);
     expect(introAt(LABEL_SECONDS + 2).labels).toBe(0);
-    expect(introAt(INTRO_TIMES.turn[1] + 1).labels).toBe(1);
-    const faded = INTRO_TIMES.turn[1] + LABEL_SECONDS + 1;
-    for (const t of STEPS.filter((t) => t >= faded)) expect(introAt(t).labels).toBe(0);
+    expect(introAt(INTRO_TIMES.turn[1] + 0.5).labels).toBe(1);
+    for (const t of STEPS.filter((t) => t >= INTRO_TIMES.move)) expect(introAt(t).labels).toBe(0);
   });
 });
 

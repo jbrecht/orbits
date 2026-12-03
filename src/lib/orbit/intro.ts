@@ -81,8 +81,8 @@ export const INTRO_TIMES = {
 } as const;
 
 const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
-  ["picture", 0.8, 6.6],
-  ["sizes", 7, 12],
+  ["picture", 0.8, 12],
+  ["sizes", 12.5, 17.5],
   ["notStill", 18, 22.2],
   ["nearbyStars", 23, 39.2],
   ["outerPlanets", 42, 63.2],
@@ -164,7 +164,8 @@ export function introAt(time: number): IntroFrame {
     track: t >= T.galaxy,
     discFade: moving ? 0 : 1 - ease(between(t, T.discFade)),
     axisFade: moving ? ease(between(t, T.axisFade)) : 0,
-    labels: shotLabels(t, LABEL_SHOTS),
+    // The second shot's labels are gone by the time the Sun moves, however short that leaves them.
+    labels: shotLabels(t, LABEL_SHOTS) * (1 - ease(between(t, [T.move - LABEL_FADE_SECONDS, T.move]))),
     subtitle: SUBTITLES.find(([, from, to]) => t >= from && t < to)?.[0] ?? null,
     choice: t >= T.choice,
   };
@@ -384,7 +385,7 @@ export const SUBTITLE_TEXT: Record<SubtitleId, string> = {
   sizes: "The planets are drawn far larger than they are: next to their orbits, even Jupiter would be too small to see.",
   notStill: "But the Sun isn’t still.",
   nearbyStars: `Measured against the stars around it, the Sun moves at ${speed(LSR_PITCH)} toward Hercules, taking the planets along. From the point of view of an observer at rest, their trajectories would appear to be helices.`,
-  outerPlanets: `The farther out a planet, the longer its year, and the farther apart its coils: one turn of Neptune’s takes ${Math.round(NEPTUNE.periodYr)} years.`,
+  outerPlanets: `The farther out a planet, the longer its year, and the farther apart its coils: one turn of Neptune’s, the violet line, takes ${Math.round(NEPTUNE.periodYr)} years.`,
   galaxy: `Measured against the center of the Milky Way, the Sun moves at ${speed(GALACTIC_PITCH)}, toward Cygnus rather than Hercules. The helices stretch out almost straight.`,
 };
 
