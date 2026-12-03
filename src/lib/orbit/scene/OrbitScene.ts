@@ -650,10 +650,10 @@ export class OrbitScene {
   }
 
   /**
-   * Fits what's drawn from `angles`: everything (or, with `track`, only what's
-   * been traced so far), or, a share `1 − zoom` of the way, the inner planets
-   * alone, so the camera closes in on them and pulls back out as `zoom` falls
-   * and rises. Follows that fit over `dt`, gliding out the jump when what's
+   * Fits every planet from `angles`, faded or not (or, with `track`, only
+   * what's been traced so far), or, a share `1 − zoom` of the way, Earth and
+   * the inner planets alone, so the camera closes in on them and pulls back
+   * out as `zoom` falls and rises. Follows that fit over `dt`, gliding out the jump when what's
    * framed changes at once (`move`; see `cameraMove`: a cut when playback starts
    * the span over) or either fit moved below the panels at the top, or out of it.
    */
@@ -667,9 +667,10 @@ export class OrbitScene {
     };
     const bounds = (view: ViewState) =>
       track ? tracedBounds(view, Math.max(this.phase, TRACK_MIN_YEARS), this.orientation) : viewBounds(view, "angled", this.orientation);
-    // The inner planets' fit first: the last fit sets the far plane, and everything's reaches farther.
-    const inner = zoom < 1 ? fit(bounds({ ...this.view, showOuterPlanets: false })) : null;
-    const all = zoom > 0 || !inner ? fit(bounds(this.view)) : inner;
+    // Each fit keeps its planets while they fade, so the goal doesn't jump as a group goes. The inner
+    // planets' first: the last fit sets the far plane, and everything's reaches farther.
+    const inner = zoom < 1 ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: false })) : null;
+    const all = zoom > 0 || !inner ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: true })) : inner;
     const goal = inner ? lerpPlacement(inner.placement, all.placement, zoom) : all.placement;
     const flipped =
       (inner !== null && intro.innerBelow !== null && inner.belowPanels !== intro.innerBelow) ||
