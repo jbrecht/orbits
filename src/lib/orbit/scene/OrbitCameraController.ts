@@ -134,6 +134,8 @@ export class OrbitCameraController {
   private viewHeight = 1;
   /** What's left of a jump `follow` is gliding out: the camera's placement less its goal's. */
   private followGap: Placement | null = null;
+  /** With reduced motion a jump isn't glided out: the camera goes straight to the goal. */
+  private readonly reducedMotion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -221,10 +223,10 @@ export class OrbitCameraController {
    * scene grows, is tracked exactly, so what it frames stays framed. Given
    * `from`, where the camera was before the goal leapt (a fit that framed
    * something new), the camera starts there and closes on the goal over about
-   * `FOLLOW_SECONDS`.
+   * `FOLLOW_SECONDS`, unless the user prefers reduced motion.
    */
   follow(goal: Placement, dt: number, from?: Placement) {
-    if (from) this.followGap = gapBetween(from, goal);
+    if (from) this.followGap = this.reducedMotion?.matches ? null : gapBetween(from, goal);
     else if (this.followGap) this.followGap = scaleGap(this.followGap, Math.exp(-dt / FOLLOW_SECONDS));
     this.place(this.followGap ? addGap(goal, this.followGap) : goal);
   }

@@ -704,6 +704,16 @@ describe("following a goal, as the intro does", () => {
     expect(controls.placement().radius).toBeCloseTo(400, 3);
   });
 
+  it("goes straight to the goal after a jump with reduced motion", () => {
+    vi.stubGlobal("window", { ...win, matchMedia: (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }) });
+    const reduced = new OrbitCameraController(camera, element as unknown as HTMLElement);
+    reduced.place(goal(100));
+    const to = goal(400, 1.0);
+    reduced.follow(to, 1 / 60, reduced.placement());
+    expect(reduced.placement()).toEqual(to);
+    reduced.dispose();
+  });
+
   it("goes the short way round between angles either side of ±π", () => {
     const a = { ...goal(100), theta: 3.0 };
     const b = { ...goal(100), theta: -3.0 };
