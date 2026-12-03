@@ -69,7 +69,7 @@ describe("Help's tabs", () => {
   it("puts each topic in its own tab", () => {
     renderOpen();
     const headings = (t: HTMLElement) => [...panelOf(t).querySelectorAll("h3")].map((h) => h.textContent);
-    expect(headings(seeing())).toEqual(["The Helices", "The Sky", "The Sun’s Motions", "The Tilt", "Reference Frames"]);
+    expect(headings(seeing())).toEqual(["The Helices", "The Sky", "The Sun’s Motions", "The Tilt", "The Orbits’ Inclinations", "Reference Frames"]);
     expect(headings(controls())).toEqual(["Camera & Keyboard", "Bodies & Labels", "Sliders, Playback & View"]);
   });
 

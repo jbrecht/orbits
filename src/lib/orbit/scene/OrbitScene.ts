@@ -20,7 +20,7 @@ import {
 } from "../bodies";
 import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
-import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
+import { orbitsAt, type Orbits } from "../ephemeris";
 import {
   NO_FADES,
   OUTRO_SECONDS,
@@ -44,7 +44,6 @@ import {
   bodyOffset,
   bodyPosition,
   carryPhase,
-  perihelionSpeedUp,
   playbackRate,
   sceneOrbits,
   type SceneOrbits,
@@ -61,6 +60,7 @@ import {
   helixInputsChanged,
   isPlanetVisible,
   labelsVisible,
+  southCueShown,
   sunAtRest,
   velocitiesShown,
   type SkyFrameId,
@@ -89,6 +89,7 @@ import {
 } from "./OrbitCameraController";
 import { fitFlipped, introGoal, type IntroGoal } from "./introCamera";
 import { SkyField } from "./SkyField";
+import { clampSegments, makePlanetPath } from "./paths";
 import { cutTrail, newTrailCut, type TrailCut } from "./trails";
 import {
   ParametricCurve,
@@ -242,7 +243,8 @@ interface PlanetObjects {
 /**
  * Owns the renderer and everything drawn. Two update paths:
  * - `rebuildHelix()` recreates everything in `helixGroup` when the pitch, span,
- *   visibility, sky frame or epoch changes. Anything added there must be disposable.
+ *   visibility, sky frame or epoch changes, or the intro starts or ends with the
+ *   Sun at rest. Anything added there must be disposable.
  * - `frame()` runs every animation frame and only moves existing objects.
  *   It must not allocate geometry.
  */
@@ -319,6 +321,8 @@ export class OrbitScene {
   /** What fading each group of planets fades. */
   private readonly groupFaded: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
   private groupPaths: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
+  /** Whether the paths as last built are fainter south of the ecliptic. */
+  private southCueDrawn = false;
   private readonly groupLabelSlots = new Map<LabelSlot, PlanetGroup>();
   /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
   private readonly earthOffset: Vec3 = [0, 0, 0];
@@ -493,18 +497,23 @@ export class OrbitScene {
     if (!this.intro) this.applyView(next, next.skyFrame);
   }
 
-  /** Draws `next` with the sky turned to `sky`, rebuilding the helix only when its inputs, or the sky, changed. */
+  /** Draws `next` with the sky turned to `sky`, rebuilding the helix only when its inputs, or the sky, changed, or the intro started or ended at rest (`southCueShown`). */
   private applyView(next: ViewState, sky: Sky) {
     const prev = this.view;
     const turned = !sameSky(sky, this.orientation);
-    if (next === prev && !turned) return;
+    const cue = this.southCue(next) !== this.southCueDrawn;
+    if (next === prev && !turned && !cue) return;
     this.phase = carryPhase(this.phase, next);
     this.view = next;
     if (turned) this.orient(sky);
     if (next.epoch !== prev.epoch) this.epochOrbits = orbitsAt(next.epoch);
     if (turned || next.epoch !== prev.epoch) this.orbits = sceneOrbits(this.plane, this.epochOrbits);
     if (next.pitchAU !== prev.pitchAU || turned || next.epoch !== prev.epoch) this.velocityLabelsJumped = true;
-    if (helixInputsChanged(prev, next) || turned) this.rebuildHelix();
+    if (helixInputsChanged(prev, next) || turned || cue) this.rebuildHelix();
+  }
+
+  private southCue(view: ViewState): boolean {
+    return southCueShown(view, this.intro !== null);
   }
 
   /** Turns the sky and the ecliptic so the Sun heads toward `sky`. */
@@ -790,6 +799,7 @@ export class OrbitScene {
     this.longestFirst = this.velocities.map((_, i) => i).sort((a, b) => this.velocities[b].length - this.velocities[a].length);
 
     const plane = this.plane;
+    this.southCueDrawn = this.southCue(this.view);
     // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
     if (atRest) {
       const disc = makeEclipticDisc(new THREE.Vector3(frame.xStart, 0, 0), new THREE.Vector3(...plane.normal), eclipticDiscRadius(this.view));
@@ -813,10 +823,7 @@ export class OrbitScene {
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
       const years = pathYears(p.periodYr);
-      const curve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, p, t * years)));
-      // Sampled evenly in time, so more finely for a body that speeds up more at perihelion (Mercury by half again).
-      const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
-      const path = makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85);
+      const path = makePlanetPath(orbits, frame, p, years, this.lineResolution, this.southCueDrawn ? plane : null);
       this.addPath(path, years, p);
       this.groupPaths[p.group].push({ material: path.material, opacity: path.material.opacity });
     }
@@ -1233,9 +1240,3 @@ function sameSky(a: Sky, b: Sky): boolean {
   if (typeof a === "string" || typeof b === "string") return a === b;
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
-
-function clampSegments(n: number, min: number, max: number): number {
-  return clamp(Math.round(n), min, max);
-}
-
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));

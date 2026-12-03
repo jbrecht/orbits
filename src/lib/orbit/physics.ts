@@ -139,6 +139,20 @@ export function bodyOffset(orbits: SceneOrbits, body: "earth" | "moon" | PlanetC
   return out;
 }
 
+const offsetAt: Vec3 = [0, 0, 0];
+
+/**
+ * Whether a planet is south of the ecliptic `years` after the epoch, with
+ * `orbits` placed by `plane`. Earth never is: its orbit is the ecliptic, and
+ * the few thousandths of a degree its elements drift from it mean nothing.
+ */
+export function southOfEcliptic(orbits: SceneOrbits, plane: OrbitalPlane, body: "earth" | PlanetConfig, years: number): boolean {
+  if (body === "earth") return false;
+  const [x, y, z] = bodyOffset(orbits, body, years, offsetAt);
+  const n = plane.normal;
+  return x * n[0] + y * n[1] + z * n[2] < 0;
+}
+
 const earthAt: Vec3 = [0, 0, 0];
 
 /**
