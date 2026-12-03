@@ -24,6 +24,7 @@ import { ControlBar, type ToggleKey } from "./ControlBar";
 import { HelpDialog } from "./HelpDialog";
 import { InfoPanel } from "./InfoPanel";
 import { IntroCorner, IntroOverlay } from "./IntroOverlay";
+import type { VelocitiesDrawn } from "./SettingsDialog";
 
 let webgl2Support: boolean | undefined;
 
@@ -130,6 +131,7 @@ export function HelixVisualization() {
   const [introPaused, setIntroPaused] = useState(false);
   // The scene fading out to start the intro again, or in once it has.
   const [covered, setCovered] = useState(false);
+  const [velocitiesDrawn, setVelocitiesDrawn] = useState<VelocitiesDrawn>({ drawn: 0, shown: 0 });
 
   const containerRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Partial<Record<BodyId, HTMLElement | null>>>({});
@@ -159,6 +161,7 @@ export function HelixVisualization() {
       apexLabel: apexRef.current,
       velocityLabels: velocityLabelsRef.current,
       obstacles: [infoRef.current, helpButtonRef.current, introCornerRef.current],
+      onVelocitiesDrawn: (drawn, shown) => setVelocitiesDrawn({ drawn, shown }),
       onOrbit: () => setCameraView(null),
       onIntroCue: setCue,
       onIntroEnd: () => setIntro(null),
@@ -389,6 +392,7 @@ export function HelixVisualization() {
       <ControlBar
         ref={barRef}
         drawnDateRef={drawnDateRef}
+        velocitiesDrawn={velocitiesDrawn}
         view={view}
         sceneAvailable={webglAvailable}
         onPreset={selectPreset}

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { Vec3 } from "./cameraFit";
 import type { VelocityArrow } from "./velocities";
 import {
+  ARROW_FADE_IN_SECONDS,
+  ARROW_FADE_OUT_SECONDS,
   HOLD_SECONDS,
   boxToHead,
+  fadeToward,
   headCorners,
   newHold,
   placeVelocityLabels,
   velocityArrowOnScreen,
+  velocityArrowShown,
   velocityLabelCentre,
   type VelocityArrowOnScreen,
 } from "./velocityLabels";
@@ -195,5 +199,68 @@ describe("placeVelocityLabels", () => {
     const l = label();
     placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], coveringDiscs: [{ x: 292, y: 400, r: 15 }] }, true);
     expect(l.shown).toBe(false);
+  });
+});
+
+describe("velocityArrowShown", () => {
+  const VIEW = { left: 0, top: 0, right: 1000, bottom: 700 };
+  const PANEL = { left: 20, top: 20, right: 380, bottom: 150 };
+  // Its head's centre lands at (290, 400).
+  const a = arrow([100, 400], [300, 400]);
+  const shown = (arrow: VelocityArrowOnScreen, named: boolean, labelsOn = true) => velocityArrowShown(arrow, named, labelsOn, VIEW, [PANEL]);
+
+  it("draws an arrow whose label shows", () => {
+    expect(shown(a, true)).toBe(true);
+  });
+
+  it("hides an arrow whose head is in view and whose label is hidden", () => {
+    expect(shown(a, false)).toBe(false);
+  });
+
+  it("never draws an arrow too short on screen, named or not, labels on or off", () => {
+    const short = { ...a, drawn: false, labelled: false };
+    expect(shown(short, true)).toBe(false);
+    expect(shown(short, false, false)).toBe(false);
+  });
+
+  it("draws every arrow long enough, unnamed, with labels off", () => {
+    expect(shown(a, false, false)).toBe(true);
+  });
+
+  it("draws an unnamed arrow whose head is behind the camera", () => {
+    expect(shown({ ...a, labelled: false }, false)).toBe(true);
+  });
+
+  it.each([
+    ["off the left of the view", arrow([300, 400], [-40, 400])],
+    ["off the right", arrow([700, 400], [1040, 400])],
+    ["off the top", arrow([500, 300], [500, -40])],
+    ["under the control bar", arrow([500, 500], [500, 740])],
+    ["under a panel", arrow([500, 300], [200, 100])],
+  ])("draws an unnamed arrow whose head is %s", (_, arrow) => {
+    expect(shown(arrow, false)).toBe(true);
+  });
+
+  it("hides an unnamed arrow whose head is just inside the view's edge, or just outside a panel", () => {
+    // Head centres at (4, 400) and at (390, 100), 10 px right of the panel.
+    expect(shown(arrow([300, 400], [-6, 400]), false)).toBe(false);
+    expect(shown(arrow([700, 100], [380, 100]), false)).toBe(false);
+  });
+});
+
+describe("fadeToward", () => {
+  it("reaches 1 in the fade-in time and 0 in the fade-out time, and stops there", () => {
+    let opacity = 0;
+    for (let k = 0; k < 10; k++) opacity = fadeToward(opacity, true, ARROW_FADE_IN_SECONDS / 10);
+    expect(opacity).toBeCloseTo(1);
+    expect(fadeToward(opacity, true, 1)).toBe(1);
+    for (let k = 0; k < 10; k++) opacity = fadeToward(opacity, false, ARROW_FADE_OUT_SECONDS / 10);
+    expect(opacity).toBeCloseTo(0);
+    expect(fadeToward(opacity, false, 1)).toBe(0);
+  });
+
+  it("is partway there before then", () => {
+    expect(fadeToward(0, true, ARROW_FADE_IN_SECONDS / 2)).toBeCloseTo(0.5);
+    expect(fadeToward(1, false, ARROW_FADE_OUT_SECONDS / 2)).toBeCloseTo(0.5);
   });
 });

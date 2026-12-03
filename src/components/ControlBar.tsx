@@ -3,7 +3,7 @@ import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { axialScale, playbackSlowedFor, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, type VelocitiesDrawn } from "./SettingsDialog";
 import { ACTIVE, BUTTON, GROUP_LABEL, IDLE, Toggle } from "./Toggle";
 import {
   CUSTOM_FRAME_NAME,
@@ -30,6 +30,8 @@ interface ControlBarProps {
   ref?: Ref<HTMLElement>;
   /** Filled in by the scene with the date drawn, rewritten as it changes. */
   drawnDateRef?: Ref<HTMLSpanElement>;
+  /** How many of the Sun's velocity arrows are drawn, for Settings to say when some are hidden. */
+  velocitiesDrawn?: VelocitiesDrawn;
   view: ViewState;
   /** False when there is no 3D scene for playback and camera controls to act on. */
   sceneAvailable: boolean;
@@ -54,6 +56,7 @@ const REST_SPAN_NOTE = "Off in Heliocentric";
 export function ControlBar({
   ref,
   drawnDateRef,
+  velocitiesDrawn,
   view,
   sceneAvailable,
   onPreset,
@@ -226,6 +229,7 @@ export function ControlBar({
         openedByKeyboard={settingsOpenedBy === "keyboard"}
         onClose={() => setSettingsOpenedBy(null)}
         view={view}
+        velocitiesDrawn={velocitiesDrawn}
         onToggle={onToggle}
         anchor={gearRef}
       />

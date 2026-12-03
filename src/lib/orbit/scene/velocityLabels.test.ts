@@ -9,6 +9,7 @@ import {
   PLANET_LABEL_GAP,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
+  sunScale,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
 import { orbitsAt } from "../ephemeris";
@@ -26,6 +27,7 @@ import {
   newHold,
   placeVelocityLabels,
   velocityArrowOnScreen,
+  velocityArrowShown,
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
@@ -39,10 +41,13 @@ import { OrbitCameraController, viewAngles, viewBounds, type CameraView } from "
 // every label at about its size in Chrome.
 const MARGIN = 12;
 const PAGE = { width: 1440, height: 900, barTop: 900 - 189 };
-const PANELS: ScreenRect[] = [
+const BARE_PANELS: ScreenRect[] = [
   { left: 20, top: 20, right: 379, bottom: 147 },
   { left: PAGE.width - 56, top: 20, right: PAGE.width - 20, bottom: 56 },
-].map((r) => ({ left: r.left - MARGIN, top: r.top - MARGIN, right: r.right + MARGIN, bottom: r.bottom + MARGIN }));
+];
+const PANELS: ScreenRect[] = BARE_PANELS.map((r) => ({ left: r.left - MARGIN, top: r.top - MARGIN, right: r.right + MARGIN, bottom: r.bottom + MARGIN }));
+/** The view above the control bar, where an arrowhead can be seen. */
+const SEEN: ScreenRect = { left: 0, top: 0, right: PAGE.width, bottom: PAGE.barTop };
 const AREA: ScreenRect = { left: MARGIN, top: MARGIN, right: PAGE.width - MARGIN, bottom: PAGE.barTop - MARGIN };
 const VELOCITY_LABEL_WIDTH: Record<VelocityId, number> = { lsr: 150, galactic: 124, localGroup: 150, cmb: 118 };
 const VELOCITY_LABEL_HEIGHT = 22;
@@ -108,7 +113,9 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     if (s.z <= 1) boxes.push({ x: s.x, y: s.y, ...size, depth: s.z, priority, shown: true, faded: false });
   };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
-  add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
+  // Scaled up where it would be too small to find, its label moving out with it, as frame() does.
+  const sunGrowth = sunScale(disc([x, 0, 0], SUN_SPHERE_RADIUS).r);
+  add([x, -SUN_LABEL_DROP * sunGrowth, 0], BODY_LABEL, 1);
   add([x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
   if (view.showMoon) {
     const [mx, my, mz] = bodyOffset(orbits, "moon", years);
@@ -119,7 +126,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     const [px, py, pz] = bodyOffset(orbits, p, years);
     add([x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
   }
-  return { bodies: boxes, discs: [disc([x, 0, 0], SUN_SPHERE_RADIUS), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)] };
+  return { bodies: boxes, discs: [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)] };
 }
 
 interface Placed {
@@ -228,7 +235,9 @@ const cases = (["galactic", "lsr"] as const).flatMap((sky) =>
     [
       ["Earth alone", {}],
       ["the inner planets", { showInnerPlanets: true }],
+      ["the Moon", { showMoon: true }],
       ["the outer planets", { showOuterPlanets: true }],
+      ["the inner and outer planets", { showInnerPlanets: true, showOuterPlanets: true }],
       ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
     ] as const
   ).map(([shown, extra]) => [sky, shown, heliocentric(sky, extra)] as const),
@@ -272,6 +281,56 @@ describe("velocity labels at Heliocentric", () => {
           }
           for (const r of PANELS) {
             if (box.right > r.left && box.left < r.right && box.bottom > r.top && box.top < r.bottom) problems.push(`${where}: ${id}'s label is under a panel`);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  // #85: an arrow is drawn only while it's named. Its head's place is worked out here, apart from the rule under test.
+  it.each(cases)("in the %s sky with %s draw no arrow with its head in view and no label", (_, __, view) => {
+    const problems: string[] = [];
+    let drawn = 0;
+    for (const cameraView of views) {
+      fit(view, cameraView);
+      for (const years of PHASES) {
+        const at = sceneAt(view, years);
+        const placed = place(view, at);
+        fadeOverlappingLabels([...at.bodies, ...placed.map((p) => p.label)], 2);
+        for (const { id, arrow, label } of placed) {
+          const named = label.shown && !label.faded;
+          if (!velocityArrowShown(arrow, named, true, SEEN, BARE_PANELS)) continue;
+          drawn++;
+          if (named || !arrow.labelled) continue;
+          const x = (arrow.tip.x + arrow.base.x) / 2;
+          const y = (arrow.tip.y + arrow.base.y) / 2;
+          const underPanel = BARE_PANELS.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom);
+          if (x >= 0 && x <= PAGE.width && y >= 0 && y <= PAGE.barTop && !underPanel) {
+            problems.push(`${cameraView}, ${years.toFixed(2)} yr: ${id}'s arrow is drawn with its head at (${x.toFixed(0)}, ${y.toFixed(0)}) and no label`);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    // The rule mustn't pass by drawing nothing.
+    expect(drawn).toBeGreaterThan(0);
+  });
+
+  // The rule hides only what it must: with nothing but Earth to get in the way, an arrow long enough to label stays.
+  it.each(["galactic", "lsr"] as const)("in the %s sky with Earth alone keep every arrow 40 px or more past the Sun drawn all year", (sky) => {
+    const view = heliocentric(sky);
+    const problems: string[] = [];
+    for (const cameraView of views) {
+      fit(view, cameraView);
+      for (const years of PHASES) {
+        const at = sceneAt(view, years);
+        const placed = place(view, at);
+        fadeOverlappingLabels([...at.bodies, ...placed.map((p) => p.label)], 2);
+        for (const { id, arrow, label } of placed) {
+          if (!arrow.drawn || outsideSun(arrow, at) < 40) continue;
+          if (!velocityArrowShown(arrow, label.shown && !label.faded, true, SEEN, BARE_PANELS)) {
+            problems.push(`${cameraView}, ${years.toFixed(2)} yr: ${id}'s arrow, ${outsideSun(arrow, at).toFixed(0)} px past the Sun, is hidden`);
           }
         }
       }

@@ -1,7 +1,25 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
-import { sunAtRest, type ViewState } from "@/lib/orbit/view";
+import { labelsVisible, sunAtRest, type ViewState } from "@/lib/orbit/view";
 import type { ToggleKey } from "./ControlBar";
 import { GROUP_LABEL, Toggle } from "./Toggle";
+
+/** How many velocity arrows are drawn, of how many turned on. */
+export interface VelocitiesDrawn {
+  drawn: number;
+  shown: number;
+}
+
+/**
+ * Why fewer arrows are on screen than were turned on, and what brings them back; null when all are drawn.
+ * With labels off (`named` false) an arrow is hidden only for being too short.
+ */
+function hiddenArrowsNote(v: VelocitiesDrawn | undefined, named: boolean): string | null {
+  if (!v || v.drawn >= v.shown) return null;
+  if (v.drawn === 0) {
+    return `None drawn here: each is too short on screen${named ? " or has no room for its name" : ""}. Zoom in toward the Sun, or turn the view.`;
+  }
+  return `${v.drawn} of ${v.shown} drawn. The rest are too short on screen${named ? " or have no room for their names" : ""}: zoom in toward the Sun, or turn the view.`;
+}
 
 /**
  * The settings kept off the control bar, in a native modal <dialog> like Help's:
@@ -14,6 +32,7 @@ export function SettingsDialog({
   openedByKeyboard,
   onClose,
   view,
+  velocitiesDrawn,
   onToggle,
   anchor,
 }: {
@@ -22,6 +41,8 @@ export function SettingsDialog({
   openedByKeyboard: boolean;
   onClose: () => void;
   view: ViewState;
+  /** How many of the Sun's velocity arrows the scene draws now, of how many turned on: it hides the ones it can't name. */
+  velocitiesDrawn?: VelocitiesDrawn;
   onToggle: (key: ToggleKey) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -116,9 +137,10 @@ export function SettingsDialog({
               Sun’s Velocity Arrows
             </Toggle>
           </div>
-          <p id="velocities-note" className="text-xs text-slate-400">
+          {/* Three lines tall always: the count changes as planets pass during playback, and the toggles above mustn't move with it. */}
+          <p id="velocities-note" className="min-h-12 text-xs text-slate-400">
             {atRest
-              ? "Show how fast the Sun really moves, and which way."
+              ? (view.showVelocities && hiddenArrowsNote(velocitiesDrawn, labelsVisible(view))) || "Show how fast the Sun really moves, and which way."
               : view.showVelocities
                 ? "On: shown in Heliocentric, with the Sun held still."
                 : "Shown only in Heliocentric, with the Sun held still."}
