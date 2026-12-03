@@ -258,6 +258,10 @@ export function HelpDialog({
                       the next hundred years each planet stays within a degree of its real place, and the Moon within
                       about 8°.
                     </p>
+                    <p className="mt-1.5 text-slate-400">
+                      The sizes aren’t to scale: the Sun and the planets are drawn far larger than they are next to their
+                      orbits. At true scale, even Jupiter would be too small to see.
+                    </p>
                   </section>
 
                   <section>

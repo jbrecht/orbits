@@ -171,7 +171,7 @@ describe("the intro's subtitles", () => {
       }
       last = subtitle;
     }
-    expect(order).toEqual(["picture", "notStill", "nearbyStars", "outerPlanets", "galaxy"]);
+    expect(order).toEqual(["picture", "sizes", "notStill", "nearbyStars", "outerPlanets", "galaxy"]);
     expect(introAt(INTRO_TIMES.choice - 0.01).choice).toBe(false);
     expect(introAt(INTRO_TIMES.choice).choice).toBe(true);
   });

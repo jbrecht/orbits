@@ -35,7 +35,7 @@ import { formatKms, PRESETS, type SkyFrameId, type ViewState } from "./view";
  */
 
 /** The subtitles, in the order they're shown. */
-export type SubtitleId = "picture" | "notStill" | "nearbyStars" | "outerPlanets" | "galaxy";
+export type SubtitleId = "picture" | "sizes" | "notStill" | "nearbyStars" | "outerPlanets" | "galaxy";
 
 const LSR_PITCH = PRESETS.find((p) => p.id === "lsr")!.pitchAU;
 const GALACTIC_PITCH = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
@@ -79,7 +79,8 @@ export const INTRO_TIMES = {
 } as const;
 
 const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
-  ["picture", 0.8, 12],
+  ["picture", 0.8, 6.6],
+  ["sizes", 7, 12],
   ["notStill", 18, 22.2],
   ["nearbyStars", 23, 39.2],
   ["outerPlanets", 42, 63.2],
@@ -367,6 +368,7 @@ const speed = (pitchAU: number) => formatKms(sunSpeedKms(pitchAU)).replace(" ", 
 /** Each subtitle's words; the speeds come from the presets, as the help's do. */
 export const SUBTITLE_TEXT: Record<SubtitleId, string> = {
   picture: "This is how we usually picture the planets: going round a Sun that stands still.",
+  sizes: "The planets are drawn far larger than they are: next to their orbits, even Jupiter would be too small to see.",
   notStill: "But the Sun isn’t still.",
   nearbyStars: `Measured against the stars around it, the Sun moves at ${speed(LSR_PITCH)} toward Hercules, taking the planets along. From the point of view of an observer at rest, their trajectories would appear to be helices.`,
   outerPlanets: `The farther out a planet, the longer its year, and the farther apart its coils: one turn of Neptune’s takes ${Math.round(NEPTUNE.periodYr)} years.`,

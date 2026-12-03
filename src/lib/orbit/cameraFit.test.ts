@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
 import { fitBounds, sceneBounds, tracedBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
-import { RADIUS_UNITS, auToUnits } from "./constants";
+import { auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
 import { aphelionUnits, axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
@@ -107,8 +107,13 @@ describe("sceneBounds", () => {
     const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
     const b = sceneBounds(INITIAL_VIEW);
     expect(b.max[0]).toBeCloseTo(frame.totalLength / 2 + axisOverhang(frame.totalLength));
-    expect(b.max[1]).toBeGreaterThan(RADIUS_UNITS);
-    expect(b.min[2]).toBeLessThan(-RADIUS_UNITS);
+    // Earth's sphere wherever it goes along its path (the box is sampled more coarsely than the drawn points).
+    for (const { p, pad } of drawnPoints(INITIAL_VIEW).filter((q) => q.orbit === "earth")) {
+      for (let k = 0; k < 3; k++) {
+        expect(b.min[k]).toBeLessThanOrEqual(p[k] - pad + 0.01);
+        expect(b.max[k]).toBeGreaterThanOrEqual(p[k] + pad - 0.01);
+      }
+    }
   });
 
   it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow beside the velocity arrows", () => {

@@ -275,7 +275,6 @@ export class OrbitScene {
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
   private readonly sunLight: THREE.PointLight;
-  private readonly sunGlow = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 });
   private readonly earthGroup = new THREE.Group();
   private readonly moonGroup = new THREE.Group();
   private readonly moonTether: THREE.Line;
@@ -386,7 +385,6 @@ export class OrbitScene {
 
     this.sunGroup.add(
       new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
-      new THREE.Mesh(new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32), this.sunGlow),
       makeSunMask(SUN_GLOW_RADIUS),
     );
     this.scene.add(this.sunGroup);
@@ -401,10 +399,6 @@ export class OrbitScene {
           roughness: 0.35,
           metalness: 0.1,
         }),
-      ),
-      new THREE.Mesh(
-        new THREE.SphereGeometry(EARTH_GLOW_RADIUS, 24, 24),
-        new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.25 }),
       ),
     );
     this.scene.add(this.earthGroup);
@@ -795,8 +789,6 @@ export class OrbitScene {
     const pathYears = (periodYr: number) => (atRest ? periodYr : spanYears);
     // It would sit on Earth's path.
     this.movingPlaneRing.visible = !atRest;
-    // At rest the velocity arrows, drawn after the glow, show through it untinted rather than lost behind it.
-    this.sunGlow.depthWrite = !atRest;
     this.sky.showFor(this.view);
 
     // The Sun's straight-line path, and its arrow while it moves; at rest the path only beside the velocity arrows.
