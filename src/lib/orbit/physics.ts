@@ -44,8 +44,8 @@ export function sunX(frame: HelixFrame, years: number): number {
 
 /**
  * A point on a circle in the ecliptic, round the Sun, going round prograde
- * from `plane.u` (the vernal equinox) by `phaseOffset` at `years` 0: Earth's
- * the edge of the ecliptic's disc.
+ * from `plane.u` (the vernal equinox) by `phaseOffset` at `years` 0: the
+ * edge of the ecliptic's disc.
  */
 export function orbitOffset(
   plane: OrbitalPlane,

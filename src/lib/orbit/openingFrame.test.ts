@@ -92,6 +92,8 @@ describe.each(WINDOWS)("the Angled view, in a $width × $height window", (window
       ...playback(preset("heliocentric", { showVelocities: true }), WEEKLY[0]),
       ...playback(preset("heliocentric", { skyFrame: "galactic", showVelocities: true }), WEEKLY[0]),
     ];
+    // Some frames do pass Earth behind the Sun, so the bound is tested.
+    expect(frames.some(Number.isFinite)).toBe(true);
     expect(Math.min(...frames)).toBeGreaterThan(0.3);
   });
 });
