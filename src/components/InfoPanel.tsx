@@ -4,12 +4,12 @@ import { Kbd } from "./Kbd";
 
 export function InfoPanel({
   webglAvailable,
-  introChoice = false,
+  introKeys = "playing",
   ref,
 }: {
   webglAvailable: boolean;
-  /** The intro has stopped at its closing choice, where Esc starts exploring. */
-  introChoice?: boolean;
+  /** Where the intro is, for the keys that work there: Space and Esc while it plays, Esc at its closing choice, neither once its outro runs. */
+  introKeys?: "playing" | "choice" | "ending";
   ref?: Ref<HTMLElement>;
 }) {
   return (
@@ -26,16 +26,18 @@ export function InfoPanel({
             Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
           </p>
           <p data-intro-show className="[grid-area:1/1]">
-            {introChoice ? (
-              <>
-                Press <Kbd>Esc</Kbd> to start exploring
-              </>
-            ) : (
+            {introKeys === "playing" && (
               <>
                 Press <Kbd>Space</Kbd> to pause • <Kbd>Esc</Kbd> to skip
+                <br />
               </>
             )}
-            <br />
+            {introKeys === "choice" && (
+              <>
+                Press <Kbd>Esc</Kbd> to start exploring
+                <br />
+              </>
+            )}
             Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
           </p>
         </div>

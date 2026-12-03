@@ -345,7 +345,7 @@ export function HelixVisualization() {
         apexRef={apexRef}
         velocityRefs={velocityLabelsRef}
       />
-      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} introChoice={intro !== null && cue.choice} />
+      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} introKeys={intro?.ending ? "ending" : intro && cue.choice ? "choice" : "playing"} />
       {intro && (
         <IntroOverlay cue={cue} ending={intro.ending} onWatchAgain={() => startIntro(intro.replay)} onExplore={() => finishIntro(true)} />
       )}

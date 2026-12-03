@@ -95,7 +95,8 @@ describe("the intro's opening", () => {
     expect(introAt(0).labels).toBe(1);
     expect(introAt(LABEL_SECONDS - 0.01).labels).toBe(1);
     expect(introAt(LABEL_SECONDS + 2).labels).toBe(0);
-    expect(introAt(INTRO_TIMES.turn[1] + 0.5).labels).toBe(1);
+    // Readable for two seconds before the Sun moves.
+    for (const t of [INTRO_TIMES.move - 2.5, INTRO_TIMES.move - 1]) expect(introAt(t).labels).toBe(1);
     for (const t of STEPS.filter((t) => t >= INTRO_TIMES.move)) expect(introAt(t).labels).toBe(0);
   });
 });

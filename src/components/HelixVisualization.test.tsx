@@ -575,6 +575,9 @@ describe("the intro", () => {
     expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showOuterPlanets: false });
     expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
     expect(document.querySelector("footer")!.inert).toBe(true);
+    // Space and Esc do nothing in the outro, so the panel offers only Help.
+    expect(screen.queryByText(/to skip|to start exploring/)).toBeNull();
+    expect(screen.getByText(/for help$/)).toBeTruthy();
     // The controls stay hidden until the outro's last second.
     expect(document.documentElement.hasAttribute("data-intro")).toBe(true);
     cueScene({ showControls: true });
@@ -606,6 +609,10 @@ describe("the intro", () => {
     expect(screen.queryByText(/to resume/)).toBeNull();
     expect(screen.queryByText(/to skip/)).toBeNull();
     expect(screen.getByText(/to start exploring/)).toBeTruthy();
+    // Space still presses the button that has focus.
+    const explore = screen.getByRole("button", { name: "Start exploring" });
+    explore.focus();
+    expect(fireEvent.keyDown(explore, { key: " " })).toBe(true);
   });
 
   it("names, at the arrow's tip, the frame the intro has turned to", async () => {

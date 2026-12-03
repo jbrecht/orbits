@@ -95,8 +95,12 @@ export const OUTRO_SECONDS = 6;
 /** How long a shot's labels show before fading, and how long they take to fade. */
 export const LABEL_SECONDS = 3;
 const LABEL_FADE_SECONDS = 1;
-/** The shots with labels, by when they start: Face-on, and Angled at nearby stars, just before the Sun moves. None after: they'd get in the way of the helices. */
-const LABEL_SHOTS = [0, INTRO_TIMES.turn[1]];
+/**
+ * The shots with labels, by when they start: Face-on, and Angled at nearby stars, as the swing settles a
+ * second before it ends, so they're readable for a while before the Sun moves. None after: they'd get in
+ * the way of the helices.
+ */
+const LABEL_SHOTS = [0, INTRO_TIMES.turn[1] - 1];
 /** The outro's share of the way to fading the outer planets out: the hand-over has only the inner planets. */
 const OUTRO_OUTER_FADE = [0, 3] as const;
 /** And to fading Mercury, Venus and Mars back in, as the hand-over has them. */
