@@ -56,6 +56,14 @@ describe("the intro's opening", () => {
     expect(introAt(INTRO_TIMES.outerFadeIn[1])).toMatchObject({ outerFade: 1, showOuterPlanets: true });
   });
 
+  it("keeps Mercury, Venus and Mars until the outer planets' act, then fades them out for good", () => {
+    expect(introAt(INTRO_TIMES.innerFadeOut[0])).toMatchObject({ innerFade: 1, showInnerPlanets: true });
+    for (const t of STEPS.filter((t) => t < INTRO_TIMES.innerFadeOut[0])) expect(introAt(t).innerFade).toBe(1);
+    expect(introAt(INTRO_TIMES.innerFadeOut[1])).toMatchObject({ innerFade: 0, showInnerPlanets: false });
+    for (const t of STEPS.filter((t) => t >= INTRO_TIMES.innerFadeOut[1])) expect(introAt(t).showInnerPlanets).toBe(false);
+    expect(introView(INITIAL_VIEW, introAt(INTRO_TIMES.galaxy))).toMatchObject({ showInnerPlanets: false, showOuterPlanets: true });
+  });
+
   it("plays from 3 s, reaching today's date just as the Sun starts moving", () => {
     expect(introAt(INTRO_TIMES.play - 0.01).isPlaying).toBe(false);
     expect(introAt(INTRO_TIMES.play).isPlaying).toBe(true);
@@ -206,9 +214,11 @@ describe("the outro", () => {
 
   it("fades the outer planets out and closes in on the inner ones, ending on the view it hands over", () => {
     const base = INITIAL_VIEW;
-    expect(outroAt(0, endRate)).toMatchObject({ outerFade: 1, zoom: 1 });
+    expect(outroAt(0, endRate)).toMatchObject({ outerFade: 1, innerFade: 0, showInnerPlanets: false, zoom: 1 });
+    // The inner planets come back only once the outer ones have gone.
+    expect(outroAt(OUTRO_SECONDS - 3, endRate)).toMatchObject({ outerFade: 0, innerFade: 0, showInnerPlanets: false });
     const last = outroAt(OUTRO_SECONDS, endRate);
-    expect(last).toMatchObject({ outerFade: 0, showOuterPlanets: false });
+    expect(last).toMatchObject({ outerFade: 0, showOuterPlanets: false, innerFade: 1, showInnerPlanets: true });
     expect(last.zoom).toBeCloseTo(0, 6);
     // So the scene doesn't rebuild the paths as the page's view takes over.
     expect(helixInputsChanged(outroView(base, last), introEndView(base))).toBe(false);
