@@ -197,13 +197,12 @@ describe("the outro", () => {
 
   it("brings the Sun back to nearby stars, turning with it, tracing the span afresh at the app's rate", () => {
     const start = outroAt(0, endRate);
-    expect(start).toMatchObject({ pitchAU: GALACTIC, sky: "galactic", phase: 0, labels: 0, showControls: false, done: false });
+    expect(start).toMatchObject({ pitchAU: GALACTIC, sky: "galactic", phase: 0, labels: 0, showControls: false });
     expectSameDirection(start.look, lookFrom(DEFAULT_ANGLES.galactic));
     expect(outroAt(2, endRate).phase - outroAt(1, endRate).phase).toBeCloseTo(endRate, 9);
     const end = outroAt(OUTRO_SECONDS - 1e-9, endRate);
     expect(end).toMatchObject({ pitchAU: LSR, sky: "lsr", skyFrame: "lsr", showControls: true });
     expectSameDirection(end.look, lookFrom(DEFAULT_ANGLES.lsr));
-    expect(outroAt(OUTRO_SECONDS, endRate).done).toBe(true);
   });
 
   it("never reaches the end of the span it hands over, so playback doesn't start over as control passes", () => {
@@ -220,7 +219,7 @@ describe("the outro", () => {
     const last = outroAt(OUTRO_SECONDS, endRate);
     expect(last).toMatchObject({ outerFade: 0, showOuterPlanets: false, innerFade: 1, showInnerPlanets: true });
     expect(last.zoom).toBeCloseTo(0, 6);
-    // So the scene doesn't rebuild the paths as the page's view takes over.
+    // The scene draws this frame last, so it doesn't rebuild the paths as the page's view takes over.
     expect(helixInputsChanged(outroView(base, last), introEndView(base))).toBe(false);
   });
 

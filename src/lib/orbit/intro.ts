@@ -301,7 +301,6 @@ export interface OutroFrame {
   labels: number;
   /** The control bar fades in from here, as the scene reaches what it will show. */
   showControls: boolean;
-  done: boolean;
 }
 
 export function outroAt(seconds: number, endRate: number): OutroFrame {
@@ -323,7 +322,6 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
     zoom: 1 - u,
     labels: ease(between(seconds, [lastSecond, OUTRO_SECONDS])),
     showControls: seconds >= lastSecond,
-    done: seconds >= OUTRO_SECONDS,
   };
 }
 

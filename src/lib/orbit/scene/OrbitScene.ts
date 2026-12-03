@@ -20,7 +20,7 @@ import {
 import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
-import { TRACK_MIN_YEARS, anglesFrom, cameraMove, introAt, introView, outroAt, outroView, type SubtitleId } from "../intro";
+import { OUTRO_SECONDS, TRACK_MIN_YEARS, anglesFrom, cameraMove, introAt, introView, outroAt, outroView, type SubtitleId } from "../intro";
 import { tracedBounds, type Bounds } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
@@ -600,12 +600,13 @@ export class OrbitScene {
     let view: ViewState, sky: Sky, look: Vec3, zoom: number, track: boolean, phase: number;
     let cue: IntroCue;
     if (intro.outro !== null) {
-      intro.outro += step;
-      const o = outroAt(intro.outro, playbackRate(this.pageView));
-      if (o.done) {
+      // Its last frame is drawn before the page's view takes over, so that view, which it ends on, needs no rebuild.
+      if (intro.outro >= OUTRO_SECONDS) {
         this.finishOutro();
         return;
       }
+      intro.outro = Math.min(intro.outro + step, OUTRO_SECONDS);
+      const o = outroAt(intro.outro, playbackRate(this.pageView));
       view = outroView(intro.base, o);
       ({ sky, look, phase, zoom } = o);
       track = false;
