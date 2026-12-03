@@ -50,11 +50,11 @@ describe("velocityLabelCentre", () => {
     expect(own).toBeLessThan(other);
   });
 
-  it("keeps off the Sun's glow", () => {
-    const glow = { x: 380, y: 400, r: 40 };
-    const at = velocityLabelCentre([arrow([100, 400], [300, 400])], 0, 100, 20, AREA, { obstacles: [], discs: [glow] })!;
-    const gap = Math.hypot(Math.max(Math.abs(glow.x - at.x) - 50, 0), Math.max(Math.abs(glow.y - at.y) - 10, 0));
-    expect(gap).toBeGreaterThanOrEqual(glow.r);
+  it("keeps off the Sun", () => {
+    const sun = { x: 380, y: 400, r: 40 };
+    const at = velocityLabelCentre([arrow([100, 400], [300, 400])], 0, 100, 20, AREA, { obstacles: [], discs: [sun] })!;
+    const gap = Math.hypot(Math.max(Math.abs(sun.x - at.x) - 50, 0), Math.max(Math.abs(sun.y - at.y) - 10, 0));
+    expect(gap).toBeGreaterThanOrEqual(sun.r);
   });
 
   it("holds its spot while it's clear, and goes back to a nearer one only once that has stayed clear", () => {
@@ -132,27 +132,27 @@ describe("velocityArrowOnScreen", () => {
   const world: VelocityArrow = { id: "lsr", dir: [1, 0, 0], start: [1, 0, 0], tip: [3, 0, 0], length: 2, headLength: 0.6, color: 0 };
   const scaled = (k: number, behind: (p: Vec3) => boolean = () => false) => (p: Vec3) => ({ x: p[0] * k, y: p[1] * k, z: behind(p) ? 2 : 0.5 });
 
-  const noGlow = { x: 0, y: 0, r: 0 };
+  const noSun = { x: 0, y: 0, r: 0 };
 
-  it("is drawn once its tip lands 12 px past the Sun's glow on screen", () => {
-    // Scaled by k, the tip is at 3k and the glow reaches k.
+  it("is drawn once its tip lands 12 px past the Sun on screen", () => {
+    // Scaled by k, the tip is at 3k and the Sun reaches k.
     expect(velocityArrowOnScreen(world, 0.27, scaled(5.9), { x: 0, y: 0, r: 5.9 }).drawn).toBe(false);
     expect(velocityArrowOnScreen(world, 0.27, scaled(6), { x: 0, y: 0, r: 6 }).drawn).toBe(true);
   });
 
-  it("isn't drawn when it points nearly along the line of sight, its tip just past the glow, however long it is", () => {
-    // 40 px from start to tip on screen, but the tip only 8 px outside a 100 px glow.
+  it("isn't drawn when it points nearly along the line of sight, its tip just past the Sun, however long it is", () => {
+    // 40 px from start to tip on screen, but the tip only 8 px outside a 100 px Sun.
     const along = (p: Vec3) => ({ x: p[0] === 3 ? 108 : 68, y: 0, z: 0.5 });
     expect(velocityArrowOnScreen(world, 0.27, along, { x: 0, y: 0, r: 100 }).drawn).toBe(false);
   });
 
-  it("measures from where it leaves the glow when the Sun's behind the camera", () => {
-    expect(velocityArrowOnScreen(world, 0.27, scaled(5.9), noGlow).drawn).toBe(false);
-    expect(velocityArrowOnScreen(world, 0.27, scaled(6), noGlow).drawn).toBe(true);
+  it("measures from where it leaves the Sun when the Sun's behind the camera", () => {
+    expect(velocityArrowOnScreen(world, 0.27, scaled(5.9), noSun).drawn).toBe(false);
+    expect(velocityArrowOnScreen(world, 0.27, scaled(6), noSun).drawn).toBe(true);
   });
 
   it("is drawn but unlabelled when its tip is behind the camera, however short it lands", () => {
-    const on = velocityArrowOnScreen(world, 0.27, scaled(1, (p) => p[0] > 2), noGlow);
+    const on = velocityArrowOnScreen(world, 0.27, scaled(1, (p) => p[0] > 2), noSun);
     expect(on.drawn).toBe(true);
     expect(on.labelled).toBe(false);
   });

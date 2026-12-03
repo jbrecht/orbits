@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARROWHEAD_MAX_GLOW_SHARE, ARROWHEAD_MAX_VIEW_SHARE, SUN_GLOW_RADIUS, arrowHeadScale } from "./bodies";
+import { ARROWHEAD_MAX_SUN_SHARE, ARROWHEAD_MAX_VIEW_SHARE, SUN_SPHERE_RADIUS, arrowHeadScale } from "./bodies";
 import { fitBounds, type Vec3 } from "./cameraFit";
 import { axisExtension, helixFrame, sunX } from "./physics";
 import { FIT_FILL, viewAngles, viewBounds, type CameraView } from "./scene/OrbitCameraController";
@@ -7,7 +7,7 @@ import { INITIAL_VIEW, PRESETS, type ViewState } from "./view";
 
 // The Sun's arrowhead on screen as each View button frames it: the camera where the fit that fills the height
 // above the control bar leaves it, which is as near as `OrbitScene` puts it (a fit kept below the panels at the
-// top sits further back). The arrowhead and the Sun's glow are measured here as `OrbitScene.capArrowHead` measures
+// top sits further back). The arrowhead and the Sun are measured here as `OrbitScene.capArrowHead` measures
 // them, and only `arrowHeadScale` is shared with it: a change to how the scene measures needs the same change here.
 const WINDOWS = [
   { width: 1440, height: 900, bar: 130 },
@@ -40,15 +40,15 @@ function scaleAt(view: ViewState, cameraView: CameraView, { width, height, bar }
   return (p: Vec3) => k / dot([eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]], back);
 }
 
-/** The arrowhead's length on screen before and after the cap, and the Sun's glow across where it's smallest along its path. */
+/** The arrowhead's length on screen before and after the cap, and the Sun across where it's smallest along its path. */
 function measure(view: ViewState, cameraView: CameraView, window: (typeof WINDOWS)[number]) {
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const { extend, arrowSize } = axisExtension(frame.totalLength);
   const scale = scaleAt(view, cameraView, window);
   const fullPx = arrowSize * scale([frame.xStart + frame.totalLength + extend, 0, 0]);
-  const glowPx = Math.min(...[0, view.spanYears].map((years) => 2 * SUN_GLOW_RADIUS * scale([sunX(frame, years), 0, 0])));
-  const drawnPx = fullPx * arrowHeadScale(fullPx, window.height, glowPx);
-  return { fullPx, drawnPx, glowPx };
+  const sunPx = Math.min(...[0, view.spanYears].map((years) => 2 * SUN_SPHERE_RADIUS * scale([sunX(frame, years), 0, 0])));
+  const drawnPx = fullPx * arrowHeadScale(fullPx, window.height, sunPx);
+  return { fullPx, drawnPx, sunPx };
 }
 
 describe("the Sun's arrowhead on screen", () => {
@@ -56,11 +56,11 @@ describe("the Sun's arrowhead on screen", () => {
     const size = `${window.width}×${window.height}`;
 
     for (const showMoon of [false, true]) {
-      it(`is no longer than the Sun's glow is across in Face-on at Nearby Stars over 2 years${showMoon ? " with the Moon" : ""}, at ${size}`, () => {
-        const { fullPx, drawnPx, glowPx } = measure(moving("lsr", { showMoon }), "faceOn", window);
-        // Without the cap it would be longer than the glow: that's the case the cap is for.
-        expect(fullPx).toBeGreaterThan(glowPx);
-        expect(drawnPx).toBeLessThanOrEqual(glowPx);
+      it(`is no longer than the Sun is across in Face-on at Nearby Stars over 2 years${showMoon ? " with the Moon" : ""}, at ${size}`, () => {
+        const { fullPx, drawnPx, sunPx } = measure(moving("lsr", { showMoon }), "faceOn", window);
+        // Without the cap it would be longer than the Sun is across: that's the case the cap is for.
+        expect(fullPx).toBeGreaterThan(sunPx);
+        expect(drawnPx).toBeLessThanOrEqual(sunPx);
       });
     }
 
@@ -98,11 +98,11 @@ describe("the Sun's arrowhead on screen", () => {
     expect(arrowHeadScale(cap * 3, 900, 0) * cap * 3).toBeCloseTo(cap);
   });
 
-  it("is allowed a share of the Sun's glow where that's longer than the view's share", () => {
-    const glowPx = 600;
-    const cap = ARROWHEAD_MAX_GLOW_SHARE * glowPx;
+  it("is allowed a share of the Sun where that's longer than the view's share", () => {
+    const sunPx = 600;
+    const cap = ARROWHEAD_MAX_SUN_SHARE * sunPx;
     expect(cap).toBeGreaterThan(ARROWHEAD_MAX_VIEW_SHARE * 900);
-    expect(arrowHeadScale(cap, 900, glowPx)).toBe(1);
-    expect(arrowHeadScale(cap * 2, 900, glowPx) * cap * 2).toBeCloseTo(cap);
+    expect(arrowHeadScale(cap, 900, sunPx)).toBe(1);
+    expect(arrowHeadScale(cap * 2, 900, sunPx) * cap * 2).toBeCloseTo(cap);
   });
 });

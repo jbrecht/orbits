@@ -2,6 +2,7 @@ import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import localFont from "next/font/local";
+import { INTRO_SCRIPT } from "@/lib/orbit/introScript";
 import "./globals.css";
 
 const inter = Inter({
@@ -45,7 +46,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${orbitGlyphs.variable} ${inter.variable} ${jetbrainsMono.variable} h-full`}>
+    // The intro script may set data-intro before React hydrates.
+    <html lang="en" className={`${orbitGlyphs.variable} ${inter.variable} ${jetbrainsMono.variable} h-full`} suppressHydrationWarning>
+      <head>
+        {/* Decides on the intro before the page paints; HelixVisualization takes over from there. */}
+        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+      </head>
       <body className="h-full">
         {children}
         <Analytics />

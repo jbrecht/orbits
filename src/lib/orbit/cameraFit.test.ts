@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
-import { fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
-import { RADIUS_UNITS, auToUnits } from "./constants";
+import { PLANETS, SUN_SPHERE_RADIUS } from "./bodies";
+import { fitBounds, sceneBounds, tracedBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
+import { auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
 import { aphelionUnits, axisExtension, axisOverhang, helixFrame, restAxisReach } from "./physics";
 import { VELOCITY_LABEL_REACH, velocityArrows } from "./velocities";
@@ -72,7 +72,7 @@ describe("sceneBounds", () => {
       ["every body over 100 years at galactic speed", { ...all, pitchAU: 52.95, spanYears: 100 }],
       ["the Sun at rest", { ...all, pitchAU: 0 }],
       ["the Sun at rest with its velocity arrows", { ...all, pitchAU: 0, showVelocities: true }],
-    ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
+    ])(`covers every tilted path in %s, with room for its spheres (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
       const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => aphelionUnits(p.id, v.epoch)));
@@ -96,7 +96,7 @@ describe("sceneBounds", () => {
     expect(full.min[0]).toBeCloseTo(-frame.totalLength / 2 - axisOverhang(frame.totalLength));
     // Without the axis behind, the box reaches back only as far as the Sun's sphere or what's drawn behind it
     // (with the slack above: the box is sampled more coarsely than the drawn points).
-    const drawnBack = Math.min(frame.xStart - SUN_GLOW_RADIUS, ...drawnPoints(INITIAL_VIEW).map(({ p, pad }) => p[0] - pad));
+    const drawnBack = Math.min(frame.xStart - SUN_SPHERE_RADIUS, ...drawnPoints(INITIAL_VIEW).map(({ p, pad }) => p[0] - pad));
     expect(b.min[0]).toBeGreaterThan(full.min[0]);
     expect(b.min[0]).toBeGreaterThanOrEqual(drawnBack - 0.01);
     expect(b.max).toEqual(full.max);
@@ -107,8 +107,13 @@ describe("sceneBounds", () => {
     const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
     const b = sceneBounds(INITIAL_VIEW);
     expect(b.max[0]).toBeCloseTo(frame.totalLength / 2 + axisOverhang(frame.totalLength));
-    expect(b.max[1]).toBeGreaterThan(RADIUS_UNITS);
-    expect(b.min[2]).toBeLessThan(-RADIUS_UNITS);
+    // Earth's sphere wherever it goes along its path (the box is sampled more coarsely than the drawn points).
+    for (const { p, pad } of drawnPoints(INITIAL_VIEW).filter((q) => q.orbit === "earth")) {
+      for (let k = 0; k < 3; k++) {
+        expect(b.min[k]).toBeLessThanOrEqual(p[k] - pad + 0.01);
+        expect(b.max[k]).toBeGreaterThanOrEqual(p[k] + pad - 0.01);
+      }
+    }
   });
 
   it("with the Sun at rest, covers each planet's full orbit whatever the span, and the axis without its arrow beside the velocity arrows", () => {
@@ -259,5 +264,23 @@ describe("fitBounds", () => {
     const open = fitBounds(bounds, { ...OPTIONS, visibleFraction: 1 }).distance;
     const covered = fitBounds(bounds, { ...OPTIONS, visibleFraction: 0.6 }).distance;
     expect(covered).toBeGreaterThan(open);
+  });
+});
+
+describe("tracedBounds", () => {
+  const view = { ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 50, showInnerPlanets: true, showOuterPlanets: true };
+  const sunStart = (b: Bounds) => b.points!.find((q) => q.on === "sun")!.p;
+
+  it("is the whole span's box once the whole span is traced", () => {
+    expect(tracedBounds(view, 50)).toEqual(sceneBounds(view));
+  });
+
+  it("starts where the whole span starts, and reaches no farther along it than the years traced", () => {
+    const traced = tracedBounds(view, 5);
+    sunStart(traced).forEach((c, i) => expect(c).toBeCloseTo(sunStart(sceneBounds(view))[i], 9));
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    const fiveYearsOn = frame.xStart + 5 * frame.pitchUnits;
+    expect(traced.max[0]).toBeLessThan(fiveYearsOn + 0.1 * (frame.totalLength - 5 * frame.pitchUnits));
+    expect(traced.max[0]).toBeGreaterThan(fiveYearsOn);
   });
 });

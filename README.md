@@ -1,6 +1,6 @@
 # Orbits
 
-An interactive 3D view of the planets' paths through space. As the Sun moves through the galaxy, each orbit stretches into a helix. You can switch between reference frames (the Sun's galactic orbit, its motion relative to nearby stars, or the Sun held still), change the Sun's speed and the time span, and show the Moon and the other planets alongside Earth.
+An interactive 3D view of the planets' paths through space. As the Sun moves through the galaxy it carries the planets along, so, seen by an observer at rest, each planet's trajectory is a helix. You can switch between reference frames (the Sun's galactic orbit, its motion relative to nearby stars, or the Sun held still), change the Sun's speed and the time span, and show the Moon and the other planets alongside Earth.
 
 Every direction shares one scale, and the orbits lie in or near the ecliptic at its true tilt to the Sun's path, so the shape you see is true.
 

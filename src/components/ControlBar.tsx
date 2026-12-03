@@ -45,6 +45,8 @@ interface ControlBarProps {
   cameraView: CameraView | null;
   onCameraView: (view: CameraView) => void;
   onToggle: (key: ToggleKey) => void;
+  /** Can't be used: while the intro plays, and during its outro as the bar fades in. */
+  inert?: boolean;
 }
 
 const REST_SPAN_NOTE = "Off in Heliocentric";
@@ -63,6 +65,7 @@ export function ControlBar({
   cameraView,
   onCameraView,
   onToggle,
+  inert = false,
 }: ControlBarProps) {
   const kms = sunSpeedKms(view.pitchAU);
   // Without a scene nothing moves, so the disabled button mustn't claim it's playing.
@@ -76,6 +79,8 @@ export function ControlBar({
   return (
     <footer
       ref={ref}
+      data-intro-hide
+      inert={inert}
       className="glass-panel fixed right-3 bottom-3 left-3 z-20 rounded-2xl p-3 sm:right-auto sm:bottom-5 sm:left-1/2 sm:w-[94%] sm:max-w-[54rem] sm:-translate-x-1/2 sm:p-4"
     >
       <div className="flex flex-col gap-2.5">

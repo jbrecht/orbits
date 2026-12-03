@@ -33,42 +33,45 @@ export type BodyId = "sun" | "earth" | "moon" | PlanetId;
  * Earth's pitch × its period.
  */
 export const PLANETS: readonly PlanetConfig[] = [
-  { id: "mercury", name: "Mercury", symbol: "☿", group: "inner", periodYr: periodFromRate("mercury"), sphereRadius: 0.3, pathWidthPx: 1.6, color: 0xa8a29e, emissive: 0x57534e },
-  { id: "venus", name: "Venus", symbol: "♀", group: "inner", periodYr: periodFromRate("venus"), sphereRadius: 0.43, pathWidthPx: 2, color: 0xfde68a, emissive: 0xb45309 },
-  { id: "mars", name: "Mars", symbol: "♂", group: "inner", periodYr: periodFromRate("mars"), sphereRadius: 0.36, pathWidthPx: 1.8, color: 0xf87171, emissive: 0x991b1b },
-  { id: "jupiter", name: "Jupiter", symbol: "♃", group: "outer", periodYr: periodFromRate("jupiter"), sphereRadius: 0.92, pathWidthPx: 2.8, color: 0xfb923c, emissive: 0x9a3412 },
-  { id: "saturn", name: "Saturn", symbol: "♄", group: "outer", periodYr: periodFromRate("saturn"), sphereRadius: 0.78, pathWidthPx: 2.6, color: 0xfcd34d, emissive: 0x92400e },
-  { id: "uranus", name: "Uranus", symbol: "♅", group: "outer", periodYr: periodFromRate("uranus"), sphereRadius: 0.62, pathWidthPx: 2.4, color: 0x5eead4, emissive: 0x115e59 },
-  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.6, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
+  { id: "mercury", name: "Mercury", symbol: "☿", group: "inner", periodYr: periodFromRate("mercury"), sphereRadius: 0.15, pathWidthPx: 1.6, color: 0xa8a29e, emissive: 0x57534e },
+  { id: "venus", name: "Venus", symbol: "♀", group: "inner", periodYr: periodFromRate("venus"), sphereRadius: 0.215, pathWidthPx: 2, color: 0xfde68a, emissive: 0xb45309 },
+  { id: "mars", name: "Mars", symbol: "♂", group: "inner", periodYr: periodFromRate("mars"), sphereRadius: 0.18, pathWidthPx: 1.8, color: 0xf87171, emissive: 0x991b1b },
+  { id: "jupiter", name: "Jupiter", symbol: "♃", group: "outer", periodYr: periodFromRate("jupiter"), sphereRadius: 0.46, pathWidthPx: 2.8, color: 0xfb923c, emissive: 0x9a3412 },
+  { id: "saturn", name: "Saturn", symbol: "♄", group: "outer", periodYr: periodFromRate("saturn"), sphereRadius: 0.39, pathWidthPx: 2.6, color: 0xfcd34d, emissive: 0x92400e },
+  { id: "uranus", name: "Uranus", symbol: "♅", group: "outer", periodYr: periodFromRate("uranus"), sphereRadius: 0.31, pathWidthPx: 2.4, color: 0x5eead4, emissive: 0x115e59 },
+  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.3, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
 ];
 
-/** The Sun's sphere and glow, Earth's sphere and glow and the Moon's sphere, in world units. */
-export const SUN_SPHERE_RADIUS = 0.8;
-export const SUN_GLOW_RADIUS = 1.55;
-export const EARTH_SPHERE_RADIUS = 0.46;
-export const EARTH_GLOW_RADIUS = 0.62;
-export const MOON_SPHERE_RADIUS = 0.18;
-/** Half the width of the ring that shows Earth's orbit around where the Sun is now. */
-export const EARTH_RING_HALF_WIDTH = 0.04;
+/** The Sun's sphere, Earth's and the Moon's, in world units: far larger than true scale against the orbits, or they'd be too small to see. */
+export const SUN_SPHERE_RADIUS = 0.4;
+export const EARTH_SPHERE_RADIUS = 0.23;
+export const MOON_SPHERE_RADIUS = 0.09;
+/** The Sun is never drawn smaller than this radius on screen, in CSS pixels, so it can be found from far out. */
+export const SUN_MIN_RADIUS_PX = 5;
+
+/** What to scale the Sun by when `SUN_SPHERE_RADIUS` would be `radiusPx` on screen: up to `SUN_MIN_RADIUS_PX`, and never down. */
+export function sunScale(radiusPx: number): number {
+  return radiusPx > 0 && radiusPx < SUN_MIN_RADIUS_PX ? SUN_MIN_RADIUS_PX / radiusPx : 1;
+}
 /** An arrowhead's base radius, as a share of its length. */
 export const ARROWHEAD_RADIUS = 0.45;
 /** The Sun's arrowhead may always be drawn this long on screen, as a share of the view's height. */
-export const ARROWHEAD_MAX_VIEW_SHARE = 0.05;
-/** The Sun's arrowhead may always be drawn this long on screen, as a share of the Sun's glow across. */
-export const ARROWHEAD_MAX_GLOW_SHARE = 1 / 3;
+export const ARROWHEAD_MAX_VIEW_SHARE = 0.03;
+/** The Sun's arrowhead may always be drawn this long on screen, as a share of the Sun across. */
+export const ARROWHEAD_MAX_SUN_SHARE = 1;
 
 /**
  * What to scale the Sun's arrowhead by when it would be `lengthPx` long on
- * screen, in a view `viewHeightPx` tall, with the Sun's glow `sunGlowPx` across:
+ * screen, in a view `viewHeightPx` tall, with the Sun `sunPx` across:
  * it's drawn no longer than the larger of the two shares. Fitted views draw it
  * shorter than that, except where perspective brings its end of the axis close
  * while the Sun stays far (Face-on at Nearby Stars), where it would otherwise
- * outweigh the Sun. The glow's share leaves it its size where the Sun is drawn
+ * outweigh the Sun. The Sun's share leaves it its size where the Sun is drawn
  * large, as at slow speeds; zooming in can still trim it where it's long
  * against the Sun (Galactic, long spans).
  */
-export function arrowHeadScale(lengthPx: number, viewHeightPx: number, sunGlowPx: number): number {
-  const maxPx = Math.max(ARROWHEAD_MAX_VIEW_SHARE * viewHeightPx, ARROWHEAD_MAX_GLOW_SHARE * sunGlowPx);
+export function arrowHeadScale(lengthPx: number, viewHeightPx: number, sunPx: number): number {
+  const maxPx = Math.max(ARROWHEAD_MAX_VIEW_SHARE * viewHeightPx, ARROWHEAD_MAX_SUN_SHARE * sunPx);
   return lengthPx > maxPx ? maxPx / lengthPx : 1;
 }
 /** How far Jupiter's band and Saturn's rings reach from the planet's centre, in sphere radii. */
@@ -79,9 +82,9 @@ export const SATURN_RINGS_OUTER = 2.35;
  * Where each body's label is anchored, above its centre (the Sun's below), in
  * world units. A label is centred on its anchor.
  */
-export const SUN_LABEL_DROP = 1.75;
-export const EARTH_LABEL_LIFT = 1.05;
-export const MOON_LABEL_LIFT = 0.45;
+export const SUN_LABEL_DROP = 0.65;
+export const EARTH_LABEL_LIFT = 0.66;
+export const MOON_LABEL_LIFT = 0.36;
 /** A planet's label sits this far above the top of its sphere. */
 export const PLANET_LABEL_GAP = 0.65;
 

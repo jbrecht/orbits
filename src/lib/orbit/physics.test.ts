@@ -17,6 +17,7 @@ import {
 } from "./constants";
 import {
   advancePlayback,
+  trailEnd,
   aphelionUnits,
   axialScale,
   axisExtension,
@@ -290,7 +291,7 @@ describe("orbits", () => {
     });
   }
 
-  it("keeps Earth's moving ring on Earth's orbit, centred where the orbit is", () => {
+  it("centres Earth's orbit where its centre says, off the Sun", () => {
     const orbits = orbitsIn("lsr");
     for (let i = 0; i < 24; i++) {
       const o = bodyOffset(orbits, "earth", i / 24);
@@ -527,5 +528,43 @@ describe("describeScene", () => {
     ],
   ])("describes closed orbits, not helices, and the Sun's velocity arrows when shown, with the Sun at rest", (view, expected) => {
     expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);
+  });
+});
+
+describe("trailEnd", () => {
+  it("draws a path while the Sun moves up to its body, cutting short the segment it's on so nothing reaches ahead", () => {
+    expect(trailEnd(0, 2, 360, false)).toEqual({ count: 0, partial: -1 });
+    expect(trailEnd(0.001, 2, 360, false)).toEqual({ count: 1, partial: 0 });
+    expect(trailEnd(1, 2, 360, false)).toEqual({ count: 180, partial: -1 });
+    expect(trailEnd(1.003, 2, 360, false)).toEqual({ count: 181, partial: 180 });
+    expect(trailEnd(1.999, 2, 360, false)).toEqual({ count: 360, partial: 359 });
+  });
+
+  it("writes into the span it's given, which the scene reuses every frame", () => {
+    const out = { count: 7, partial: 3 };
+    expect(trailEnd(1.003, 2, 360, false, out)).toBe(out);
+    expect(out).toEqual({ count: 181, partial: 180 });
+    trailEnd(0.5, 1, 360, true, out);
+    expect(out).toEqual({ count: 360, partial: -1 });
+  });
+
+  it("draws the whole orbit with the Sun at rest, wherever playback is", () => {
+    expect(trailEnd(0, 1, 360, true)).toEqual({ count: 360, partial: -1 });
+    expect(trailEnd(-1.8, 1, 360, true)).toEqual({ count: 360, partial: -1 });
+    expect(trailEnd(57, 1, 360, true)).toEqual({ count: 360, partial: -1 });
+  });
+});
+
+describe("carryPhase from before the span's start", () => {
+  it("goes back to today for a moving Sun, as a date past the span does", () => {
+    expect(carryPhase(-1.1, { pitchAU: 4.11, spanYears: 2 })).toBe(0);
+    expect(carryPhase(-1.1, { pitchAU: 0, spanYears: 2 })).toBe(-1.1);
+  });
+});
+
+describe("trailEnd at the span's edges", () => {
+  it("draws none before the span's start and no more than the path past its end", () => {
+    expect(trailEnd(-1, 2, 360, false)).toEqual({ count: 0, partial: -1 });
+    expect(trailEnd(2.5, 2, 360, false)).toEqual({ count: 360, partial: -1 });
   });
 });

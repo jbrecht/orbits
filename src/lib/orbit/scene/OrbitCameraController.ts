@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { bodyPoints, fitBounds, sceneBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "../cameraFit";
 import { cameraKey, keyBelongsToTarget, type CameraKey } from "../keyboard";
 import type { ScreenRect } from "../labelLayout";
-import { orbitalPlane } from "../sky";
+import { orbitalPlane, type Sky } from "../sky";
 import type { SkyFrameId, ViewState } from "../view";
 import { viewBand, type ViewBand, type ViewInsets } from "../viewBand";
 
@@ -33,6 +33,25 @@ export const DEFAULT_ANGLES: Record<SkyFrameId, CameraAngles> = {
   lsr: { theta: -0.2, phi: 1.18 },
   galactic: { theta: 0.52, phi: 1.18 },
 };
+
+/** Where the camera is: its target, its distance from it, its angles round it, and the view offset's shift in CSS pixels (see `setViewBand`). */
+export interface Placement {
+  target: Vec3;
+  radius: number;
+  theta: number;
+  phi: number;
+  shift: number;
+}
+
+/** A placement with the zoom limit and far plane the last fit set: everything to put back after the camera has been elsewhere. */
+export interface CameraState {
+  placement: Placement;
+  maxRadius: number;
+  far: number;
+}
+
+/** How long `follow` takes to close most of a jump: the gap falls to 1/e in this many seconds. */
+export const FOLLOW_SECONDS = 0.35;
 
 /** The views the View buttons and keys 1–4 go to. */
 export type CameraView = "angled" | "alongPath" | "side" | "faceOn";
@@ -65,9 +84,9 @@ export function viewAngles(view: CameraView, frame: SkyFrameId): CameraAngles {
  * sees end-on, and keeps its line of sight on the axis, so the camera sits on
  * the axis line rather than beside it, where the line would streak across the view.
  */
-export function viewBounds(view: ViewState, cameraView: CameraView | null): Bounds {
-  if (cameraView !== "alongPath") return sceneBounds(view);
-  return { ...sceneBounds(view, false), lookThrough: [0, 0, 0] };
+export function viewBounds(view: ViewState, cameraView: CameraView | null, sky: Sky = view.skyFrame): Bounds {
+  if (cameraView !== "alongPath") return sceneBounds(view, true, sky);
+  return { ...sceneBounds(view, false, sky), lookThrough: [0, 0, 0] };
 }
 
 /** The share of the visible area a fitted scene fills. */
@@ -107,6 +126,14 @@ export class OrbitCameraController {
   private readonly heldKeys = new Map<string, CameraKey>();
   /** Whether the user has turned the camera since a fit last set its angle. */
   private orbitedSinceFit = false;
+  /** While false the mouse, wheel, touch and keys leave the camera alone: the intro moves it. */
+  private inputEnabled = true;
+  /** The view offset's shift, and the view it was set for, in CSS pixels. */
+  private shift = 0;
+  private viewWidth = 1;
+  private viewHeight = 1;
+  /** What's left of a jump `follow` is gliding out: the camera's placement less its goal's. */
+  private followGap: Placement | null = null;
 
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -145,6 +172,66 @@ export class OrbitCameraController {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
+  }
+
+  /** Turns the user's control of the camera on or off; off, keys held down are let go. */
+  setInputEnabled(enabled: boolean) {
+    this.inputEnabled = enabled;
+    if (!enabled) {
+      this.heldKeys.clear();
+      this.isDragging = false;
+      this.initialPinchDist = null;
+    }
+  }
+
+  /** Where the camera is now. */
+  placement(): Placement {
+    return { target: this.target.toArray() as Vec3, radius: this.radius, theta: this.theta, phi: this.phi, shift: this.shift };
+  }
+
+  /** Where the camera is, with the zoom limit and far plane its last fit set. */
+  saveState(): CameraState {
+    return { placement: this.placement(), maxRadius: this.maxRadius, far: this.camera.far };
+  }
+
+  /** Puts the camera back as `saveState` found it. */
+  restoreState(state: CameraState) {
+    this.maxRadius = state.maxRadius;
+    if (this.camera.far !== state.far) {
+      this.camera.far = state.far;
+      this.camera.updateProjectionMatrix();
+    }
+    this.followGap = null;
+    this.place(state.placement);
+  }
+
+  /** Puts the camera at `p`. */
+  place(p: Placement) {
+    this.target.set(...p.target);
+    this.radius = p.radius;
+    this.theta = p.theta;
+    this.phi = p.phi;
+    this.setShift(p.shift);
+    this.update();
+  }
+
+  /**
+   * Puts the camera at `goal`, plus what's left of any jump it's gliding out.
+   * A goal that moves smoothly from frame to frame, as a fit does while the
+   * scene grows, is tracked exactly, so what it frames stays framed. Given
+   * `from`, where the camera was before the goal leapt (a fit that framed
+   * something new), the camera starts there and closes on the goal over about
+   * `FOLLOW_SECONDS`.
+   */
+  follow(goal: Placement, dt: number, from?: Placement) {
+    if (from) this.followGap = gapBetween(from, goal);
+    else if (this.followGap) this.followGap = scaleGap(this.followGap, Math.exp(-dt / FOLLOW_SECONDS));
+    this.place(this.followGap ? addGap(goal, this.followGap) : goal);
+  }
+
+  /** Forgets any jump `follow` was gliding out. */
+  stopFollowing() {
+    this.followGap = null;
   }
 
   /** Moves the camera for the keys held down over the last `dt` seconds. */
@@ -216,8 +303,15 @@ export class OrbitCameraController {
 
   /** Shifts the rendered window so `band`'s middle is where the camera looks, in a `width` × `height` view. */
   setViewBand(width: number, height: number, band: ViewBand) {
-    if (band.shift !== 0) {
-      this.camera.setViewOffset(width, height, 0, band.shift, width, height);
+    this.viewWidth = width;
+    this.viewHeight = height;
+    this.setShift(band.shift);
+  }
+
+  private setShift(shift: number) {
+    this.shift = shift;
+    if (shift !== 0) {
+      this.camera.setViewOffset(this.viewWidth, this.viewHeight, 0, shift, this.viewWidth, this.viewHeight);
     } else {
       this.camera.clearViewOffset();
     }
@@ -297,7 +391,7 @@ export class OrbitCameraController {
   /**
    * Whether showing bodies, going from `before` to `after`, takes one off
    * screen: the Sun and every path for `before` are in view, and not all of
-   * them for `after`. The axis, labels, Earth's moving ring, the ecliptic's disc and the velocity arrows don't count:
+   * them for `after`. The axis, labels, the ecliptic's disc and the velocity arrows don't count:
    * zooming in pushes them out of view first, which would leave new bodies off screen.
    */
   pushedOffScreen(before: ViewState, after: ViewState, visibleFraction: number, topFraction = 0): boolean {
@@ -318,6 +412,7 @@ export class OrbitCameraController {
   }
 
   private onMouseDown = (e: MouseEvent) => {
+    if (!this.inputEnabled) return;
     this.isDragging = true;
     this.isPanning = e.button === 2 || e.shiftKey;
     this.dragMoved = false;
@@ -374,6 +469,7 @@ export class OrbitCameraController {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (!this.inputEnabled) return;
     this.radius *= e.deltaY > 0 ? 1.09 : 0.91;
     this.update();
   };
@@ -381,6 +477,7 @@ export class OrbitCameraController {
   private onKeyDown = (e: KeyboardEvent) => {
     // On macOS no keyup arrives for a key released while Cmd is down, so it would stay held.
     if (e.metaKey) this.heldKeys.clear();
+    if (!this.inputEnabled) return;
     const key = cameraKey(e);
     if (!key || keyBelongsToTarget(e.key, e.target)) return;
     e.preventDefault();
@@ -396,6 +493,7 @@ export class OrbitCameraController {
   private onBlur = () => this.heldKeys.clear();
 
   private onTouchStart = (e: TouchEvent) => {
+    if (!this.inputEnabled) return;
     if (e.touches.length === 1) {
       this.isDragging = true;
       this.dragMoved = false;
@@ -428,6 +526,38 @@ export class OrbitCameraController {
   private onTouchEnd = () => {
     this.isDragging = false;
     this.initialPinchDist = null;
+  };
+}
+
+/** The placement a share `k` of the way from `a` to `b`: the radius evenly in its logarithm, the angles the short way round. */
+export function lerpPlacement(a: Placement, b: Placement, k: number): Placement {
+  return addGap(a, scaleGap(gapBetween(b, a), k));
+}
+
+/** `a` less `b`: the radius as a log ratio, so a gap scales evenly however far out, and theta the short way round. */
+function gapBetween(a: Placement, b: Placement): Placement {
+  const turn = 2 * Math.PI;
+  const dTheta = a.theta - b.theta;
+  return {
+    target: [a.target[0] - b.target[0], a.target[1] - b.target[1], a.target[2] - b.target[2]],
+    radius: Math.log(a.radius / b.radius),
+    theta: dTheta - turn * Math.round(dTheta / turn),
+    phi: a.phi - b.phi,
+    shift: a.shift - b.shift,
+  };
+}
+
+function scaleGap(g: Placement, k: number): Placement {
+  return { target: [g.target[0] * k, g.target[1] * k, g.target[2] * k], radius: g.radius * k, theta: g.theta * k, phi: g.phi * k, shift: g.shift * k };
+}
+
+function addGap(p: Placement, g: Placement): Placement {
+  return {
+    target: [p.target[0] + g.target[0], p.target[1] + g.target[1], p.target[2] + g.target[2]],
+    radius: p.radius * Math.exp(g.radius),
+    theta: p.theta + g.theta,
+    phi: p.phi + g.phi,
+    shift: p.shift + g.shift,
   };
 }
 

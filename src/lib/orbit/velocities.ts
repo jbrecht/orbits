@@ -1,9 +1,9 @@
-import { SUN_GLOW_RADIUS } from "./bodies";
+import { SUN_SPHERE_RADIUS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { RADIUS_UNITS } from "./constants";
 import { sunSpeedKms } from "./physics";
-import { galactic, SOLAR_APEX_LB, toScene } from "./sky";
-import { formatKms, PRESETS, type PresetId, type SkyFrameId } from "./view";
+import { galactic, SOLAR_APEX_LB, toScene, type Sky } from "./sky";
+import { formatKms, PRESETS, type PresetId } from "./view";
 
 export const VELOCITY_IDS = ["lsr", "galactic", "localGroup", "cmb"] as const;
 export type VelocityId = (typeof VELOCITY_IDS)[number];
@@ -76,7 +76,7 @@ export function velocityLabel(v: SunVelocity): string {
   return `${v.name} · ${formatKms(v.kms)}`;
 }
 
-/** The CMB arrow, the longest, is drawn this long past the Sun's glow: three times Earth's orbit radius, whatever is shown. */
+/** The CMB arrow, the longest, is drawn this long past the Sun: three times Earth's orbit radius, whatever is shown. */
 const LONGEST_ARROW_UNITS = 3 * RADIUS_UNITS;
 const FASTEST_KMS = Math.max(...SUN_VELOCITIES.map((v) => v.kms));
 
@@ -94,7 +94,7 @@ export interface VelocityArrow {
   id: VelocityId;
   /** Unit vector in scene coordinates. */
   dir: Vec3;
-  /** Where the arrow leaves the Sun's glow, and its tip. */
+  /** Where the arrow leaves the Sun, and its tip. */
   start: Vec3;
   tip: Vec3;
   /** Drawn length, from `start` to `tip`, in proportion to speed. */
@@ -106,10 +106,10 @@ export interface VelocityArrow {
 
 /**
  * The Sun's velocity arrows for the sky turned to `frame`, with the Sun at rest
- * at the origin. Each starts at the edge of the Sun's glow, since the slowest
+ * at the origin. Each starts at the Sun's edge, since the slowest
  * would otherwise lie inside the Sun, and its length past there is in proportion to its speed.
  */
-export function velocityArrows(frame: SkyFrameId): VelocityArrow[] {
+export function velocityArrows(frame: Sky): VelocityArrow[] {
   return SUN_VELOCITIES.map((v) => {
     const dir = toScene(frame, galactic(v.l, v.b));
     const length = (v.kms / FASTEST_KMS) * LONGEST_ARROW_UNITS;
@@ -117,8 +117,8 @@ export function velocityArrows(frame: SkyFrameId): VelocityArrow[] {
     return {
       id: v.id,
       dir,
-      start: at(SUN_GLOW_RADIUS),
-      tip: at(SUN_GLOW_RADIUS + length),
+      start: at(SUN_SPHERE_RADIUS),
+      tip: at(SUN_SPHERE_RADIUS + length),
       length,
       headLength: Math.min(VELOCITY_HEAD_LENGTH, MAX_HEAD_SHARE * length),
       color: v.color,

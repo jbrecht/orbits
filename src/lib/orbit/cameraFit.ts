@@ -1,21 +1,20 @@
 import {
   ARROWHEAD_RADIUS,
-  EARTH_GLOW_RADIUS,
+  EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  EARTH_RING_HALF_WIDTH,
   MOON_LABEL_LIFT,
   MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
-  SUN_GLOW_RADIUS,
+  SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   planetReach,
   type PlanetConfig,
 } from "./bodies";
-import { MOON_VISUAL_RADIUS_UNITS, RADIUS_UNITS } from "./constants";
+import { MOON_VISUAL_RADIUS_UNITS } from "./constants";
 import { orbitsAt } from "./ephemeris";
 import { axisExtension, axisOverhang, bodyOffset, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sceneOrbits, sunX, type HelixFrame, type SceneOrbits } from "./physics";
-import { orbitalPlane, type OrbitalPlane } from "./sky";
+import { orbitalPlane, type OrbitalPlane, type Sky } from "./sky";
 import { velocityArrows, VELOCITY_LABEL_REACH } from "./velocities";
 import { axisShown, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./view";
 
@@ -38,7 +37,7 @@ export interface FitPoint {
   p: Vec3;
   pad: number;
   /** What the point is on, for `bodyPoints`, and for `covers` to tell a label's anchor. */
-  on?: "axis" | "sun" | "path" | "label" | "ring" | "disc" | "arrow";
+  on?: "axis" | "sun" | "path" | "label" | "disc" | "arrow";
 }
 
 const ARC_SAMPLES = 96;
@@ -47,10 +46,8 @@ const ARC_SAMPLES = 96;
  * A box around everything drawn for this view: the Sun's axis and arrow (or,
  * with the Sun at rest, its velocity arrows, room for their labels and the axis
  * beside them, when they're shown), each visible path, the bodies' spheres on
- * them and their labels' anchors, and the
- * ring of Earth's orbit that moves with the Sun (with the Sun at rest, the edge
- * of the ecliptic's disc instead). A path shorter than one orbit
- * only covers its arc, so a short span with the outer planets isn't framed as
+ * them and their labels' anchors, and, with the Sun at rest, the edge of the
+ * ecliptic's disc. A path shorter than one orbit only covers its arc, so a short span with the outer planets isn't framed as
  * full circles. A label reaches past its anchor by about half its height, which
  * the margin `FIT_FILL` leaves holds.
  * The box also carries the points it was made from, for the camera to fit in
@@ -59,16 +56,16 @@ const ARC_SAMPLES = 96;
  * looking down the path from behind, it's end-on and shows nothing, and
  * framing it would keep the nearest orbits small.
  */
-export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
+export function sceneBounds(view: ViewState, axisBehind = true, sky: Sky = view.skyFrame): Bounds {
   const atRest = sunAtRest(view.pitchAU);
   const frame = helixFrame(view.pitchAU, view.spanYears);
-  const plane = orbitalPlane(view.skyFrame);
+  const plane = orbitalPlane(sky);
   const xReach = atRest ? restAxisReach(view) : frame.totalLength / 2 + axisOverhang(frame.totalLength);
   const xMin = axisBehind ? -xReach : frame.xStart;
   const axis = axisShown(view);
   const bounds: Bounds = {
-    min: [Math.min(axis ? xMin : frame.xStart, frame.xStart - SUN_GLOW_RADIUS), -SUN_GLOW_RADIUS, -SUN_GLOW_RADIUS],
-    max: [axis ? xReach : frame.xStart + SUN_GLOW_RADIUS, SUN_GLOW_RADIUS, SUN_GLOW_RADIUS],
+    min: [Math.min(axis ? xMin : frame.xStart, frame.xStart - SUN_SPHERE_RADIUS), -SUN_SPHERE_RADIUS, -SUN_SPHERE_RADIUS],
+    max: [axis ? xReach : frame.xStart + SUN_SPHERE_RADIUS, SUN_SPHERE_RADIUS, SUN_SPHERE_RADIUS],
   };
   // The ends of the axis as framed (from the Sun, without `axisBehind`), and the Sun's sphere where its path starts and ends.
   const sunEnd = atRest ? frame.xStart : frame.xStart + frame.totalLength;
@@ -79,10 +76,10 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
           { p: [xReach, 0, 0], pad: 0, on: "axis" },
         ] satisfies FitPoint[]
       : []),
-    { p: [frame.xStart, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" },
+    { p: [frame.xStart, 0, 0], pad: SUN_SPHERE_RADIUS, on: "sun" },
   ];
   if (!atRest) {
-    points.push({ p: [sunEnd, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
+    points.push({ p: [sunEnd, 0, 0], pad: SUN_SPHERE_RADIUS, on: "sun" });
     // The arrowhead's base, whose rim reaches out from the axis.
     const { arrowSize } = axisExtension(frame.totalLength);
     addPoint(bounds, points, [xReach - arrowSize, 0, 0], arrowSize * ARROWHEAD_RADIUS, "axis");
@@ -90,7 +87,7 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
   for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0, "label");
 
   // With the Moon on, Earth's room covers the Moon, and its label, wherever it is around Earth.
-  const earthPad = view.showMoon ? Math.max(EARTH_GLOW_RADIUS, MOON_VISUAL_RADIUS_UNITS + MOON_SPHERE_RADIUS) : EARTH_GLOW_RADIUS;
+  const earthPad = view.showMoon ? Math.max(EARTH_SPHERE_RADIUS, MOON_VISUAL_RADIUS_UNITS + MOON_SPHERE_RADIUS) : EARTH_SPHERE_RADIUS;
   const earthLabels: Label[] = [{ lift: EARTH_LABEL_LIFT, pad: 0 }];
   if (view.showMoon) earthLabels.push({ lift: MOON_LABEL_LIFT, pad: MOON_VISUAL_RADIUS_UNITS });
   const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
@@ -101,11 +98,8 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
     const labels = [{ lift: p.sphereRadius + PLANET_LABEL_GAP, pad: 0 }];
     addPath(bounds, points, frame, orbits, p, p.periodYr, span(p.periodYr), planetReach(p), labels);
   }
-  // The ring reaches farthest back where the Sun's path starts and farthest forward where it ends.
-  if (!atRest) {
-    for (const years of [0, view.spanYears]) addRing(bounds, points, sunX(frame, years), plane, orbits.earth.centre);
-  } else {
-    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(view.skyFrame) : []) {
+  if (atRest) {
+    for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(sky) : []) {
       addPoint(bounds, points, tip, headLength * ARROWHEAD_RADIUS, "arrow");
       addPoint(bounds, points, tip.map((t, i) => t + dir[i] * VELOCITY_LABEL_REACH) as Vec3, 0, "label");
     }
@@ -116,23 +110,28 @@ export function sceneBounds(view: ViewState, axisBehind = true): Bounds {
 }
 
 /**
- * Points on the Sun's sphere where its path starts and ends, and on each
- * visible path with the room its body needs: what `sceneBounds` samples, less
- * the axis, the labels' anchors, Earth's moving ring, the ecliptic's disc and the velocity arrows.
+ * The box round the paths traced over their first `years` (and the axis, labels
+ * and ring that go with them), where they lie along the whole span's helix: the
+ * box `sceneBounds` makes for a span that long, moved back to the span's start.
+ * For the intro's camera to frame what's been traced so far.
  */
-export function bodyPoints(view: ViewState): FitPoint[] {
-  return sceneBounds(view).points!.filter((q) => q.on === "sun" || q.on === "path");
+export function tracedBounds(view: ViewState, years: number, sky: Sky = view.skyFrame): Bounds {
+  const traced = sceneBounds({ ...view, spanYears: years }, true, sky);
+  const dx = helixFrame(view.pitchAU, view.spanYears).xStart - helixFrame(view.pitchAU, years).xStart;
+  return {
+    min: [traced.min[0] + dx, traced.min[1], traced.min[2]],
+    max: [traced.max[0] + dx, traced.max[1], traced.max[2]],
+    points: traced.points!.map((q) => ({ ...q, p: [q.p[0] + dx, q.p[1], q.p[2]] })),
+  };
 }
 
-/** Earth's moving ring, around `centre` from the Sun at `x`: Earth's orbit's centre. */
-function addRing(bounds: Bounds, points: FitPoint[], x: number, plane: OrbitalPlane, centre: Vec3) {
-  for (let i = 0; i < ARC_SAMPLES; i++) {
-    const offset = orbitOffset(plane, RADIUS_UNITS, i / ARC_SAMPLES, 1);
-    offset[0] += x + centre[0];
-    offset[1] += centre[1];
-    offset[2] += centre[2];
-    addPoint(bounds, points, offset, EARTH_RING_HALF_WIDTH, "ring");
-  }
+/**
+ * Points on the Sun's sphere where its path starts and ends, and on each
+ * visible path with the room its body needs: what `sceneBounds` samples, less
+ * the axis, the labels' anchors, the ecliptic's disc and the velocity arrows.
+ */
+export function bodyPoints(view: ViewState, sky: Sky = view.skyFrame): FitPoint[] {
+  return sceneBounds(view, true, sky).points!.filter((q) => q.on === "sun" || q.on === "path");
 }
 
 /** The edge of the ecliptic's disc, drawn with the Sun at rest, about a fifth wider than the outermost orbit. */

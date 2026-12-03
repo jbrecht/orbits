@@ -1,14 +1,24 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyPoints, sceneBounds, type Bounds, type FitPoint, type Vec3 } from "../cameraFit";
-import { PLANETS, SUN_GLOW_RADIUS } from "../bodies";
+import { PLANETS, SUN_SPHERE_RADIUS } from "../bodies";
 import { RADIUS_UNITS } from "../constants";
 import { orbitsAt } from "../ephemeris";
 import { aphelionUnits, bodyOffset, helixFrame, orbitOffset, sceneOrbits, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { drawnPoints } from "../drawnPoints.testing";
 import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "../view";
-import { DEFAULT_ANGLES, FIT_FILL, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
+import {
+  DEFAULT_ANGLES,
+  FIT_FILL,
+  FOLLOW_SECONDS,
+  OrbitCameraController,
+  lerpPlacement,
+  viewAngles,
+  viewBounds,
+  type CameraView,
+  type Placement,
+} from "./OrbitCameraController";
 
 type Listener = (e: unknown) => void;
 
@@ -294,31 +304,27 @@ describe("the views' fits", () => {
   }
 
   // In Along Path most cases reach 0.8 or more. Room for the labels keeps a few lower: Mars's label above its orbit
-  // in the galactic sky with the inner planets (its path 0.69). In the galactic sky, with the Sun moving and no outer
-  // planets, the ring of Earth's orbit at the path's start can frame the view: it sits nearer the camera than the
-  // paths' first coils, and how much nearer depends on where the bodies start, so on the date. Across a year of
-  // dates the paths there reach 0.38 or more, the ring 0.71 or more; elsewhere 0.67. At rest with the velocity arrows
-  // shown, unless the outer planets are, the CMB arrow (three Earth orbit radii past the Sun's glow) sets the fit, reaching 0.92 or
-  // more, and the paths fill less of the view. The ring, the rim of the ecliptic's disc and the arrows aren't a
-  // body's path, so the paths' check leaves them out. Angled, Side and Face-on clear the same floors, their paths
-  // reaching 0.68 or more while the Sun moves.
+  // in the galactic sky with the inner planets (its path 0.69). At rest with the velocity arrows shown, unless the
+  // outer planets are, the CMB arrow (three Earth orbit radii past the Sun) sets the fit, reaching 0.92 or more, and
+  // the paths fill less of the view. The rim of the ecliptic's disc and the arrows aren't a body's path, so the
+  // paths' check leaves them out. Angled, Side and Face-on clear the same floors; with Earth alone at Nearby Stars
+  // its label's room sets the fit, and its path reaches 0.68.
   const fittedViews = (["angled", "alongPath", "side", "faceOn"] as const).flatMap((v) => cases.map(([name, span, shown, view]) => [v, name, span, shown, view] as const));
   const MONTHLY = Array.from({ length: 12 }, (_, m) => Date.UTC(2026, m, 15));
 
   it.each(fittedViews)("fills the %s view with the orbit or arrow that reaches farthest at the %s preset over %s years with %s, on a date each month", (cameraView, _, __, ___, view) => {
-    const ringFramed = cameraView === "alongPath" && view.skyFrame === "galactic" && !sunAtRest(view.pitchAU) && !view.showOuterPlanets;
-    const pathsFloor = ringFramed ? 0.36 : 0.65;
+    const pathsFloor = 0.65;
     for (const epoch of MONTHLY) {
       const reach = new Map<string, number>();
       for (const { orbit, reach: r } of fitView({ ...view, epoch }, cameraView)) {
         if (orbit !== "sun" && orbit !== "label") reach.set(orbit, Math.max(reach.get(orbit) ?? 0, r));
       }
       const farthest = (counts: (orbit: string) => boolean) => Math.max(...[...reach].filter(([o]) => counts(o)).map(([, r]) => r));
-      expect(farthest(() => true)).toBeGreaterThan(0.7);
+      expect(farthest(() => true)).toBeGreaterThan(0.68);
       if (velocitiesShown(view) && !view.showOuterPlanets) {
         expect(reach.get("arrow")).toBeGreaterThan(0.85);
       } else {
-        expect(farthest((o) => o !== "ring" && o !== "disc" && o !== "arrow")).toBeGreaterThan(pathsFloor);
+        expect(farthest((o) => o !== "disc" && o !== "arrow")).toBeGreaterThan(pathsFloor);
       }
     }
   }, 30000);
@@ -513,13 +519,11 @@ describe("OrbitCameraController.pushedOffScreen", () => {
   });
 
   // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the room for the Moon's
-  // label from Angled and the CMB arrow from Face-on; Earth's ring from Side. The ring leaves first only on a date
-  // when Earth doesn't start or end on the ring's back or front edge, as at J2000.
+  // label from Angled and the CMB arrow from Face-on.
   const heliocentricGalactic = { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
     ["labels' anchors", "Heliocentric Angled with the Moon, galactic sky", { ...heliocentricGalactic, showMoon: true }, DEFAULT_ANGLES.galactic, "label"],
     ["the velocity arrows", "Heliocentric Face-on, galactic sky", heliocentricGalactic, viewAngles("faceOn", "galactic"), "arrow"],
-    ["Earth's moving ring", "LSR Side", { ...INITIAL_VIEW, epoch: Date.UTC(2000, 0, 1, 12) }, viewAngles("side", "lsr"), "ring"],
   ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
     controls.fitTo(sceneBounds(view), VIEWPORT, angles);
     const tagged = sceneBounds(view).points!.filter((q) => q.on === on);
@@ -542,7 +546,7 @@ describe("bodyPoints", () => {
     const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
     const points = bodyPoints({ ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true });
     for (const x of [frame.xStart, frame.xStart + frame.totalLength]) {
-      expect(points).toContainEqual({ p: [x, 0, 0], pad: SUN_GLOW_RADIUS, on: "sun" });
+      expect(points).toContainEqual({ p: [x, 0, 0], pad: SUN_SPHERE_RADIUS, on: "sun" });
     }
     expect(new Set(points.map((q) => q.on))).toEqual(new Set(["sun", "path"]));
   });
@@ -673,3 +677,99 @@ function selfCrossings(points: readonly (readonly [number, number])[]): number {
   }
   return count;
 }
+
+describe("following a goal, as the intro does", () => {
+  const goal = (radius: number, theta = 0.3): Placement => ({ target: [radius / 10, 0, 0], radius, theta, phi: 1.2, shift: 40 });
+
+  it("tracks a goal that moves smoothly exactly, so a growing scene stays framed", () => {
+    for (let i = 0; i < 30; i++) {
+      const g = goal(50 * 1.1 ** i);
+      controls.follow(g, 1 / 60);
+      expect(controls.placement()).toEqual(g);
+    }
+  });
+
+  it("glides out a jump: starting where the camera was, halfway to the goal after FOLLOW_SECONDS × ln 2", () => {
+    const from = goal(100);
+    controls.place(from);
+    const to = goal(400, 1.0);
+    controls.follow(to, 1 / 60, controls.placement());
+    expect(controls.placement().radius).toBeCloseTo(100, 9);
+    const half = FOLLOW_SECONDS * Math.LN2;
+    for (let t = 0; t < half - 1e-9; t += half / 30) controls.follow(to, half / 30);
+    // Halfway in the logarithm: the geometric mean.
+    expect(controls.placement().radius).toBeCloseTo(200, 6);
+    expect(controls.placement().theta).toBeCloseTo(0.65, 9);
+    for (let i = 0; i < 300; i++) controls.follow(to, 1 / 60);
+    expect(controls.placement().radius).toBeCloseTo(400, 3);
+  });
+
+  it("goes the short way round between angles either side of ±π", () => {
+    const a = { ...goal(100), theta: 3.0 };
+    const b = { ...goal(100), theta: -3.0 };
+    const mid = lerpPlacement(a, b, 0.5).theta;
+    expect(Math.abs(Math.cos(mid) - Math.cos(Math.PI))).toBeLessThan(1e-9);
+  });
+
+  it("puts the view offset's shift back with the rest", () => {
+    controls.setViewBand(1600, 1000, { visibleFraction: 0.8, topFraction: 0, shift: 0 });
+    controls.place(goal(100));
+    expect(camera.view?.offsetY).toBe(40);
+  });
+});
+
+describe("the camera with the user's input off, as during the intro", () => {
+  it("ignores a drag, the wheel and held keys, and takes them again once it's back on", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const before = controls.placement();
+    controls.setInputEnabled(false);
+    drag(120, 40);
+    element.listeners.get("wheel")!({ deltaY: 100, preventDefault: () => {} });
+    win.listeners.get("keydown")!({ key: "ArrowLeft", code: "ArrowLeft", target: null, preventDefault: () => {} });
+    controls.tick(0.5);
+    expect(controls.placement()).toEqual(before);
+    controls.setInputEnabled(true);
+    drag(120, 40);
+    expect(controls.placement().theta).not.toBe(before.theta);
+  });
+});
+
+describe("calling a glide off, and letting go of held keys", () => {
+  const at = (radius: number): Placement => ({ target: [0, 0, 0], radius, theta: 0.3, phi: 1.2, shift: 0 });
+
+  it("goes straight to the goal once stopFollowing forgets a jump", () => {
+    controls.place(at(100));
+    controls.follow(at(400), 1 / 60, controls.placement());
+    controls.stopFollowing();
+    controls.follow(at(400), 1 / 60);
+    expect(controls.placement().radius).toBeCloseTo(400, 9);
+  });
+
+  it("puts the camera, zoom limit and far plane back as saveState found them", () => {
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    const saved = controls.saveState();
+    // A box wider than the zoom-out limit, so the fit raises the limit and the far plane.
+    controls.fitTo({ min: [-40000, -100, -100], max: [40000, 100, 100] }, VIEWPORT, DEFAULT_ANGLES.galactic);
+    // The wide fit moved all three, so putting them back is what's tested.
+    expect(camera.far).not.toBe(saved.far);
+    expect(controls.saveState().maxRadius).not.toBe(saved.maxRadius);
+    controls.restoreState(saved);
+    expect(controls.saveState()).toEqual(saved);
+    expect(camera.far).toBe(saved.far);
+  });
+
+  it("lets go of a key held as input is switched off", () => {
+    // keyBelongsToTarget checks for an Element, which the stubbed window lacks.
+    vi.stubGlobal("Element", class {});
+    controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
+    win.listeners.get("keydown")!({ key: "ArrowLeft", code: "ArrowLeft", target: null, preventDefault: () => {} });
+    const held = controls.placement();
+    controls.tick(0.1);
+    // Held, the key turns the camera.
+    expect(controls.placement().theta).not.toBe(held.theta);
+    controls.setInputEnabled(false);
+    const before = controls.placement();
+    controls.tick(0.5);
+    expect(controls.placement()).toEqual(before);
+  });
+});

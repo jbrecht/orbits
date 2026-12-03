@@ -59,10 +59,13 @@ export function HelpDialog({
   open,
   openedByKeyboard,
   onClose,
+  onWatchIntro,
 }: {
   open: boolean;
   openedByKeyboard: boolean;
   onClose: () => void;
+  /** Plays the intro again; without it, there's no button for that (no WebGL, or the intro is playing). */
+  onWatchIntro?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -176,6 +179,19 @@ export function HelpDialog({
             <h2 id="help-title" className="text-base font-bold text-white sm:text-lg">
               Reading the Helices
             </h2>
+            <div className="flex items-center gap-2">
+              {onWatchIntro && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    ref.current!.close();
+                    onWatchIntro();
+                  }}
+                  className="flex h-8 items-center rounded-lg bg-slate-800/90 px-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-700 hover:text-white"
+                >
+                  Watch the intro
+                </button>
+              )}
             <button
               type="button"
               ref={closeRef}
@@ -185,6 +201,7 @@ export function HelpDialog({
             >
               ✕
             </button>
+            </div>
           </div>
 
           <div
@@ -231,15 +248,18 @@ export function HelpDialog({
                       path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring, shown while the
-                      Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
-                      Earth.
+                      The dashed yellow line and its arrow are the Sun’s straight path. Dashed lines join each planet to the
+                      Sun, and a solid line joins the Moon to Earth.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       Each body starts where it really is today. The planets then follow their real orbits: ellipses with
                       the Sun off-center, most visibly in Mercury’s and Mars’s, so each speeds up as it nears the Sun. For
                       the next hundred years each planet stays within a degree of its real place, and the Moon within
                       about 8°.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      The sizes aren’t to scale: the Sun and the planets are drawn far larger than they are next to their
+                      orbits. At true scale, even Jupiter would be too small to see.
                     </p>
                   </section>
 
@@ -270,7 +290,7 @@ export function HelpDialog({
                     <h3 className="mb-1 font-semibold text-white">The Sun’s Motions</h3>
                     <p className="text-slate-400">
                       With the Sun held still, arrows from it can show how fast it really moves, and which way: turn on Sun’s
-                      Velocity Arrows in Settings (the gear button). Their lengths, from the edge of the Sun’s glow, are in
+                      Velocity Arrows in Settings (the gear button). Their lengths, from the Sun’s edge, are in
                       proportion. An arrow too short on screen to show its direction, as when seen end-on or from far out, is
                       hidden until you turn or zoom in.
                     </p>
@@ -448,8 +468,9 @@ export function HelpDialog({
                         orbits’ tilt to match. What You’re Seeing describes each.
                       </li>
                       <li>
-                        <span className="font-semibold text-slate-200">Time Span:</span> Sets how far ahead of today the paths
-                        are drawn, from <Code>{SPAN_RANGE.min}</Code> to <Code>{SPAN_RANGE.max}</Code> Earth years. Off in{" "}
+                        <span className="font-semibold text-slate-200">Time Span:</span> Sets how many Earth years from today
+                        playback runs before it starts over, from <Code>{SPAN_RANGE.min}</Code> to{" "}
+                        <Code>{SPAN_RANGE.max}</Code>; each path is drawn as its body goes, and starts over with it. Off in{" "}
                         {heliocentric.label}, which at 1× plays a year every {1 / REST_YEARS_PER_SECOND} s.
                       </li>
                       <li>

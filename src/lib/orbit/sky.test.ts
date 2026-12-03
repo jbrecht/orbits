@@ -3,15 +3,22 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { SKY_RADIUS, SkyField } from "./scene/SkyField";
 import {
+  angleBetween,
+  blendedVelocity,
+  blendForPitch,
   decodeStars,
   ECLIPTIC_NORTH_POLE,
+  fromScene,
   galactic,
   orbitalPlane,
   orbitTiltDeg,
   SOLAR_APEX,
   skyAxes,
+  slerp,
   starColor,
   starIntensity,
+  toScene,
+  turnShare,
   type StarCatalog,
 } from "./sky";
 import type { Vec3 } from "./cameraFit";
@@ -158,5 +165,46 @@ describe("star appearance", () => {
     expect(starIntensity(-1.46)).toBeCloseTo(1, 1);
     expect(starIntensity(3)).toBeGreaterThan(starIntensity(5));
     expect(starIntensity(8)).toBeGreaterThan(0);
+  });
+});
+
+describe("the sky turned between the frames", () => {
+  const lsrPitch = PRESETS.find((p) => p.id === "lsr")!.pitchAU;
+  const galacticPitch = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
+
+  it.each(["lsr", "galactic"] as const)("turns to a direction as it does to the frame whose apex it is (%s)", (frame) => {
+    const byDirection = skyAxes(SOLAR_APEX[frame]);
+    skyAxes(frame).forEach((axis, i) => axis.forEach((c, k) => expect(byDirection[i][k]).toBe(c)));
+    expect(orbitalPlane(SOLAR_APEX[frame])).toEqual(orbitalPlane(frame));
+  });
+
+  it("brings a direction back from the scene with fromScene", () => {
+    const g = galactic(200, -35);
+    const back = fromScene(blendedVelocity(0.3).apex, toScene(blendedVelocity(0.3).apex, g));
+    back.forEach((c, k) => expect(c).toBeCloseTo(g[k], 12));
+  });
+
+  it("blends from the Sun's velocity against nearby stars to its velocity against the galaxy", () => {
+    expect(blendedVelocity(0).pitchAU).toBeCloseTo(lsrPitch, 12);
+    expect(blendedVelocity(1).pitchAU).toBeCloseTo(galacticPitch, 12);
+    blendedVelocity(0).apex.forEach((c, k) => expect(c).toBeCloseTo(SOLAR_APEX.lsr[k], 12));
+    blendedVelocity(1).apex.forEach((c, k) => expect(c).toBeCloseTo(SOLAR_APEX.galactic[k], 12));
+  });
+
+  it("speeds up all the way, so a speed gives one share of the blend, which blendForPitch finds", () => {
+    let last = 0;
+    for (let i = 0; i <= 100; i++) {
+      const { pitchAU } = blendedVelocity(i / 100);
+      expect(pitchAU).toBeGreaterThan(last);
+      last = pitchAU;
+      expect(blendForPitch(pitchAU)).toBeCloseTo(i / 100, 9);
+    }
+  });
+
+  it("measures the turn from Hercules toward Cygnus, about 40°, from 0 to 1", () => {
+    expect((angleBetween(SOLAR_APEX.lsr, SOLAR_APEX.galactic) * 180) / Math.PI).toBeCloseTo(40.3, 1);
+    expect(turnShare(SOLAR_APEX.lsr)).toBe(0);
+    expect(turnShare(SOLAR_APEX.galactic)).toBeCloseTo(1, 12);
+    expect(turnShare(slerp(SOLAR_APEX.lsr, SOLAR_APEX.galactic, 0.25))).toBeCloseTo(0.25, 9);
   });
 });

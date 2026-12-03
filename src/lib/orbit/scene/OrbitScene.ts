@@ -1,40 +1,61 @@
 import * as THREE from "three";
+import type { InstancedBufferGeometry, InterleavedBuffer, InterleavedBufferAttribute } from "three";
 import {
   ARROWHEAD_RADIUS,
   arrowHeadScale,
-  EARTH_GLOW_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  EARTH_RING_HALF_WIDTH,
   JUPITER_BAND_OUTER,
   MOON_LABEL_LIFT,
   MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
   SATURN_RINGS_OUTER,
-  SUN_GLOW_RADIUS,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
+  sunScale,
   type BodyId,
   type PlanetConfig,
+  type PlanetGroup,
 } from "../bodies";
-import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
+import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
-import { ELEMENTS, orbitsAt } from "../ephemeris";
+import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
+import {
+  NO_FADES,
+  OUTRO_SECONDS,
+  TRACK_MIN_YEARS,
+  anglesFrom,
+  cameraMove,
+  introAt,
+  introFades,
+  introView,
+  labelFade,
+  outroAt,
+  outroFades,
+  outroView,
+  type IntroFades,
+  type SubtitleId,
+} from "../intro";
+import { tracedBounds, type Bounds } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
   advancePlayback,
   axisExtension,
   bodyOffset,
+  bodyPosition,
   carryPhase,
   perihelionSpeedUp,
+  playbackRate,
   sceneOrbits,
   type SceneOrbits,
   eclipticDiscRadius,
   helixFrame,
   restAxisReach,
   sunX,
+  trailEnd,
+  type TrailSpan,
 } from "../physics";
 import {
   formatDrawnDate,
@@ -44,9 +65,10 @@ import {
   labelsVisible,
   sunAtRest,
   velocitiesShown,
+  type SkyFrameId,
   type ViewState,
 } from "../view";
-import { decodeStars, orbitalPlane, type OrbitalPlane } from "../sky";
+import { decodeStars, orbitalPlane, type OrbitalPlane, type Sky } from "../sky";
 import { velocityArrows, type VelocityArrow, type VelocityId } from "../velocities";
 import {
   VELOCITY_CLEARANCE_PX,
@@ -57,8 +79,19 @@ import {
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
-import { MAX_ZOOM_OUT, OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
+import {
+  MAX_ZOOM_OUT,
+  OrbitCameraController,
+  lerpPlacement,
+  viewAngles,
+  viewBounds,
+  type CameraAngles,
+  type CameraState,
+  type CameraView,
+  type FitWindow,
+} from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
+import { cutTrail, newTrailCut, type TrailCut } from "./trails";
 import {
   ParametricCurve,
   disposeTree,
@@ -105,6 +138,61 @@ export interface SceneOverlays {
   obstacles?: readonly (HTMLElement | null)[];
   /** Called when the user turns the camera away from the view a fit last set. */
   onOrbit?: () => void;
+  /** Called as the intro moves to a new subtitle, shows the choice, or turns the sky to another frame. */
+  onIntroCue?: (cue: IntroCue) => void;
+  /** Called when the outro (`exploreIntro`) has brought the Sun back to nearby stars and the intro has ended. */
+  onIntroEnd?: () => void;
+}
+
+/** What the page shows over the intro. */
+export interface IntroCue {
+  subtitle: SubtitleId | null;
+  choice: boolean;
+  /** The frame the arrow's label names. */
+  skyFrame: SkyFrameId;
+  /** The outro is nearly done: the controls can come back. */
+  showControls: boolean;
+}
+
+/** The intro as it plays: its clock, the view it started from, and where the camera was, to go back to. */
+interface IntroRun {
+  t: number;
+  paused: boolean;
+  base: ViewState;
+  /** Seconds into the outro, once Start exploring was pressed. */
+  outro: number | null;
+  /** The camera, fog and date as they were before, for a replay to give back. */
+  restore: { camera: CameraState; belowPanels: boolean; fog: number; phase: number };
+  cue: string;
+  /** Whether the last frame's two fits kept below the panels at the top, to tell when one leaps. */
+  innerBelow: boolean | null;
+  allBelow: boolean | null;
+}
+
+/** A body's path, drawn while the Sun moves only as far as its body has gone: `segments` evenly in time over `years`. */
+interface Trail extends TrailCut {
+  geometry: InstancedBufferGeometry;
+  /** The segments' ends, `SEGMENT_FLOATS` a segment. */
+  buffer: InterleavedBuffer;
+  segments: number;
+  years: number;
+  body: "earth" | "moon" | PlanetConfig;
+  /** The phase it was last drawn at, so a still frame writes nothing. */
+  drawnAt: number;
+}
+
+/** A material the intro fades, at its opacity when not faded. */
+interface Faded {
+  material: THREE.Material;
+  opacity: number;
+}
+
+/** Something the intro fades: a material, and its opacity when not faded. */
+interface Fading {
+  material: THREE.Material;
+  opacity: number;
+  /** The ecliptic's disc, or the Sun's axis and arrowhead. */
+  by: "disc" | "axis";
 }
 
 interface LabelSlot extends LabelBox {
@@ -181,7 +269,7 @@ export class OrbitScene {
   private arrowHead: THREE.Mesh | null = null;
   private arrowCentreX = 0;
   private arrowFullSize = 0;
-  /** Where the Sun's path starts and ends on the x axis, for the glow `capArrowHead` measures. */
+  /** Where the Sun's path starts and ends on the x axis, for the Sun `capArrowHead` measures. */
   private sunPathStartX = 0;
   private sunPathEndX = 0;
   /** Where the arrowhead's point is on the x axis, and its length, as drawn this frame. */
@@ -203,20 +291,38 @@ export class OrbitScene {
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
   private readonly sunLight: THREE.PointLight;
-  private readonly sunGlow = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 });
   private readonly earthGroup = new THREE.Group();
   private readonly moonGroup = new THREE.Group();
   private readonly moonTether: THREE.Line;
   private readonly earthTether: THREE.Line;
-  private readonly movingPlaneRing: THREE.Mesh;
   private readonly planets: PlanetObjects[];
   private readonly sky = new SkyField();
 
+  /** The view drawn: the page's, or the intro's while it plays. */
   private view: ViewState;
-  /** The ecliptic for the view's sky frame: Earth's orbit lies in it, the others close to it. */
+  /** The page's latest view, which waits while the intro plays. */
+  private pageView: ViewState;
+  /** Which way the sky is turned: the view's frame, or the intro's direction while it turns. */
+  private orientation: Sky;
+  /** The ecliptic against that sky: Earth's orbit lies in it, the others close to it. */
   private plane: OrbitalPlane;
-  /** Each body's orbit, placed against the view's sky, with t = 0 at the view's epoch. */
+  /** Each body's orbit at the view's epoch, and placed against the sky, with t = 0 at that epoch. */
+  private epochOrbits: Orbits;
   private orbits: SceneOrbits;
+  private intro: IntroRun | null = null;
+  /** What the intro fades in or out, as last built, and by how much it's drawn: 1 outside the intro. */
+  private fading: Fading[] = [];
+  /** The paths, as last built, for `drawTrails`. */
+  private trails: Trail[] = [];
+  /** Where `drawTrails` works out how much of each path to draw and its body's place, so it allocates nothing a path. */
+  private readonly trailSpan: TrailSpan = { count: 0, partial: -1 };
+  private readonly trailBody: Vec3 = [0, 0, 0];
+  /** How much of what the intro fades shows; nothing is faded outside it. */
+  private fades: Readonly<IntroFades> = NO_FADES;
+  /** What fading each group of planets fades. */
+  private readonly groupFaded: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
+  private groupPaths: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
+  private readonly groupLabelSlots = new Map<LabelSlot, PlanetGroup>();
   /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
   private readonly earthOffset: Vec3 = [0, 0, 0];
   private readonly moonOffset: Vec3 = [0, 0, 0];
@@ -239,7 +345,7 @@ export class OrbitScene {
   private obstacleRects: ScreenRect[] = [];
   /** Where labels kept inside the view may go: the view less the control bar, inset by `APEX_LABEL_MARGIN_PX`. */
   private readonly labelArea: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
-  /** The Sun's and Earth's glows on screen, which fade the body labels over them that rank below their own. */
+  /** The Sun's and Earth's spheres on screen, which fade the body labels over them that rank below their own. */
   private readonly sunDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: SUN_LABEL_PRIORITY };
   private readonly earthDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: EARTH_LABEL_PRIORITY };
   private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
@@ -255,8 +361,11 @@ export class OrbitScene {
     private readonly overlays: SceneOverlays = {},
   ) {
     this.view = initialView;
+    this.pageView = initialView;
+    this.orientation = initialView.skyFrame;
     this.plane = orbitalPlane(initialView.skyFrame);
-    this.orbits = sceneOrbits(this.plane, orbitsAt(initialView.epoch));
+    this.epochOrbits = orbitsAt(initialView.epoch);
+    this.orbits = sceneOrbits(this.plane, this.epochOrbits);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -288,8 +397,7 @@ export class OrbitScene {
 
     this.sunGroup.add(
       new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
-      new THREE.Mesh(new THREE.SphereGeometry(SUN_GLOW_RADIUS, 32, 32), this.sunGlow),
-      makeSunMask(SUN_GLOW_RADIUS),
+      makeSunMask(SUN_SPHERE_RADIUS),
     );
     this.scene.add(this.sunGroup);
 
@@ -303,10 +411,6 @@ export class OrbitScene {
           roughness: 0.35,
           metalness: 0.1,
         }),
-      ),
-      new THREE.Mesh(
-        new THREE.SphereGeometry(EARTH_GLOW_RADIUS, 24, 24),
-        new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.25 }),
       ),
     );
     this.scene.add(this.earthGroup);
@@ -328,19 +432,21 @@ export class OrbitScene {
     this.scene.add(this.moonTether);
 
     this.planets = PLANETS.map((config) => this.createPlanet(config));
+    for (const { config, group, tether } of this.planets) {
+      const faded = this.groupFaded[config.group];
+      group.traverse((obj) => {
+        const material = (obj as THREE.Mesh).material as THREE.Material | undefined;
+        if (material) faded.push({ material, opacity: material.opacity });
+      });
+      const material = tether.material as THREE.Material;
+      faded.push({ material, opacity: material.opacity });
+    }
 
     this.earthTether = makeTether(
       new THREE.LineDashedMaterial({ color: 0x94a3b8, dashSize: 0.35, gapSize: 0.25, transparent: true, opacity: 0.7 }),
     );
     this.scene.add(this.earthTether);
 
-    // Earth's orbit around where the Sun is now, in the tilted orbital plane.
-    this.movingPlaneRing = new THREE.Mesh(
-      new THREE.RingGeometry(RADIUS_UNITS - EARTH_RING_HALF_WIDTH, RADIUS_UNITS + EARTH_RING_HALF_WIDTH, 64),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }),
-    );
-    this.orientRing();
-    this.scene.add(this.movingPlaneRing);
 
     // Label sizes change only with their text, so they're measured on change, not every frame.
     const slotByElement = new Map<Element, LabelSlot>();
@@ -362,6 +468,10 @@ export class OrbitScene {
       const priority = id === "earth" ? EARTH_LABEL_PRIORITY : id === "sun" ? SUN_LABEL_PRIORITY : 0;
       if (el) this.labelSlotById[id] = addSlot(el, priority);
     }
+    for (const p of PLANETS) {
+      const slot = this.labelSlotById[p.id];
+      if (slot) this.groupLabelSlots.set(slot, p.group);
+    }
     if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, ARROW_LABEL_PRIORITY);
     for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
       if (!el) continue;
@@ -380,20 +490,82 @@ export class OrbitScene {
     this.frameId = requestAnimationFrame(this.frame);
   }
 
-  /** Applies a new view, rebuilding the helix only when its inputs changed. */
+  /** Applies the page's new view, rebuilding the helix only when its inputs changed; while the intro plays, keeps it for when it ends. */
   update(next: ViewState) {
+    this.pageView = next;
+    if (!this.intro) this.applyView(next, next.skyFrame);
+  }
+
+  /** Draws `next` with the sky turned to `sky`, rebuilding the helix only when its inputs, or the sky, changed. */
+  private applyView(next: ViewState, sky: Sky) {
     const prev = this.view;
-    if (next === prev) return;
+    const turned = !sameSky(sky, this.orientation);
+    if (next === prev && !turned) return;
     this.phase = carryPhase(this.phase, next);
     this.view = next;
-    if (next.skyFrame !== prev.skyFrame) {
-      this.sky.setFrame(next.skyFrame);
-      this.plane = orbitalPlane(next.skyFrame);
-      this.orientRing();
+    if (turned) this.orient(sky);
+    if (next.epoch !== prev.epoch) this.epochOrbits = orbitsAt(next.epoch);
+    if (turned || next.epoch !== prev.epoch) this.orbits = sceneOrbits(this.plane, this.epochOrbits);
+    if (next.pitchAU !== prev.pitchAU || turned || next.epoch !== prev.epoch) this.velocityLabelsJumped = true;
+    if (helixInputsChanged(prev, next) || turned) this.rebuildHelix();
+  }
+
+  /** Turns the sky and the ecliptic so the Sun heads toward `sky`. */
+  private orient(sky: Sky) {
+    this.orientation = sky;
+    this.sky.setFrame(sky);
+    this.plane = orbitalPlane(sky);
+  }
+
+  /**
+   * Plays the intro from its start (see `intro.ts`): the scene draws it by
+   * itself, and the camera can't be moved, until `endIntro`, or until the outro
+   * `exploreIntro` starts ends it. Views `update` is given meanwhile wait until then.
+   */
+  playIntro() {
+    const restore = this.intro?.restore ?? {
+      camera: this.controls.saveState(),
+      belowPanels: this.belowPanels,
+      fog: this.fog.density,
+      phase: this.phase,
+    };
+    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "", innerBelow: null, allBelow: null };
+    this.controls.setInputEnabled(false);
+    this.stepIntro(0, true);
+    this.render();
+  }
+
+  /** Stops or restarts the intro's clock: everything holds still, the camera included. */
+  setIntroPaused(paused: boolean) {
+    if (this.intro) this.intro.paused = paused;
+  }
+
+  /** Starts the outro: the Sun slows and turns back to nearby stars, and then the intro ends, handing over to the page's view, Angled. */
+  exploreIntro() {
+    if (this.intro && this.intro.outro === null) this.intro.outro = 0;
+  }
+
+  /**
+   * Ends the intro at once and draws the page's view. With `restoreCamera` (a
+   * replay), the camera, fog and date go back to how they were before it;
+   * otherwise the camera is left for the page to fit, and the date carries on
+   * from the intro's (from today, if that was before the span's start).
+   */
+  endIntro({ restoreCamera = false }: { restoreCamera?: boolean } = {}) {
+    const intro = this.intro;
+    if (!intro) return;
+    this.intro = null;
+    this.controls.stopFollowing();
+    this.controls.setInputEnabled(true);
+    this.fades = NO_FADES;
+    if (restoreCamera) this.phase = intro.restore.phase;
+    this.applyView(this.pageView, this.pageView.skyFrame);
+    this.applyFades();
+    if (restoreCamera) {
+      this.belowPanels = intro.restore.belowPanels;
+      this.controls.restoreState(intro.restore.camera);
+      this.fog.density = intro.restore.fog;
     }
-    if (next.skyFrame !== prev.skyFrame || next.epoch !== prev.epoch) this.orbits = sceneOrbits(this.plane, orbitsAt(next.epoch));
-    if (next.pitchAU !== prev.pitchAU || next.skyFrame !== prev.skyFrame || next.epoch !== prev.epoch) this.velocityLabelsJumped = true;
-    if (helixInputsChanged(prev, next)) this.rebuildHelix();
   }
 
   /**
@@ -402,16 +574,126 @@ export class OrbitScene {
    * bodies were shown, it refits only when showing them took something off screen.
    */
   fitCamera(view: CameraView | null = "angled", { shownFrom }: { shownFrom?: ViewState } = {}) {
+    if (this.intro) return;
     const band = viewBand(this.height, this.insets, this.belowPanels);
     if (shownFrom && !this.controls.pushedOffScreen(shownFrom, this.view, band.visibleFraction, band.topFraction)) return;
     const bounds = viewBounds(this.view, view);
     const angles = view === null ? undefined : viewAngles(view, this.view.skyFrame);
-    const area = { width: this.width, height: this.height, insets: this.insets, panels: this.topPanels, labelSize: this.labelSize() };
-    const { distance, belowPanels } = this.controls.fitInWindow(bounds, area, angles);
+    const { distance, belowPanels } = this.controls.fitInWindow(bounds, this.fitWindow(), angles);
     this.belowPanels = belowPanels;
     this.velocityLabelsJumped = true;
-    // A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it.
+    this.thinFog(distance);
+  }
+
+  /** A fit past the usual zoom-out limit thins the fog to match, so the axis and arrow don't fade into it. */
+  private thinFog(distance: number) {
     this.fog.density = FOG_DENSITY * Math.min(1, MAX_ZOOM_OUT / distance);
+  }
+
+  private fitWindow(): FitWindow {
+    return { width: this.width, height: this.height, insets: this.insets, panels: this.topPanels, labelSize: this.labelSize() };
+  }
+
+  /**
+   * Moves the intro on by `dt` seconds (none while it's paused) and draws it:
+   * the view and sky its timeline gives, where the bodies are, what it fades,
+   * and the camera, fitted to what's drawn from the timeline's angle and
+   * following that fit as the scene grows. With `snap` the camera goes straight there.
+   */
+  private stepIntro(dt: number, snap = false) {
+    const intro = this.intro!;
+    const step = intro.paused ? 0 : dt;
+    const wasAtRest = sunAtRest(this.view.pitchAU);
+    const lastPhase = this.phase;
+    let view: ViewState, sky: Sky, look: Vec3, zoom: number, track: boolean, phase: number;
+    let cue: IntroCue;
+    if (intro.outro !== null) {
+      // Its last frame is drawn before the page's view takes over, so that view, which it ends on, needs no rebuild.
+      if (intro.outro >= OUTRO_SECONDS) {
+        this.finishOutro();
+        return;
+      }
+      intro.outro = Math.min(intro.outro + step, OUTRO_SECONDS);
+      const o = outroAt(intro.outro, playbackRate(this.pageView));
+      view = outroView(intro.base, o);
+      ({ sky, look, phase, zoom } = o);
+      track = false;
+      this.fades = outroFades(o);
+      cue = { subtitle: null, choice: false, skyFrame: o.skyFrame, showControls: o.showControls };
+    } else {
+      intro.t += step;
+      const f = introAt(intro.t);
+      view = introView(intro.base, f);
+      ({ sky, look, zoom, track, phase } = f);
+      this.fades = introFades(f);
+      cue = { subtitle: f.subtitle, choice: f.choice, skyFrame: f.skyFrame, showControls: false };
+    }
+    this.applyView(view, sky);
+    this.phase = phase;
+    this.applyFades();
+    this.frameIntro(anglesFrom(look), zoom, track, step, snap, cameraMove(wasAtRest, sunAtRest(view.pitchAU), lastPhase, phase));
+    const key = `${cue.subtitle}|${cue.choice}|${cue.skyFrame}|${cue.showControls}`;
+    if (key !== intro.cue) {
+      intro.cue = key;
+      this.overlays.onIntroCue?.(cue);
+    }
+  }
+
+  /** The outro has brought the Sun back to nearby stars: the page's view takes over, fitted Angled, as the View button would. */
+  private finishOutro() {
+    this.endIntro();
+    this.fitCamera("angled");
+    this.overlays.onIntroEnd?.();
+  }
+
+  /**
+   * Fits every planet from `angles`, faded or not (or, with `track`, only
+   * what's been traced so far), or, a share `1 − zoom` of the way, Earth and
+   * the inner planets alone, so the camera closes in on them and pulls back
+   * out as `zoom` falls and rises. Follows that fit over `dt`, gliding out the jump when what's
+   * framed changes at once (`move`; see `cameraMove`: a cut when playback starts
+   * the span over) or either fit moved below the panels at the top, or out of it.
+   */
+  private frameIntro(angles: CameraAngles, zoom: number, track: boolean, dt: number, snap: boolean, move: ReturnType<typeof cameraMove>) {
+    const intro = this.intro!;
+    const before = this.controls.placement();
+    const area = this.fitWindow();
+    const fit = (bounds: Bounds) => {
+      const { belowPanels } = this.controls.fitInWindow(bounds, area, angles);
+      return { placement: this.controls.placement(), belowPanels };
+    };
+    const bounds = (view: ViewState) =>
+      track ? tracedBounds(view, Math.max(this.phase, TRACK_MIN_YEARS), this.orientation) : viewBounds(view, "angled", this.orientation);
+    // Each fit keeps its planets while they fade, so the goal doesn't jump as a group goes. The inner
+    // planets' first: the last fit sets the far plane, and everything's reaches farther.
+    const inner = zoom < 1 ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: false })) : null;
+    const all = zoom > 0 || !inner ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: true })) : inner;
+    const goal = inner ? lerpPlacement(inner.placement, all.placement, zoom) : all.placement;
+    const flipped =
+      (inner !== null && intro.innerBelow !== null && inner.belowPanels !== intro.innerBelow) ||
+      (intro.allBelow !== null && all.belowPanels !== intro.allBelow);
+    intro.innerBelow = inner?.belowPanels ?? null;
+    intro.allBelow = all.belowPanels;
+    this.belowPanels = (zoom < 0.5 && inner ? inner : all).belowPanels;
+    if (snap || move === "cut") {
+      this.controls.stopFollowing();
+      this.controls.place(goal);
+    } else {
+      this.controls.follow(goal, dt, move === "glide" || flipped ? before : undefined);
+    }
+    this.thinFog(goal.radius);
+  }
+
+  /** Dims what the intro fades: the ecliptic's disc and its circle on the sky, and the Sun's axis and arrowhead. */
+  private applyFades() {
+    for (const faded of this.fading) setOpacity(faded, this.fades[faded.by]);
+    this.sky.fadeEcliptic(this.fades.disc);
+    // Kept transparent while the intro plays, so their shaders compile as it starts rather than stalling a frame as they begin to fade.
+    const fading = this.intro !== null;
+    for (const g of ["inner", "outer"] as const) {
+      for (const faded of this.groupFaded[g]) setOpacity(faded, this.fades[g], fading);
+      for (const faded of this.groupPaths[g]) setOpacity(faded, this.fades[g], fading);
+    }
   }
 
   dispose() {
@@ -437,11 +719,6 @@ export class OrbitScene {
     } catch (err) {
       console.warn("Couldn't load the star catalogue:", err);
     }
-  }
-
-  /** Turns the ring (a RingGeometry, which lies across +z) into the orbital plane. */
-  private orientRing() {
-    this.movingPlaneRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...this.plane.normal));
   }
 
   private createPlanet(config: PlanetConfig): PlanetObjects {
@@ -489,6 +766,9 @@ export class OrbitScene {
   private rebuildHelix() {
     disposeTree(this.helixGroup);
     this.helixGroup.clear();
+    this.fading = [];
+    this.trails = [];
+    this.groupPaths = { inner: [], outer: [] };
 
     const { spanYears, showMoon } = this.view;
     const atRest = sunAtRest(this.view.pitchAU);
@@ -496,10 +776,6 @@ export class OrbitScene {
     const xEnd = frame.xStart + frame.totalLength;
     // At rest playback runs on past the span, so each path is one full orbit for its body to stay on.
     const pathYears = (periodYr: number) => (atRest ? periodYr : spanYears);
-    // It would sit on Earth's path.
-    this.movingPlaneRing.visible = !atRest;
-    // At rest the velocity arrows, drawn after the glow, show through it untinted rather than lost behind it.
-    this.sunGlow.depthWrite = !atRest;
     this.sky.showFor(this.view);
 
     // The Sun's straight-line path, and its arrow while it moves; at rest the path only beside the velocity arrows.
@@ -519,12 +795,16 @@ export class OrbitScene {
       // At rest one velocity arrow lies along the axis: drawn after it, it mustn't lose to the axis's depth.
       (axis.material as THREE.Material).depthWrite = !atRest;
       this.helixGroup.add(axis);
+      this.fadeWith(axis.material as THREE.Material, "axis");
     }
     this.arrowHead = atRest
       ? null
       : makeArrowHead(new THREE.Vector3(this.arrowCentreX, 0, 0), new THREE.Vector3(1, 0, 0), 0xfacc15, arrowSize);
-    if (this.arrowHead) this.helixGroup.add(this.arrowHead);
-    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.view.skyFrame) : [];
+    if (this.arrowHead) {
+      this.helixGroup.add(this.arrowHead);
+      this.fadeWith(this.arrowHead.material as THREE.Material, "axis");
+    }
+    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.orientation) : [];
     this.velocityParts = this.velocities.map((arrow) => this.addVelocityArrow(arrow));
     this.velocityHolds = this.velocities.map(newHold);
     this.longestFirst = this.velocities.map((_, i) => i).sort((a, b) => this.velocities[b].length - this.velocities[a].length);
@@ -532,54 +812,85 @@ export class OrbitScene {
     const plane = this.plane;
     // With the Sun held still the orbits are closed rings, and the plane they share can be shown.
     if (atRest) {
-      this.helixGroup.add(
-        makeEclipticDisc(
-          new THREE.Vector3(frame.xStart, 0, 0),
-          new THREE.Vector3(...plane.normal),
-          eclipticDiscRadius(this.view),
-        ),
-      );
+      const disc = makeEclipticDisc(new THREE.Vector3(frame.xStart, 0, 0), new THREE.Vector3(...plane.normal), eclipticDiscRadius(this.view));
+      this.helixGroup.add(disc);
+      this.fadeWith(disc.material as THREE.Material, "disc");
     }
     const orbits = this.orbits;
     const earthYears = pathYears(1);
-    const earthCurve = new ParametricCurve((t, target) => {
-      const yr = t * earthYears;
-      const [x, y, z] = bodyOffset(orbits, "earth", yr);
-      return target.set(sunX(frame, yr) + x, y, z);
-    });
-    this.helixGroup.add(
-      makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution),
-    );
+    const earthCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "earth", t * earthYears)));
+    this.addPath(makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution), earthYears, "earth");
 
     // At rest the Moon's path never closes, so the Moon would leave it as playback runs on.
     if (showMoon && !atRest) {
-      const moonCurve = new ParametricCurve((t, target) => {
-        const yr = t * spanYears;
-        const [ex, ey, ez] = bodyOffset(orbits, "earth", yr);
-        const [mx, my, mz] = bodyOffset(orbits, "moon", yr);
-        return target.set(sunX(frame, yr) + ex + mx, ey + my, ez + mz);
-      });
+      const moonCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "moon", t * spanYears)));
       // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
       // finely than a plain coil needs, so the loops stay round (until the caps, at long spans).
       const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 48, 480, 16000);
-      this.helixGroup.add(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78));
+      this.addPath(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78), spanYears, "moon");
     }
 
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
       const years = pathYears(p.periodYr);
-      const curve = new ParametricCurve((t, target) => {
-        const yr = t * years;
-        const [x, y, z] = bodyOffset(orbits, p, yr);
-        return target.set(sunX(frame, yr) + x, y, z);
-      });
+      const curve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, p, t * years)));
       // Sampled evenly in time, so more finely for a body that speeds up more at perihelion (Mercury by half again).
       const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
-      this.helixGroup.add(makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85));
+      const path = makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85);
+      this.addPath(path, years, p);
+      this.groupPaths[p.group].push({ material: path.material, opacity: path.material.opacity });
+    }
+    this.applyFades();
+    this.drawTrails();
+  }
+
+  /** Adds `body`'s path, `years` long, which `drawTrails` draws as far as the body has gone. */
+  private addPath(line: ReturnType<typeof makeCurveLine>, years: number, body: Trail["body"]) {
+    this.helixGroup.add(line);
+    const geometry = line.geometry as InstancedBufferGeometry;
+    const start = geometry.getAttribute("instanceStart") as InterleavedBufferAttribute;
+    // One instance a segment.
+    this.trails.push({ geometry, buffer: start.data, segments: start.count, years, body, drawnAt: NaN, ...newTrailCut() });
+  }
+
+  /**
+   * While the Sun moves, draws each path only as far as its body has gone since
+   * the span's start, ending exactly at the body (the segment it's on is cut
+   * short, and put back once it's passed), so the helix is traced behind it as
+   * playback runs, and starts over with it. With the Sun at rest each path is a
+   * whole orbit, drawn whole.
+   */
+  private drawTrails() {
+    const view = this.view;
+    const atRest = sunAtRest(view.pitchAU);
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    const span = this.trailSpan;
+    for (const trail of this.trails) {
+      trailEnd(this.phase, trail.years, trail.segments, atRest, span);
+      trail.geometry.instanceCount = span.count;
+      if ((span.partial < 0 && trail.cut < 0) || (span.partial === trail.cut && this.phase === trail.drawnAt)) continue;
+      trail.drawnAt = this.phase;
+      const at = span.partial < 0 ? this.trailBody : bodyPosition(this.orbits, frame, trail.body, this.phase, this.trailBody);
+      cutTrail(trail.buffer.array as Float32Array, trail, span.partial, at);
+      if (trail.from < 0) continue;
+      // One range a path, widened rather than added to: three.js clears them only once it uploads, which it skips while the path is off screen.
+      const pending = trail.buffer.updateRanges[0];
+      if (pending) {
+        const end = Math.max(pending.start + pending.count, trail.to);
+        pending.start = Math.min(pending.start, trail.from);
+        pending.count = end - pending.start;
+      } else {
+        trail.buffer.addUpdateRange(trail.from, trail.to - trail.from);
+      }
+      trail.buffer.needsUpdate = true;
     }
   }
 
-  /** A shaft from the Sun's glow to the head, and the head; drawn after the glow and the axis, so neither covers it. */
+  private fadeWith(material: THREE.Material, by: Fading["by"]) {
+    this.fading.push({ material, opacity: material.opacity, by });
+  }
+
+  /** A shaft from the Sun to the head, and the head; drawn after the Sun and the axis, so neither covers it. */
   private addVelocityArrow({ start, tip, dir, headLength, color }: VelocityArrow): THREE.Object3D[] {
     const base = new THREE.Vector3(...tip).addScaledVector(new THREE.Vector3(...dir), -headLength);
     const from = new THREE.Vector3(...start);
@@ -654,13 +965,15 @@ export class OrbitScene {
     this.frameId = requestAnimationFrame(this.frame);
     const dt = this.lastTime === null ? 0 : Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
-    this.controls.tick(dt);
+    if (this.intro) this.stepIntro(dt);
+    else this.controls.tick(dt);
     // Labels are projected before the render would update the camera's matrices, so they'd lag a camera that moved this frame.
     this.camera.updateMatrixWorld();
     this.sky.followCamera(this.camera);
 
     const view = this.view;
-    if (view.isPlaying) this.phase = advancePlayback(this.phase, dt, view);
+    if (view.isPlaying && !this.intro) this.phase = advancePlayback(this.phase, dt, view);
+    this.drawTrails();
     const drawnDate = formatDrawnDate(view.epoch, this.phase);
     if (drawnDate !== this.drawnDateText && this.overlays.drawnDate) {
       this.overlays.drawnDate.textContent = drawnDate;
@@ -676,9 +989,6 @@ export class OrbitScene {
     this.sunGroup.position.set(x, 0, 0);
     this.sunLight.position.set(x, 0, 0);
     this.earthGroup.position.set(earthX, ey, ez);
-    // Earth's orbit is centred off the Sun, toward aphelion.
-    const ringCentre = orbits.earth.centre;
-    this.movingPlaneRing.position.set(x + ringCentre[0], ringCentre[1], ringCentre[2]);
     setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
     this.moonGroup.visible = view.showMoon;
@@ -709,10 +1019,13 @@ export class OrbitScene {
       this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
     }
 
-    this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
+    // Scaled up where it would be too small to find, its label moving out with it.
+    const sunGrowth = sunScale(SUN_SPHERE_RADIUS * this.pxPerUnitOnAxis(x));
+    this.sunGroup.scale.setScalar(sunGrowth);
+    this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
-    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_GLOW_RADIUS);
-    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_GLOW_RADIUS);
+    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS * sunGrowth);
+    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
     this.capArrowHead();
     this.placeApexLabel();
     this.projectVelocityArrows();
@@ -753,11 +1066,11 @@ export class OrbitScene {
   private capArrowHead() {
     let scale = 1;
     if (this.arrowHead) {
-      // The Sun's glow where it's smallest along the path, at one end or the other, so the cap holds still through playback.
+      // The Sun where it's smallest along the path, at one end or the other, so the cap holds still through playback.
       const fromStart = this.pxPerUnitOnAxis(this.sunPathStartX);
       const fromEnd = this.pxPerUnitOnAxis(this.sunPathEndX);
-      const glowPx = 2 * SUN_GLOW_RADIUS * (fromStart > 0 && fromEnd > 0 ? Math.min(fromStart, fromEnd) : Math.max(fromStart, fromEnd));
-      scale = arrowHeadScale(this.arrowFullSize * this.pxPerUnitOnAxis(this.arrowCentreX), this.height, glowPx);
+      const sunPx = 2 * SUN_SPHERE_RADIUS * (fromStart > 0 && fromEnd > 0 ? Math.min(fromStart, fromEnd) : Math.max(fromStart, fromEnd));
+      scale = arrowHeadScale(this.arrowFullSize * this.pxPerUnitOnAxis(this.arrowCentreX), this.height, sunPx);
       this.arrowHead.scale.setScalar(scale);
     }
     this.arrowSize = this.arrowFullSize * scale;
@@ -789,10 +1102,10 @@ export class OrbitScene {
     const slot = this.apexSlot;
     if (!slot) return;
     const arrow = this.arrowOnScreen([this.arrowTipX, 0, 0], X_AXIS, this.arrowSize, this.arrowSize * ARROWHEAD_RADIUS);
-    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU), this.obstacleRects);
+    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.fades.apex > 0, this.obstacleRects);
   }
 
-  /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun's glow on screen to see which way it points. */
+  /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun on screen to see which way it points. */
   private projectVelocityArrows() {
     const project = (p: Vec3) => {
       const v = this.tempVec.set(...p).project(this.camera);
@@ -806,7 +1119,7 @@ export class OrbitScene {
 
   /**
    * Places each velocity arrow's label by its own head (see `placeVelocityLabels`),
-   * clear of the panels, the body labels shown, the Sun's and Earth's glows and
+   * clear of the panels, the body labels shown, the Sun's and Earth's spheres and
    * the other arrows, holding a spot during playback. A label
    * with no clear spot is hidden rather than faded. After a fit, or a new Sun
    * speed, sky or date, each starts afresh.
@@ -892,8 +1205,16 @@ export class OrbitScene {
     slot.y = at.y;
   }
 
-  /** Fades labels that overlap a winning one, or a glow that outranks them, and stacks the winners on top. */
+  /** How much the intro lets `slot` show: 1 outside it. */
+  private labelFadeFor(slot: LabelSlot): number {
+    const kind = slot === this.apexSlot ? "apex" : this.velocitySlotSet.has(slot) ? "velocity" : "body";
+    return labelFade(kind, this.groupLabelSlots.get(slot) ?? null, this.fades);
+  }
+
+  /** Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top. */
   private applyLabels() {
+    // A label the intro has faded out mustn't fade the ones it would overlap.
+    for (const slot of this.labelSlots) if (this.labelFadeFor(slot) === 0) slot.shown = false;
     fadeOverlappingLabels(this.labelSlots, undefined, this.fadingDiscs);
     const count = this.labelSlots.length;
     for (let i = 0; i < count; i++) {
@@ -901,7 +1222,8 @@ export class OrbitScene {
       const { el, faded, x, y } = slot;
       // A velocity label is placed clear of the labels that would fade it, so one faded all the same is hidden.
       const shown = slot.shown && !(faded && this.velocitySlotSet.has(slot));
-      el.style.opacity = !shown ? "0" : faded ? String(FADED_LABEL_OPACITY) : "1";
+      const fade = this.labelFadeFor(slot);
+      el.style.opacity = !shown ? "0" : String((faded ? FADED_LABEL_OPACITY : 1) * fade);
       if (!shown) continue;
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
@@ -911,6 +1233,26 @@ export class OrbitScene {
 }
 
 const X_AXIS: Vec3 = [1, 0, 0];
+
+/**
+ * Fades a material to `fade` of its usual opacity, keeping it transparent with
+ * `keepTransparent`. Whether it's opaque is compiled into its shader, so that's
+ * recompiled when it changes.
+ */
+function setOpacity({ material, opacity }: Faded, fade: number, keepTransparent = false) {
+  material.opacity = opacity * fade;
+  const transparent = keepTransparent || opacity * fade < 1;
+  if (material.transparent !== transparent) {
+    material.transparent = transparent;
+    material.needsUpdate = true;
+  }
+}
+
+/** Whether two skies are turned the same way. */
+function sameSky(a: Sky, b: Sky): boolean {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
 
 function clampSegments(n: number, min: number, max: number): number {
   return clamp(Math.round(n), min, max);
