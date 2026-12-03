@@ -7,8 +7,12 @@ import {
   LABEL_SECONDS,
   OUTRO_SECONDS,
   SUBTITLE_TEXT,
+  NO_FADES,
   introAt,
   introEndView,
+  introFades,
+  labelFade,
+  outroFades,
   introView,
   lookFrom,
   outroAt,
@@ -188,6 +192,39 @@ describe("the intro's subtitles", () => {
     expect(SUBTITLE_TEXT.nearbyStars).toContain(unbroken(formatKms(sunSpeedKms(LSR))));
     expect(SUBTITLE_TEXT.galaxy).toContain(unbroken(formatKms(sunSpeedKms(GALACTIC))));
     expect(SUBTITLE_TEXT.outerPlanets).toContain("165 years");
+  });
+});
+
+describe("what the intro fades", () => {
+  it("fades nothing outside it", () => {
+    expect(Object.values(NO_FADES).every((v) => v === 1)).toBe(true);
+    for (const kind of ["apex", "velocity", "body"] as const) {
+      for (const group of ["inner", "outer", null] as const) expect(labelFade(kind, group, NO_FADES)).toBe(1);
+    }
+  });
+
+  it("takes each fade from the timeline, and never shows the arrow's label during it", () => {
+    for (const t of STEPS) {
+      const f = introAt(t);
+      expect(introFades(f)).toEqual({ disc: f.discFade, axis: f.axisFade, labels: f.labels, apex: 0, inner: f.innerFade, outer: f.outerFade });
+    }
+  });
+
+  it("keeps the disc out and the axis in through the outro, bringing the arrow's label back with the others", () => {
+    const endRate = playbackRate(introEndView(INITIAL_VIEW));
+    for (let s = 0; s <= OUTRO_SECONDS; s += 0.05) {
+      const o = outroAt(s, endRate);
+      expect(outroFades(o)).toEqual({ disc: 0, axis: 1, labels: o.labels, apex: o.labels, inner: o.innerFade, outer: o.outerFade });
+    }
+  });
+
+  it("fades a planet's label with its group, the Sun's and Earth's with the labels alone, and velocity labels never", () => {
+    const fades = { ...NO_FADES, labels: 0.5, apex: 0.25, inner: 0.4, outer: 0.8 };
+    expect(labelFade("body", "inner", fades)).toBeCloseTo(0.2, 9);
+    expect(labelFade("body", "outer", fades)).toBeCloseTo(0.4, 9);
+    expect(labelFade("body", null, fades)).toBe(0.5);
+    expect(labelFade("apex", null, fades)).toBe(0.25);
+    expect(labelFade("velocity", null, fades)).toBe(1);
   });
 });
 

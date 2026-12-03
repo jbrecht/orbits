@@ -1,4 +1,4 @@
-import { PLANETS } from "./bodies";
+import { PLANETS, type PlanetGroup } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { sunSpeedKms } from "./physics";
 import { DEFAULT_ANGLES, type CameraAngles } from "./scene/OrbitCameraController";
@@ -324,6 +324,45 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
     labels: ease(between(seconds, [lastSecond, OUTRO_SECONDS])),
     showControls: seconds >= lastSecond,
   };
+}
+
+/** How much of each thing the intro fades shows, from 0 to 1. */
+export interface IntroFades {
+  /** The ecliptic's disc, and its circle on the sky. */
+  disc: number;
+  /** The Sun's axis and arrowhead. */
+  axis: number;
+  /** The body labels. */
+  labels: number;
+  /** The label at the arrow's tip. */
+  apex: number;
+  /** Each group of planets: their spheres, paths and labels. */
+  inner: number;
+  outer: number;
+}
+
+/** Outside the intro nothing is faded. */
+export const NO_FADES: Readonly<IntroFades> = { disc: 1, axis: 1, labels: 1, apex: 1, inner: 1, outer: 1 };
+
+/** What `frame` fades. The arrow's label never shows: the labels only show before the Sun moves, and the arrow only once it does. */
+export function introFades(frame: IntroFrame): IntroFades {
+  return { disc: frame.discFade, axis: frame.axisFade, labels: frame.labels, apex: 0, inner: frame.innerFade, outer: frame.outerFade };
+}
+
+/** What the outro fades: the Sun moves throughout, so the disc stays out and the axis in; the page's labels, the arrow's too, come back with the controls. */
+export function outroFades(frame: OutroFrame): IntroFades {
+  return { disc: 0, axis: 1, labels: frame.labels, apex: frame.labels, inner: frame.innerFade, outer: frame.outerFade };
+}
+
+/**
+ * How much a label shows under `fades`: the arrow's tip's by `apex`, a velocity
+ * arrow's always (the intro never draws them), a planet's by the labels' and
+ * its group's, and the Sun's, Earth's and the Moon's by the labels'.
+ */
+export function labelFade(kind: "apex" | "velocity" | "body", group: PlanetGroup | null, fades: Readonly<IntroFades>): number {
+  if (kind === "apex") return fades.apex;
+  if (kind === "velocity") return 1;
+  return group ? fades.labels * fades[group] : fades.labels;
 }
 
 /** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, the planets while they show. */

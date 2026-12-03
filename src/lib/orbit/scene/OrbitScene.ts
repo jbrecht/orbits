@@ -21,7 +21,22 @@ import {
 import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
-import { OUTRO_SECONDS, TRACK_MIN_YEARS, anglesFrom, cameraMove, introAt, introView, outroAt, outroView, type SubtitleId } from "../intro";
+import {
+  NO_FADES,
+  OUTRO_SECONDS,
+  TRACK_MIN_YEARS,
+  anglesFrom,
+  cameraMove,
+  introAt,
+  introFades,
+  introView,
+  labelFade,
+  outroAt,
+  outroFades,
+  outroView,
+  type IntroFades,
+  type SubtitleId,
+} from "../intro";
 import { tracedBounds, type Bounds } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
@@ -302,15 +317,12 @@ export class OrbitScene {
   /** Where `drawTrails` works out how much of each path to draw and its body's place, so it allocates nothing a path. */
   private readonly trailSpan: TrailSpan = { count: 0, partial: -1 };
   private readonly trailBody: Vec3 = [0, 0, 0];
-  /** How much each group of planets shows (the intro fades them in and out), and what that fades. */
-  private readonly groupFade: Record<PlanetGroup, number> = { inner: 1, outer: 1 };
+  /** How much of what the intro fades shows; nothing is faded outside it. */
+  private fades: Readonly<IntroFades> = NO_FADES;
+  /** What fading each group of planets fades. */
   private readonly groupFaded: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
   private groupPaths: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
   private readonly groupLabelSlots = new Map<LabelSlot, PlanetGroup>();
-  private readonly fades = { disc: 1, axis: 1 };
-  /** How much the body labels and the arrow's label show: the intro shows them for each shot's first seconds; 1 outside it. */
-  private labelFade = 1;
-  private apexFade = 1;
   /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
   private readonly earthOffset: Vec3 = [0, 0, 0];
   private readonly moonOffset: Vec3 = [0, 0, 0];
@@ -545,12 +557,7 @@ export class OrbitScene {
     this.intro = null;
     this.controls.stopFollowing();
     this.controls.setInputEnabled(true);
-    this.labelFade = 1;
-    this.apexFade = 1;
-    this.groupFade.inner = 1;
-    this.groupFade.outer = 1;
-    this.fades.disc = 1;
-    this.fades.axis = 1;
+    this.fades = NO_FADES;
     if (restoreCamera) this.phase = intro.restore.phase;
     this.applyView(this.pageView, this.pageView.skyFrame);
     this.applyFades();
@@ -611,26 +618,14 @@ export class OrbitScene {
       view = outroView(intro.base, o);
       ({ sky, look, phase, zoom } = o);
       track = false;
-      this.fades.disc = 0;
-      this.fades.axis = 1;
-      this.groupFade.outer = o.outerFade;
-      this.groupFade.inner = o.innerFade;
-      // The page's labels, the arrow's too, come back with the controls.
-      this.labelFade = o.labels;
-      this.apexFade = o.labels;
+      this.fades = outroFades(o);
       cue = { subtitle: null, choice: false, skyFrame: o.skyFrame, showControls: o.showControls };
     } else {
       intro.t += step;
       const f = introAt(intro.t);
       view = introView(intro.base, f);
       ({ sky, look, zoom, track, phase } = f);
-      this.fades.disc = f.discFade;
-      this.fades.axis = f.axisFade;
-      this.groupFade.outer = f.outerFade;
-      this.groupFade.inner = f.innerFade;
-      this.labelFade = f.labels;
-      // Never during the intro: labels only show before the Sun moves, and the arrow only once it does.
-      this.apexFade = 0;
+      this.fades = introFades(f);
       cue = { subtitle: f.subtitle, choice: f.choice, skyFrame: f.skyFrame, showControls: false };
     }
     this.applyView(view, sky);
@@ -696,8 +691,8 @@ export class OrbitScene {
     // Kept transparent while the intro plays, so their shaders compile as it starts rather than stalling a frame as they begin to fade.
     const fading = this.intro !== null;
     for (const g of ["inner", "outer"] as const) {
-      for (const faded of this.groupFaded[g]) setOpacity(faded, this.groupFade[g], fading);
-      for (const faded of this.groupPaths[g]) setOpacity(faded, this.groupFade[g], fading);
+      for (const faded of this.groupFaded[g]) setOpacity(faded, this.fades[g], fading);
+      for (const faded of this.groupPaths[g]) setOpacity(faded, this.fades[g], fading);
     }
   }
 
@@ -1107,7 +1102,7 @@ export class OrbitScene {
     const slot = this.apexSlot;
     if (!slot) return;
     const arrow = this.arrowOnScreen([this.arrowTipX, 0, 0], X_AXIS, this.arrowSize, this.arrowSize * ARROWHEAD_RADIUS);
-    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.apexFade > 0, this.obstacleRects);
+    this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.fades.apex > 0, this.obstacleRects);
   }
 
   /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun on screen to see which way it points. */
@@ -1212,10 +1207,8 @@ export class OrbitScene {
 
   /** How much the intro lets `slot` show: 1 outside it. */
   private labelFadeFor(slot: LabelSlot): number {
-    if (slot === this.apexSlot) return this.apexFade;
-    if (this.velocitySlotSet.has(slot)) return 1;
-    const group = this.groupLabelSlots.get(slot);
-    return group ? this.labelFade * this.groupFade[group] : this.labelFade;
+    const kind = slot === this.apexSlot ? "apex" : this.velocitySlotSet.has(slot) ? "velocity" : "body";
+    return labelFade(kind, this.groupLabelSlots.get(slot) ?? null, this.fades);
   }
 
   /** Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top. */
