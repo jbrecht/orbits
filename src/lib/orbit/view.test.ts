@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PITCH_RANGE } from "./constants";
-import { viewAtSpeed, viewOffered } from "./view";
+import { southCueShown, viewAtSpeed, viewOffered } from "./view";
 
 const MOVING = PITCH_RANGE.step;
 
@@ -30,5 +30,17 @@ describe("viewAtSpeed", () => {
   it("keeps no view at either", () => {
     expect(viewAtSpeed(null, 0)).toBeNull();
     expect(viewAtSpeed(null, MOVING)).toBeNull();
+  });
+});
+
+describe("southCueShown", () => {
+  it("dims the paths south of the ecliptic only with the Sun at rest", () => {
+    expect(southCueShown({ pitchAU: 0 }, false)).toBe(true);
+    expect(southCueShown({ pitchAU: MOVING }, false)).toBe(false);
+  });
+
+  it("never does in the intro, at rest or moving", () => {
+    expect(southCueShown({ pitchAU: 0 }, true)).toBe(false);
+    expect(southCueShown({ pitchAU: MOVING }, true)).toBe(false);
   });
 });

@@ -31,6 +31,15 @@ export function sunAtRest(pitchAU: number): boolean {
   return pitchAU === 0;
 }
 
+/**
+ * Whether each planet's path is drawn fainter south of the ecliptic: with the
+ * Sun at rest, but never in the intro, whose opening shows the orbits before
+ * anything can explain the cue.
+ */
+export function southCueShown(view: Pick<ViewState, "pitchAU">, inIntro: boolean): boolean {
+  return sunAtRest(view.pitchAU) && !inIntro;
+}
+
 /** Whether the Sun's velocity arrows are drawn: turned on in Settings, and only with the Sun at rest. */
 export function velocitiesShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): boolean {
   return view.showVelocities && sunAtRest(view.pitchAU);

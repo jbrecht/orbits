@@ -14,7 +14,16 @@ export interface PlanetConfig {
   pathWidthPx: number;
   color: number;
   emissive: number;
+  /** In place of `SOUTH_PATH_SHADE`, for a path whose colour is too dark to stay visible at it. */
+  southShade?: number;
 }
+
+/**
+ * How bright a path's stretch south of the ecliptic is drawn with the Sun at
+ * rest, against 1 north of it: its colour is multiplied by this, so Face-on
+ * shows which half of each orbit dips below the disc.
+ */
+export const SOUTH_PATH_SHADE = 0.45;
 
 export const PLANET_IDS = [
   "mercury",
@@ -39,7 +48,7 @@ export const PLANETS: readonly PlanetConfig[] = [
   { id: "jupiter", name: "Jupiter", symbol: "♃", group: "outer", periodYr: periodFromRate("jupiter"), sphereRadius: 0.46, pathWidthPx: 2.8, color: 0xfb923c, emissive: 0x9a3412 },
   { id: "saturn", name: "Saturn", symbol: "♄", group: "outer", periodYr: periodFromRate("saturn"), sphereRadius: 0.39, pathWidthPx: 2.6, color: 0xfcd34d, emissive: 0x92400e },
   { id: "uranus", name: "Uranus", symbol: "♅", group: "outer", periodYr: periodFromRate("uranus"), sphereRadius: 0.31, pathWidthPx: 2.4, color: 0x5eead4, emissive: 0x115e59 },
-  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.3, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
+  { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.3, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81, southShade: 0.6 },
 ];
 
 /** The Sun's sphere, Earth's and the Moon's, in world units: far larger than true scale against the orbits, or they'd be too small to see. */

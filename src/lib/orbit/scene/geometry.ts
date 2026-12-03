@@ -30,6 +30,8 @@ export function makeLine(points: THREE.Vector3[], color: number, opacity = 1, da
  * A solid line through `segments + 1` points of the curve, `widthPx` CSS
  * pixels wide however far it is from the camera. `resolution` is the canvas
  * size in CSS pixels; update it with `setLineResolution` when the canvas resizes.
+ * `shade`, when given, multiplies the colour at each point (0 to 1), blending
+ * along a segment whose ends differ.
  */
 export function makeCurveLine(
   curve: THREE.Curve<THREE.Vector3>,
@@ -38,13 +40,19 @@ export function makeCurveLine(
   widthPx: number,
   resolution: THREE.Vector2,
   opacity = 1,
+  shade?: (t: number) => number,
 ): Line2 {
   const points = curve.getPoints(segments);
   const positions = new Float32Array(points.length * 3);
   points.forEach((p, i) => p.toArray(positions, i * 3));
   const geo = new LineGeometry().setPositions(positions);
+  if (shade) {
+    const shades = new Float32Array(points.length * 3);
+    for (let i = 0; i <= segments; i++) shades.fill(shade(i / segments), i * 3, i * 3 + 3);
+    geo.setColors(shades);
+  }
   const transparent = opacity < 1;
-  const mat = new LineMaterial({ color, linewidth: widthPx, resolution, transparent, opacity });
+  const mat = new LineMaterial({ color, linewidth: widthPx, resolution, transparent, opacity, vertexColors: shade !== undefined });
   return new Line2(geo, mat);
 }
 

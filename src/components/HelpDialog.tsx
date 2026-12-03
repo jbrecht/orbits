@@ -276,14 +276,6 @@ export function HelpDialog({
                       along that line and the Moon and planets stay close to it. The line circles the whole sky, so from
                       some angles it’s off screen: drag to turn the view and it sweeps into sight.
                     </p>
-                    <p className="mt-1.5 text-slate-400">
-                      The other orbits are inclined a few degrees to the ecliptic. To see this, turn on Inner Planets and
-                      drag sideways from Face-on a quarter turn or a little more, slowing near the end, until the disc
-                      closes to a line along the one on the stars. Earth’s orbit lies flat along it, and Mars’s tilts away
-                      from it, as a slanted line or a thin loop depending on which way you turned; with Outer Planets on,
-                      so does Neptune’s. Mercury’s is inclined most, by 7°, but its orbit is too close to the Sun to see
-                      from there. Press Face-on to see the disc face-on again.
-                    </p>
                   </section>
 
                   <section>
@@ -337,6 +329,27 @@ export function HelpDialog({
                   </section>
 
                   <section>
+                    <h3 className="mb-1 font-semibold text-white">The Orbits’ Inclinations</h3>
+                    <p className="text-slate-400">
+                      Every orbit but Earth’s is inclined a few degrees to the ecliptic. In {heliocentric.label}, with
+                      Inner or Outer Planets on, each planet’s path is drawn fainter where it runs south of the ecliptic, on
+                      the far side of the disc as Face-on sees it. It switches between bright and faint at the two points
+                      where the orbit crosses Earth’s plane. The dimming shows which side, not how far: every inclination
+                      is only a few degrees. The fainter halves overlap, all taking in the same stretch, since the orbits
+                      tilt in roughly the same direction. Earth’s own path lies in the ecliptic, so it’s bright all the way
+                      round.
+                    </p>
+                    <p className="mt-1.5 text-slate-400">
+                      To see the inclinations themselves, turn on Inner Planets and drag sideways from Face-on a quarter
+                      turn or a little more, slowing near the end, until the disc closes to a line along the purple line
+                      on the stars. Earth’s orbit lies flat along it, and Mars’s tilts away from it, as a slanted line or a
+                      thin loop depending on which way you turned; with Outer Planets on, so does Neptune’s. Mercury’s is
+                      inclined most, by 7°, but its orbit is too close to the Sun to see from there. Press Face-on to see
+                      the disc face-on again.
+                    </p>
+                  </section>
+
+                  <section>
                     <h3 className="mb-1 font-semibold text-white">Reference Frames</h3>
                     <ul className="space-y-1.5 text-slate-400">
                       <li>
@@ -350,8 +363,8 @@ export function HelpDialog({
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
-                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, the ecliptic’s disc and no Moon
-                        path. The sky stays as the last moving frame left it. With the Sun’s velocity arrows shown, the dashed
+                        The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, the ecliptic’s disc, the other
+                        planets’ paths fainter south of it and no Moon path. The sky stays as the last moving frame left it. With the Sun’s velocity arrows shown, the dashed
                         line comes back, without the yellow arrow, running along that frame’s own colored arrow (see The Sun’s
                         Motions).
                       </li>
