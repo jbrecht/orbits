@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PITCH_RANGE } from "./constants";
-import { INITIAL_VIEW, sunLabelShown, viewAtSpeed, viewOffered } from "./view";
+import { viewAtSpeed, viewOffered } from "./view";
 
 const MOVING = PITCH_RANGE.step;
 
@@ -30,14 +30,5 @@ describe("viewAtSpeed", () => {
   it("keeps no view at either", () => {
     expect(viewAtSpeed(null, 0)).toBeNull();
     expect(viewAtSpeed(null, MOVING)).toBeNull();
-  });
-});
-
-describe("sunLabelShown", () => {
-  it("leaves the Sun's label out only beside the velocity arrows", () => {
-    expect(sunLabelShown({ pitchAU: 0, showVelocities: true })).toBe(false);
-    expect(sunLabelShown({ pitchAU: 0, showVelocities: false })).toBe(true);
-    // The arrows are drawn only at rest.
-    expect(sunLabelShown({ pitchAU: INITIAL_VIEW.pitchAU, showVelocities: true })).toBe(true);
   });
 });

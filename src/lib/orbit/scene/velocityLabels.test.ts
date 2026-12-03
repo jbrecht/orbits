@@ -29,7 +29,7 @@ import {
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
-import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunLabelShown, type ViewState } from "../view";
+import { INITIAL_VIEW, PRESETS, isPlanetVisible, type ViewState } from "../view";
 import { topPanels, viewInsets } from "../viewBand";
 import { OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
@@ -108,7 +108,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     if (s.z <= 1) boxes.push({ x: s.x, y: s.y, ...size, depth: s.z, priority, shown: true, faded: false });
   };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
-  if (sunLabelShown(view)) add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
+  add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
   add([x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
   if (view.showMoon) {
     const [mx, my, mz] = bodyOffset(orbits, "moon", years);
