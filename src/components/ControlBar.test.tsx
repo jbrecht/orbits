@@ -13,9 +13,11 @@ function renderBar({
   sceneAvailable = true,
   cameraView = "angled" as CameraView | null,
   view = {} as Partial<ViewState>,
+  velocitiesDrawn = undefined as { drawn: number; shown: number } | undefined,
 } = {}) {
   const props = {
     view: { ...INITIAL_VIEW, isPlaying, ...view },
+    velocitiesDrawn,
     sceneAvailable,
     onPreset: vi.fn(),
     onPitch: vi.fn(),
@@ -93,6 +95,58 @@ describe("ControlBar Settings", () => {
     fireEvent.click(settings());
     expect(arrowsButton().getAttribute("aria-pressed")).toBe("true");
     expect(note(arrowsButton())).toBe("On: shown in Heliocentric, with the Sun held still.");
+  });
+});
+
+describe("ControlBar's note on the velocity arrows", () => {
+  const atRest = { pitchAU: 0, preset: "heliocentric", showVelocities: true } as const;
+  const noteFor = (props: Parameters<typeof renderBar>[0]) => {
+    renderBar(props);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const button = within(document.querySelector("dialog")!).getByRole("button", { name: "Sun’s Velocity Arrows" });
+    return document.getElementById(button.getAttribute("aria-describedby")!)!.textContent;
+  };
+
+  it("says how many are drawn when the scene hides some, and what brings the rest back", () => {
+    expect(noteFor({ view: atRest, velocitiesDrawn: { drawn: 2, shown: 4 } })).toBe(
+      "2 of 4 drawn. The rest are too short on screen or have no room for their names: zoom in toward the Sun, or turn the view.",
+    );
+  });
+
+  it("says none are drawn when the scene hides them all, so the toggle doesn't look broken", () => {
+    expect(noteFor({ view: atRest, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
+      "None drawn here: each is too short on screen or has no room for its name. Zoom in toward the Sun, or turn the view.",
+    );
+  });
+
+  it("doesn't blame names with Symbols and Names both off, when only length hides an arrow", () => {
+    const view = { ...atRest, showSymbols: false, showNames: false };
+    expect(noteFor({ view, velocitiesDrawn: { drawn: 3, shown: 4 } })).toBe(
+      "3 of 4 drawn. The rest are too short on screen: zoom in toward the Sun, or turn the view.",
+    );
+    cleanup();
+    expect(noteFor({ view, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
+      "None drawn here: each is too short on screen. Zoom in toward the Sun, or turn the view.",
+    );
+  });
+
+  it("keeps its height whatever it says, so the toggles above don't move as the count changes", () => {
+    renderBar({ view: atRest });
+    expect(document.getElementById("velocities-note")!.className).toContain("min-h-12");
+  });
+
+  it.each([
+    ["all are drawn", { view: atRest, velocitiesDrawn: { drawn: 4, shown: 4 } }],
+    ["they're turned off, whatever the scene last reported", { view: { ...atRest, showVelocities: false }, velocitiesDrawn: { drawn: 0, shown: 4 } }],
+    ["the scene has reported none turned on yet", { view: atRest, velocitiesDrawn: { drawn: 0, shown: 0 } }],
+  ])("keeps its plain note when %s", (_, props) => {
+    expect(noteFor(props)).toBe("Show how fast the Sun really moves, and which way.");
+  });
+
+  it("keeps the moving Sun's note whatever the scene last reported", () => {
+    expect(noteFor({ view: { showVelocities: true }, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
+      "On: shown in Heliocentric, with the Sun held still.",
+    );
   });
 });
 

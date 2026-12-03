@@ -5,9 +5,13 @@ import type { VelocityArrow } from "./velocities";
 /**
  * A velocity arrow whose tip lands less than this far outside the Sun on
  * screen, in CSS pixels, isn't drawn, and nor is its label: seen end-on or from
- * far out, its head would read as an unlabelled body.
+ * far out, its head would read as an unlabelled body. One that passes is still
+ * drawn only while it's named (`velocityArrowShown`).
  */
 export const MIN_DRAWN_ARROW_PX = 12;
+/** How long a velocity arrow and its label take to fade out when hidden, and back in, in seconds. */
+export const ARROW_FADE_OUT_SECONDS = 0.15;
+export const ARROW_FADE_IN_SECONDS = 0.25;
 /** How far a velocity arrow's label keeps from the other arrows, the labels already placed and the obstacles it's given. */
 export const VELOCITY_CLEARANCE_PX = 4;
 /** How far a label keeps from its own arrowhead. */
@@ -128,6 +132,33 @@ export function velocityArrowOnScreen(arrow: VelocityArrow, headRadius: number, 
     drawn,
     labelled: drawn && t.z <= 1 && b.z <= 1 && k.z <= 1,
   };
+}
+
+/**
+ * Whether `a` is drawn: only while it's named, so no coloured line is left
+ * unexplained. `named` is whether its label shows this frame. It's drawn
+ * unnamed only where no label could name it: with labels off (`labelsOn`
+ * false), or with its head unseen, behind the camera, outside `view` (the
+ * canvas above the control bar) or under one of `panels`.
+ */
+export function velocityArrowShown(
+  a: VelocityArrowOnScreen,
+  named: boolean,
+  labelsOn: boolean,
+  view: ScreenRect,
+  panels: readonly ScreenRect[],
+): boolean {
+  if (!a.drawn) return false;
+  if (named || !labelsOn || !a.labelled) return true;
+  const x = (a.tip.x + a.base.x) / 2;
+  const y = (a.tip.y + a.base.y) / 2;
+  if (x < view.left || x > view.right || y < view.top || y > view.bottom) return true;
+  return panels.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom);
+}
+
+/** `opacity` a step of `dt` seconds nearer 1 when `shown`, or 0 when not. */
+export function fadeToward(opacity: number, shown: boolean, dt: number): number {
+  return shown ? Math.min(1, opacity + dt / ARROW_FADE_IN_SECONDS) : Math.max(0, opacity - dt / ARROW_FADE_OUT_SECONDS);
 }
 
 /** The arrow's direction on screen, a unit vector; straight up when it points at the camera. */
@@ -368,6 +399,9 @@ export interface VelocityLabelScene {
  * longest arrow first, each keeping clear of those already placed, so neighbours
  * stack rather than fade. A label with no clear spot is hidden, as is one whose
  * arrow isn't drawn, points behind the camera, or has its head under a body label or disc.
+ * An arrow whose label has no clear spot, or whose head is covered, goes with its label
+ * (`velocityArrowShown`), though it still counts as an obstacle here, so hiding one arrow
+ * never brings another back.
  * `labels[i]` is arrow `i`'s, and `holds[i]`, when given, what it carries between frames
  * (see `velocityLabelCentre`).
  */

@@ -72,8 +72,10 @@ import {
   VELOCITY_CLEARANCE_PX,
   grownBox,
   newHold,
+  fadeToward,
   placeVelocityLabels,
   velocityArrowOnScreen,
+  velocityArrowShown,
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
@@ -135,6 +137,8 @@ export interface SceneOverlays {
    * would put something under the ones at the top fills only the band below them.
    */
   obstacles?: readonly (HTMLElement | null)[];
+  /** Called when how many velocity arrows are drawn changes: `drawn` of the `shown` turned on (0 while they're off). */
+  onVelocitiesDrawn?: (drawn: number, shown: number) => void;
   /** Called when the user turns the camera away from the view a fit last set. */
   onOrbit?: () => void;
   /** Called as the intro moves to a new subtitle, shows the choice, or turns the sky to another frame. */
@@ -179,7 +183,7 @@ interface Trail extends TrailCut {
   drawnAt: number;
 }
 
-/** A material the intro fades, at its opacity when not faded. */
+/** A material the intro fades, or a velocity arrow's, at its opacity when not faded. */
 interface Faded {
   material: THREE.Material;
   opacity: number;
@@ -195,6 +199,8 @@ interface Fading {
 
 interface LabelSlot extends LabelBox {
   el: HTMLElement;
+  /** A velocity arrow's label: how much it shows, eased in and out with its arrow. */
+  ease?: number;
 }
 
 /** Opacity of a label that overlaps one that wins (see `fadeOverlappingLabels`). */
@@ -276,8 +282,17 @@ export class OrbitScene {
   private arrowSize = 0;
   /** The velocity arrows drawn, while shown (`velocitiesShown`); otherwise none. */
   private velocities: VelocityArrow[] = [];
-  /** Each velocity arrow's shaft and head, hidden while it's too short on screen to see which way it points. */
+  /** Each velocity arrow's shaft and head, hidden while it's too short on screen to see which way it points, or unnamed. */
   private velocityParts: THREE.Object3D[][] = [];
+  /** Their materials, which fade the arrow out and in. */
+  private velocityMaterials: Faded[][] = [];
+  /** How much of each velocity arrow shows, eased toward 1 while it's drawn and 0 while it's hidden. */
+  private velocityFade: number[] = [];
+  /** The velocity arrows and their labels go straight to shown or hidden this frame: they were rebuilt, or the view jumped. */
+  private velocityFadeSnap = true;
+  /** How many velocity arrows are drawn, of how many, as last told to `onVelocitiesDrawn`. */
+  private velocitiesDrawn = 0;
+  private velocitiesOf = 0;
   /** Each velocity arrow as it lands on screen this frame. */
   private velocitiesOnScreen: VelocityArrowOnScreen[] = [];
   /** The velocity arrows' indices, longest first: the order their labels are placed in. */
@@ -344,6 +359,9 @@ export class OrbitScene {
   private belowPanels = false;
   /** The `obstacles` overlays' boxes in the view, grown by `APEX_LABEL_MARGIN_PX`. */
   private obstacleRects: ScreenRect[] = [];
+  /** The same boxes as they are, and the view above the control bar: where an arrowhead can be seen. */
+  private panelRects: ScreenRect[] = [];
+  private readonly seenArea: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** Where labels kept inside the view may go: the view less the control bar, inset by `APEX_LABEL_MARGIN_PX`. */
   private readonly labelArea: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** The Sun's and Earth's spheres on screen, which fade the body labels over them that rank below their own. */
@@ -477,6 +495,7 @@ export class OrbitScene {
     for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
       if (!el) continue;
       this.velocitySlots[id] = addSlot(el, ARROW_LABEL_PRIORITY);
+      this.velocitySlots[id].ease = 0;
       this.velocitySlotSet.add(this.velocitySlots[id]);
     }
 
@@ -795,6 +814,11 @@ export class OrbitScene {
     }
     this.velocities = velocitiesShown(this.view) ? velocityArrows(this.orientation) : [];
     this.velocityParts = this.velocities.map((arrow) => this.addVelocityArrow(arrow));
+    this.velocityMaterials = this.velocityParts.map((parts) =>
+      parts.flatMap((part) => [(part as THREE.Mesh).material].flat().map((material) => ({ material, opacity: material.opacity }))),
+    );
+    this.velocityFade = this.velocities.map(() => 0);
+    this.velocityFadeSnap = true;
     this.velocityHolds = this.velocities.map(newHold);
     this.longestFirst = this.velocities.map((_, i) => i).sort((a, b) => this.velocities[b].length - this.velocities[a].length);
 
@@ -927,9 +951,11 @@ export class OrbitScene {
     const view = this.container.getBoundingClientRect();
     const m = APEX_LABEL_MARGIN_PX;
     this.obstacleRects = [];
+    this.panelRects = [];
     for (const el of this.overlays.obstacles ?? []) {
       const r = el?.getBoundingClientRect();
       if (!r || r.width === 0 || r.height === 0) continue;
+      this.panelRects.push({ left: r.left - view.left, top: r.top - view.top, right: r.right - view.left, bottom: r.bottom - view.top });
       this.obstacleRects.push({ left: r.left - view.left - m, top: r.top - view.top - m, right: r.right - view.left + m, bottom: r.bottom - view.top + m });
     }
     // The band below the panels starts the margin below them, so nothing drawn or labelled meets their edge.
@@ -939,6 +965,8 @@ export class OrbitScene {
     this.labelArea.top = m;
     this.labelArea.right = this.width - m;
     this.labelArea.bottom = this.height - this.insets.bottom - m;
+    this.seenArea.right = this.width;
+    this.seenArea.bottom = this.height - this.insets.bottom;
     this.applyViewOffset();
     this.renderer.setSize(this.width, this.height, false);
     this.lineResolution.set(this.width, this.height);
@@ -1017,7 +1045,7 @@ export class OrbitScene {
     this.placeApexLabel();
     this.projectVelocityArrows();
     this.placeVelocityLabels(dt);
-    this.applyLabels();
+    this.applyLabels(dt);
 
     this.render();
   };
@@ -1092,15 +1120,44 @@ export class OrbitScene {
     this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.fades.apex > 0, this.obstacleRects);
   }
 
-  /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun on screen to see which way it points. */
+  /** Projects the velocity arrows; `showVelocityArrows` then draws or hides each. */
   private projectVelocityArrows() {
     const project = (p: Vec3) => {
       const v = this.tempVec.set(...p).project(this.camera);
       return { x: (v.x * 0.5 + 0.5) * this.width, y: (-v.y * 0.5 + 0.5) * this.height, z: v.z };
     };
     this.velocitiesOnScreen = this.velocities.map((a) => velocityArrowOnScreen(a, a.headLength * ARROWHEAD_RADIUS, project, this.sunDisc));
-    for (let i = 0; i < this.velocitiesOnScreen.length; i++) {
-      for (const part of this.velocityParts[i]) part.visible = this.velocitiesOnScreen[i].drawn;
+  }
+
+  /**
+   * Draws each velocity arrow only while it's named (`velocityArrowShown`), once the labels
+   * are settled: one whose tip lands too near the Sun on screen to see which way it points,
+   * or whose label is hidden where its head can be seen, is hidden, shaft, head and label.
+   * Each fades out and back in with its label, except straight after a rebuild or a jump.
+   * Tells the page how many are drawn when that changes.
+   */
+  private showVelocityArrows(dt: number) {
+    const snap = this.velocityFadeSnap;
+    this.velocityFadeSnap = false;
+    const labelsOn = labelsVisible(this.view);
+    let drawn = 0;
+    for (let i = 0; i < this.velocities.length; i++) {
+      const slot = this.velocitySlots[this.velocities[i].id];
+      const named = slot !== undefined && slot.shown && !slot.faded;
+      const shown = velocityArrowShown(this.velocitiesOnScreen[i], named, labelsOn && slot !== undefined, this.seenArea, this.panelRects);
+      if (shown) drawn++;
+      const fade = snap ? (shown ? 1 : 0) : fadeToward(this.velocityFade[i], shown, dt);
+      this.velocityFade[i] = fade;
+      for (const part of this.velocityParts[i]) part.visible = fade > 0;
+      for (const m of this.velocityMaterials[i]) m.material.opacity = m.opacity * fade;
+      if (slot) slot.ease = snap ? (named ? 1 : 0) : fadeToward(slot.ease ?? 0, named, dt);
+    }
+    // A label whose arrow isn't among those drawn now (the arrows were turned off) goes at once.
+    if (this.velocities.length === 0) for (const slot of this.velocitySlotSet) slot.ease = 0;
+    if (drawn !== this.velocitiesDrawn || this.velocities.length !== this.velocitiesOf) {
+      this.velocitiesDrawn = drawn;
+      this.velocitiesOf = this.velocities.length;
+      this.overlays.onVelocitiesDrawn?.(drawn, this.velocities.length);
     }
   }
 
@@ -1118,7 +1175,10 @@ export class OrbitScene {
     const jumped = this.velocityLabelsJumped;
     this.velocityLabelsJumped = false;
     if (labels.length === 0) return;
-    if (jumped) for (const hold of this.velocityHolds) Object.assign(hold, newHold());
+    if (jumped) {
+      for (const hold of this.velocityHolds) Object.assign(hold, newHold());
+      this.velocityFadeSnap = true;
+    }
     const obstacles = [...this.obstacleRects];
     const covering: ScreenRect[] = [];
     for (const slot of Object.values(this.labelSlotById)) {
@@ -1198,11 +1258,15 @@ export class OrbitScene {
     return labelFade(kind, this.groupLabelSlots.get(slot) ?? null, this.fades);
   }
 
-  /** Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top. */
-  private applyLabels() {
+  /**
+   * Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top.
+   * A velocity arrow's label eases in and out with its arrow, a step of `dt` seconds a frame, staying where it was as it goes.
+   */
+  private applyLabels(dt: number) {
     // A label the intro has faded out mustn't fade the ones it would overlap.
     for (const slot of this.labelSlots) if (this.labelFadeFor(slot) === 0) slot.shown = false;
     fadeOverlappingLabels(this.labelSlots, undefined, this.fadingDiscs);
+    this.showVelocityArrows(dt);
     const count = this.labelSlots.length;
     for (let i = 0; i < count; i++) {
       const slot = this.labelSlots[i];
@@ -1210,7 +1274,7 @@ export class OrbitScene {
       // A velocity label is placed clear of the labels that would fade it, so one faded all the same is hidden.
       const shown = slot.shown && !(faded && this.velocitySlotSet.has(slot));
       const fade = this.labelFadeFor(slot);
-      el.style.opacity = !shown ? "0" : String((faded ? FADED_LABEL_OPACITY : 1) * fade);
+      el.style.opacity = slot.ease !== undefined ? String(slot.ease * fade) : !shown ? "0" : String((faded ? FADED_LABEL_OPACITY : 1) * fade);
       if (!shown) continue;
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;

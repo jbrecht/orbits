@@ -349,6 +349,19 @@ describe("the Sun's velocity arrows", () => {
     expectFitAfterUpdate("faceOn");
   });
 
+  it("say in Settings how many the scene draws, as it reports them", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
+    toggle("Settings");
+    toggle("Sun’s Velocity Arrows");
+    const note = () => document.getElementById(arrowsButton().getAttribute("aria-describedby")!)!.textContent;
+    expect(note()).toBe("Show how fast the Sun really moves, and which way.");
+    act(() => scene.overlays.onVelocitiesDrawn!(1, 4));
+    expect(note()).toMatch(/^1 of 4 drawn\./);
+    act(() => scene.overlays.onVelocitiesDrawn!(4, 4));
+    expect(note()).toBe("Show how fast the Sun really moves, and which way.");
+  });
+
   it("once the camera is turned, refit at its angle when turned on, and leave it alone when turned off", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Heliocentric" }));
