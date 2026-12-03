@@ -24,7 +24,6 @@ import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
 import {
   NO_FADES,
   OUTRO_SECONDS,
-  TRACK_MIN_YEARS,
   anglesFrom,
   cameraMove,
   introAt,
@@ -37,7 +36,6 @@ import {
   type IntroFades,
   type SubtitleId,
 } from "../intro";
-import { tracedBounds, type Bounds } from "../cameraFit";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
@@ -82,7 +80,6 @@ import {
 import {
   MAX_ZOOM_OUT,
   OrbitCameraController,
-  lerpPlacement,
   viewAngles,
   viewBounds,
   type CameraAngles,
@@ -90,6 +87,7 @@ import {
   type CameraView,
   type FitWindow,
 } from "./OrbitCameraController";
+import { fitFlipped, introGoal, type IntroGoal } from "./introCamera";
 import { SkyField } from "./SkyField";
 import { cutTrail, newTrailCut, type TrailCut } from "./trails";
 import {
@@ -164,9 +162,8 @@ interface IntroRun {
   /** The camera, fog and date as they were before, for a replay to give back. */
   restore: { camera: CameraState; belowPanels: boolean; fog: number; phase: number };
   cue: string;
-  /** Whether the last frame's two fits kept below the panels at the top, to tell when one leaps. */
-  innerBelow: boolean | null;
-  allBelow: boolean | null;
+  /** The last frame's camera goal, to tell when one of its fits leaps below the panels at the top, or out. */
+  goal: IntroGoal | null;
 }
 
 /** A body's path, drawn while the Sun moves only as far as its body has gone: `segments` evenly in time over `years`. */
@@ -529,7 +526,7 @@ export class OrbitScene {
       fog: this.fog.density,
       phase: this.phase,
     };
-    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "", innerBelow: null, allBelow: null };
+    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "", goal: null };
     this.controls.setInputEnabled(false);
     this.stepIntro(0, true);
     this.render();
@@ -647,41 +644,24 @@ export class OrbitScene {
   }
 
   /**
-   * Fits every planet from `angles`, faded or not (or, with `track`, only
-   * what's been traced so far), or, a share `1 − zoom` of the way, Earth and
-   * the inner planets alone, so the camera closes in on them and pulls back
-   * out as `zoom` falls and rises. Follows that fit over `dt`, gliding out the jump when what's
-   * framed changes at once (`move`; see `cameraMove`: a cut when playback starts
-   * the span over) or either fit moved below the panels at the top, or out of it.
+   * Follows the intro's camera goal (`introGoal`) over `dt`, gliding out the jump
+   * when what's framed changes at once (`move`; see `cameraMove`: a cut when
+   * playback starts the span over) or either fit moved below the panels at the top, or out of it.
    */
   private frameIntro(angles: CameraAngles, zoom: number, track: boolean, dt: number, snap: boolean, move: ReturnType<typeof cameraMove>) {
     const intro = this.intro!;
     const before = this.controls.placement();
-    const area = this.fitWindow();
-    const fit = (bounds: Bounds) => {
-      const { belowPanels } = this.controls.fitInWindow(bounds, area, angles);
-      return { placement: this.controls.placement(), belowPanels };
-    };
-    const bounds = (view: ViewState) =>
-      track ? tracedBounds(view, Math.max(this.phase, TRACK_MIN_YEARS), this.orientation) : viewBounds(view, "angled", this.orientation);
-    // Each fit keeps its planets while they fade, so the goal doesn't jump as a group goes. The inner
-    // planets' first: the last fit sets the far plane, and everything's reaches farther.
-    const inner = zoom < 1 ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: false })) : null;
-    const all = zoom > 0 || !inner ? fit(bounds({ ...this.view, showInnerPlanets: true, showOuterPlanets: true })) : inner;
-    const goal = inner ? lerpPlacement(inner.placement, all.placement, zoom) : all.placement;
-    const flipped =
-      (inner !== null && intro.innerBelow !== null && inner.belowPanels !== intro.innerBelow) ||
-      (intro.allBelow !== null && all.belowPanels !== intro.allBelow);
-    intro.innerBelow = inner?.belowPanels ?? null;
-    intro.allBelow = all.belowPanels;
-    this.belowPanels = (zoom < 0.5 && inner ? inner : all).belowPanels;
+    const goal = introGoal(this.controls, this.view, this.orientation, angles, zoom, track, this.phase, this.fitWindow());
+    const flipped = fitFlipped(intro.goal, goal);
+    intro.goal = goal;
+    this.belowPanels = goal.belowPanels;
     if (snap || move === "cut") {
       this.controls.stopFollowing();
-      this.controls.place(goal);
+      this.controls.place(goal.placement);
     } else {
-      this.controls.follow(goal, dt, move === "glide" || flipped ? before : undefined);
+      this.controls.follow(goal.placement, dt, move === "glide" || flipped ? before : undefined);
     }
-    this.thinFog(goal.radius);
+    this.thinFog(goal.placement.radius);
   }
 
   /** Dims what the intro fades: the ecliptic's disc and its circle on the sky, and the Sun's axis and arrowhead. */
