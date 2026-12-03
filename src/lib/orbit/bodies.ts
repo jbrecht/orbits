@@ -46,6 +46,13 @@ export const PLANETS: readonly PlanetConfig[] = [
 export const SUN_SPHERE_RADIUS = 0.4;
 export const EARTH_SPHERE_RADIUS = 0.23;
 export const MOON_SPHERE_RADIUS = 0.09;
+/** The Sun is never drawn smaller than this radius on screen, in CSS pixels, so it can be found from far out. */
+export const SUN_MIN_RADIUS_PX = 5;
+
+/** What to scale the Sun by when `SUN_SPHERE_RADIUS` would be `radiusPx` on screen: up to `SUN_MIN_RADIUS_PX`, and never down. */
+export function sunScale(radiusPx: number): number {
+  return radiusPx > 0 && radiusPx < SUN_MIN_RADIUS_PX ? SUN_MIN_RADIUS_PX / radiusPx : 1;
+}
 /** An arrowhead's base radius, as a share of its length. */
 export const ARROWHEAD_RADIUS = 0.45;
 /** The Sun's arrowhead may always be drawn this long on screen, as a share of the view's height. */

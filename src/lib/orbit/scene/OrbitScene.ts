@@ -13,6 +13,7 @@ import {
   SATURN_RINGS_OUTER,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
+  sunScale,
   type BodyId,
   type PlanetConfig,
   type PlanetGroup,
@@ -1023,9 +1024,12 @@ export class OrbitScene {
       this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
     }
 
-    this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
+    // Scaled up where it would be too small to find, its label moving out with it.
+    const sunGrowth = sunScale(SUN_SPHERE_RADIUS * this.pxPerUnitOnAxis(x));
+    this.sunGroup.scale.setScalar(sunGrowth);
+    this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
-    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS);
+    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS * sunGrowth);
     this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
     this.capArrowHead();
     this.placeApexLabel();
