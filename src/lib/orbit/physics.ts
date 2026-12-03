@@ -139,6 +139,23 @@ export function bodyOffset(orbits: SceneOrbits, body: "earth" | "moon" | PlanetC
   return out;
 }
 
+const earthAt: Vec3 = [0, 0, 0];
+
+/**
+ * Where a body is in the scene `years` into the span, with the Sun at
+ * `sunX(frame, years)` and the Moon beside Earth: the point its path passes
+ * through then, written into `out`.
+ */
+export function bodyPosition(orbits: SceneOrbits, frame: HelixFrame, body: "earth" | "moon" | PlanetConfig, years: number, out: Vec3 = [0, 0, 0]): Vec3 {
+  bodyOffset(orbits, body, years, out);
+  if (body === "moon") {
+    bodyOffset(orbits, "earth", years, earthAt);
+    for (let i = 0; i < 3; i++) out[i] += earthAt[i];
+  }
+  out[0] += sunX(frame, years);
+  return out;
+}
+
 function moonOffset(m: SceneMoon, years: number, out: Vec3): Vec3 {
   const node = m.node0 + m.nodeRate * years;
   const arg = m.lon0 + m.n * years - node;
@@ -238,15 +255,27 @@ export function carryPhase(phase: number, next: PhaseInputs): number {
  * drawn with playback at `phase`: while the Sun moves, `count` segments, up to
  * its body, the last of them (`partial`, or -1 when none is) cut short to end
  * where the body is, so the path trails behind it and never reaches ahead; at
- * rest, all of them, since each path is then a whole orbit.
+ * rest, all of them, since each path is then a whole orbit. Written into `out` when given.
  */
-export function trailEnd(phase: number, years: number, segments: number, atRest: boolean): { count: number; partial: number } {
-  if (atRest) return { count: segments, partial: -1 };
-  const at = (phase / years) * segments;
-  if (at <= 0) return { count: 0, partial: -1 };
-  if (at >= segments) return { count: segments, partial: -1 };
+export function trailEnd(
+  phase: number,
+  years: number,
+  segments: number,
+  atRest: boolean,
+  out: TrailSpan = { count: 0, partial: -1 },
+): TrailSpan {
+  const at = atRest ? segments : (phase / years) * segments;
   const whole = Math.floor(at);
-  return at - whole < 1e-9 ? { count: whole, partial: -1 } : { count: whole + 1, partial: whole };
+  const cut = at > 0 && at < segments && at - whole >= 1e-9;
+  out.count = at <= 0 ? 0 : Math.min(cut ? whole + 1 : whole, segments);
+  out.partial = cut ? whole : -1;
+  return out;
+}
+
+/** What `trailEnd` draws of a path: `count` segments, the last of them, `partial` (or -1 for none), cut short at the body. */
+export interface TrailSpan {
+  count: number;
+  partial: number;
 }
 
 /** How far the Sun's axis runs past each end of the helix, and its arrowhead's length. */

@@ -28,6 +28,7 @@ import {
   advancePlayback,
   axisExtension,
   bodyOffset,
+  bodyPosition,
   carryPhase,
   perihelionSpeedUp,
   playbackRate,
@@ -38,6 +39,7 @@ import {
   restAxisReach,
   sunX,
   trailEnd,
+  type TrailSpan,
 } from "../physics";
 import {
   formatDrawnDate,
@@ -73,6 +75,7 @@ import {
   type FitWindow,
 } from "./OrbitCameraController";
 import { SkyField } from "./SkyField";
+import { cutTrail, newTrailCut, type TrailCut } from "./trails";
 import {
   ParametricCurve,
   disposeTree,
@@ -151,16 +154,15 @@ interface IntroRun {
 }
 
 /** A body's path, drawn while the Sun moves only as far as its body has gone: `segments` evenly in time over `years`. */
-interface Trail {
+interface Trail extends TrailCut {
   geometry: InstancedBufferGeometry;
-  /** The segments' ends, six floats a segment: its start, then its end. */
+  /** The segments' ends, `SEGMENT_FLOATS` a segment. */
   buffer: InterleavedBuffer;
   segments: number;
   years: number;
   body: "earth" | "moon" | PlanetConfig;
-  /** The segment cut short to end at the body, and where it really ends; -1 while none is. */
-  cut: number;
-  readonly cutEnd: Vec3;
+  /** The phase it was last drawn at, so a still frame writes nothing. */
+  drawnAt: number;
 }
 
 /** A material the intro fades, at its opacity when not faded. */
@@ -296,8 +298,8 @@ export class OrbitScene {
   private fading: Fading[] = [];
   /** The paths, as last built, for `drawTrails`. */
   private trails: Trail[] = [];
-  /** Where `drawTrails` works out each body's place, so drawing trails doesn't allocate. */
-  private readonly trailEarth: Vec3 = [0, 0, 0];
+  /** Where `drawTrails` works out how much of each path to draw and its body's place, so it allocates nothing a path. */
+  private readonly trailSpan: TrailSpan = { count: 0, partial: -1 };
   private readonly trailBody: Vec3 = [0, 0, 0];
   /** How much each group of planets shows (the intro fades them in and out), and what that fades. */
   private readonly groupFade: Record<PlanetGroup, number> = { inner: 1, outer: 1 };
@@ -818,21 +820,12 @@ export class OrbitScene {
     }
     const orbits = this.orbits;
     const earthYears = pathYears(1);
-    const earthCurve = new ParametricCurve((t, target) => {
-      const yr = t * earthYears;
-      const [x, y, z] = bodyOffset(orbits, "earth", yr);
-      return target.set(sunX(frame, yr) + x, y, z);
-    });
+    const earthCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "earth", t * earthYears)));
     this.addPath(makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution), earthYears, "earth");
 
     // At rest the Moon's path never closes, so the Moon would leave it as playback runs on.
     if (showMoon && !atRest) {
-      const moonCurve = new ParametricCurve((t, target) => {
-        const yr = t * spanYears;
-        const [ex, ey, ez] = bodyOffset(orbits, "earth", yr);
-        const [mx, my, mz] = bodyOffset(orbits, "moon", yr);
-        return target.set(sunX(frame, yr) + ex + mx, ey + my, ez + mz);
-      });
+      const moonCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "moon", t * spanYears)));
       // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
       // finely than a plain coil needs, so the loops stay round (until the caps, at long spans).
       const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 48, 480, 16000);
@@ -842,11 +835,7 @@ export class OrbitScene {
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
       const years = pathYears(p.periodYr);
-      const curve = new ParametricCurve((t, target) => {
-        const yr = t * years;
-        const [x, y, z] = bodyOffset(orbits, p, yr);
-        return target.set(sunX(frame, yr) + x, y, z);
-      });
+      const curve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, p, t * years)));
       // Sampled evenly in time, so more finely for a body that speeds up more at perihelion (Mercury by half again).
       const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
       const path = makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85);
@@ -863,7 +852,7 @@ export class OrbitScene {
     const geometry = line.geometry as InstancedBufferGeometry;
     const start = geometry.getAttribute("instanceStart") as InterleavedBufferAttribute;
     // One instance a segment.
-    this.trails.push({ geometry, buffer: start.data, segments: start.count, years, body, cut: -1, cutEnd: [0, 0, 0] });
+    this.trails.push({ geometry, buffer: start.data, segments: start.count, years, body, drawnAt: NaN, ...newTrailCut() });
   }
 
   /**
@@ -876,46 +865,27 @@ export class OrbitScene {
   private drawTrails() {
     const view = this.view;
     const atRest = sunAtRest(view.pitchAU);
-    const x = sunX(helixFrame(view.pitchAU, view.spanYears), this.phase);
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    const span = this.trailSpan;
     for (const trail of this.trails) {
-      const { count, partial } = trailEnd(this.phase, trail.years, trail.segments, atRest);
-      trail.geometry.instanceCount = count;
-      const array = trail.buffer.array as Float32Array;
-      if (trail.cut >= 0 && trail.cut !== partial) {
-        array.set(trail.cutEnd, trail.cut * 6 + 3);
-        trail.buffer.addUpdateRange(trail.cut * 6 + 3, 3);
-        trail.buffer.needsUpdate = true;
-        trail.cut = -1;
+      trailEnd(this.phase, trail.years, trail.segments, atRest, span);
+      trail.geometry.instanceCount = span.count;
+      if ((span.partial < 0 && trail.cut < 0) || (span.partial === trail.cut && this.phase === trail.drawnAt)) continue;
+      trail.drawnAt = this.phase;
+      const at = span.partial < 0 ? this.trailBody : bodyPosition(this.orbits, frame, trail.body, this.phase, this.trailBody);
+      cutTrail(trail.buffer.array as Float32Array, trail, span.partial, at);
+      if (trail.from < 0) continue;
+      // One range a path, widened rather than added to: three.js clears them only once it uploads, which it skips while the path is off screen.
+      const pending = trail.buffer.updateRanges[0];
+      if (pending) {
+        const end = Math.max(pending.start + pending.count, trail.to);
+        pending.start = Math.min(pending.start, trail.from);
+        pending.count = end - pending.start;
+      } else {
+        trail.buffer.addUpdateRange(trail.from, trail.to - trail.from);
       }
-      if (partial < 0) continue;
-      if (trail.cut !== partial) {
-        const i = partial * 6 + 3;
-        trail.cutEnd[0] = array[i];
-        trail.cutEnd[1] = array[i + 1];
-        trail.cutEnd[2] = array[i + 2];
-        trail.cut = partial;
-      }
-      const at = this.trailBodyAt(trail.body, x);
-      array.set(at, partial * 6 + 3);
-      trail.buffer.addUpdateRange(partial * 6 + 3, 3);
       trail.buffer.needsUpdate = true;
     }
-  }
-
-  /** Where `body` is now, with the Sun at `x`: written to a reused array. */
-  private trailBodyAt(body: Trail["body"], x: number): Vec3 {
-    const out = this.trailBody;
-    if (body === "moon") {
-      const [ex, ey, ez] = bodyOffset(this.orbits, "earth", this.phase, this.trailEarth);
-      bodyOffset(this.orbits, "moon", this.phase, out);
-      out[0] += x + ex;
-      out[1] += ey;
-      out[2] += ez;
-      return out;
-    }
-    bodyOffset(this.orbits, body, this.phase, out);
-    out[0] += x;
-    return out;
   }
 
   private fadeWith(material: THREE.Material, by: Fading["by"]) {
