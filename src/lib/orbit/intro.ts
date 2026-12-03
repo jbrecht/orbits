@@ -66,6 +66,8 @@ export const INTRO_TIMES = {
   /** The outer planets' act: playback starts the span over, and they fade back in. */
   outer: 41,
   outerFadeIn: [41, 45],
+  /** Mercury, Venus and Mars fade out meanwhile, leaving Earth's helix among the outer planets'. */
+  innerFadeOut: [41, 45],
   /** The span grows to `INTRO_END_SPAN_YEARS`. */
   spanGrowth: [42, 61],
   /** The camera pulls back from the inner planets to take in every planet. */
@@ -97,6 +99,8 @@ const LABEL_FADE_SECONDS = 1;
 const LABEL_SHOTS = [0, INTRO_TIMES.turn[1]];
 /** The outro's share of the way to fading the outer planets out: the hand-over has only the inner planets. */
 const OUTRO_OUTER_FADE = [0, 3] as const;
+/** And to fading Mercury, Venus and Mars back in, as the hand-over has them. */
+const OUTRO_INNER_FADE = [OUTRO_SECONDS - 3, OUTRO_SECONDS] as const;
 /** The least the camera frames while it tracks the trail, in years, so it doesn't close in on the Sun at each restart. */
 export const TRACK_MIN_YEARS = INTRO_SPAN_YEARS;
 
@@ -108,6 +112,9 @@ export interface IntroFrame {
   showOuterPlanets: boolean;
   /** How much the outer planets show, from 0 to 1. */
   outerFade: number;
+  /** And Mercury, Venus and Mars: Earth shows throughout. */
+  showInnerPlanets: boolean;
+  innerFade: number;
   isPlaying: boolean;
   /** Which way the sky is turned: a frame, or a direction between them while the Sun turns. */
   sky: Sky;
@@ -139,11 +146,14 @@ export function introAt(time: number): IntroFrame {
   const moving = t >= T.move;
   const spanYears = t < T.outer ? INTRO_SPAN_YEARS : spanAt(t);
   const outerFade = t < T.outer ? 1 - ease(between(t, T.outerFadeOut)) : ease(between(t, T.outerFadeIn));
+  const innerFade = 1 - ease(between(t, T.innerFadeOut));
   return {
     pitchAU,
     spanYears,
     showOuterPlanets: outerFade > 0,
     outerFade,
+    showInnerPlanets: innerFade > 0,
+    innerFade,
     isPlaying: t >= T.play && t < T.choice,
     sky,
     skyFrame,
@@ -284,6 +294,8 @@ export interface OutroFrame {
   /** As in `IntroFrame`: the outer planets fade out, and the camera closes in on the inner ones. */
   showOuterPlanets: boolean;
   outerFade: number;
+  showInnerPlanets: boolean;
+  innerFade: number;
   zoom: number;
   /** The page's labels, which come back with the controls. */
   labels: number;
@@ -297,6 +309,7 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
   const { pitchAU, sky } = turningSun(GALACTIC_PITCH, LSR_PITCH, u);
   const lastSecond = OUTRO_SECONDS - 1;
   const outerFade = 1 - ease(between(seconds, OUTRO_OUTER_FADE));
+  const innerFade = ease(between(seconds, OUTRO_INNER_FADE));
   return {
     pitchAU,
     sky,
@@ -305,6 +318,8 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
     phase: Math.min(endRate * Math.min(seconds, OUTRO_SECONDS), INTRO_SPAN_YEARS * 0.99),
     showOuterPlanets: outerFade > 0,
     outerFade,
+    showInnerPlanets: innerFade > 0,
+    innerFade,
     zoom: 1 - u,
     labels: ease(between(seconds, [lastSecond, OUTRO_SECONDS])),
     showControls: seconds >= lastSecond,
@@ -312,25 +327,25 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
   };
 }
 
-/** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, the inner planets on, the outer ones while they show. */
-export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "spanYears" | "isPlaying" | "skyFrame" | "showOuterPlanets">): ViewState {
+/** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, the planets while they show. */
+export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "spanYears" | "isPlaying" | "skyFrame" | "showOuterPlanets" | "showInnerPlanets">): ViewState {
   return {
     ...base,
     pitchAU: frame.pitchAU,
     spanYears: frame.spanYears,
     showOuterPlanets: frame.showOuterPlanets,
+    showInnerPlanets: frame.showInnerPlanets,
     isPlaying: frame.isPlaying,
     skyFrame: frame.skyFrame,
     preset: null,
     showMoon: false,
-    showInnerPlanets: true,
     showVelocities: false,
   };
 }
 
 /** The view the outro draws `seconds` in, for the page's view `base`: at its end, the view `introEndView` hands over, so the scene needn't rebuild the paths then. */
 export function outroView(base: ViewState, o: OutroFrame): ViewState {
-  return introView(base, { pitchAU: o.pitchAU, spanYears: INTRO_SPAN_YEARS, isPlaying: true, skyFrame: o.skyFrame, showOuterPlanets: o.showOuterPlanets });
+  return introView(base, { pitchAU: o.pitchAU, spanYears: INTRO_SPAN_YEARS, isPlaying: true, skyFrame: o.skyFrame, showOuterPlanets: o.showOuterPlanets, showInnerPlanets: o.showInnerPlanets });
 }
 
 /** The view a first visit's intro hands over on Start exploring or Skip: back at nearby stars, with Earth and the inner planets over 2 years. */

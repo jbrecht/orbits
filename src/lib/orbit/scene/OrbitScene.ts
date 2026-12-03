@@ -15,6 +15,7 @@ import {
   SUN_LABEL_DROP,
   type BodyId,
   type PlanetConfig,
+  type PlanetGroup,
 } from "../bodies";
 import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
@@ -298,11 +299,11 @@ export class OrbitScene {
   /** Where `drawTrails` works out each body's place, so drawing trails doesn't allocate. */
   private readonly trailEarth: Vec3 = [0, 0, 0];
   private readonly trailBody: Vec3 = [0, 0, 0];
-  /** How much the outer planets show (the intro fades them while it closes in on the inner ones), and what that fades. */
-  private outerFade = 1;
-  private readonly outerFaded: Faded[] = [];
-  private outerPaths: Faded[] = [];
-  private readonly outerLabelSlots = new Set<LabelSlot>();
+  /** How much each group of planets shows (the intro fades them in and out), and what that fades. */
+  private readonly groupFade: Record<PlanetGroup, number> = { inner: 1, outer: 1 };
+  private readonly groupFaded: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
+  private groupPaths: Record<PlanetGroup, Faded[]> = { inner: [], outer: [] };
+  private readonly groupLabelSlots = new Map<LabelSlot, PlanetGroup>();
   private readonly fades = { disc: 1, axis: 1 };
   /** How much the body labels and the arrow's label show: the intro shows them for each shot's first seconds; 1 outside it. */
   private labelFade = 1;
@@ -417,13 +418,13 @@ export class OrbitScene {
 
     this.planets = PLANETS.map((config) => this.createPlanet(config));
     for (const { config, group, tether } of this.planets) {
-      if (config.group !== "outer") continue;
+      const faded = this.groupFaded[config.group];
       group.traverse((obj) => {
         const material = (obj as THREE.Mesh).material as THREE.Material | undefined;
-        if (material) this.outerFaded.push({ material, opacity: material.opacity });
+        if (material) faded.push({ material, opacity: material.opacity });
       });
       const material = tether.material as THREE.Material;
-      this.outerFaded.push({ material, opacity: material.opacity });
+      faded.push({ material, opacity: material.opacity });
     }
 
     this.earthTether = makeTether(
@@ -454,7 +455,7 @@ export class OrbitScene {
     }
     for (const p of PLANETS) {
       const slot = this.labelSlotById[p.id];
-      if (slot && p.group === "outer") this.outerLabelSlots.add(slot);
+      if (slot) this.groupLabelSlots.set(slot, p.group);
     }
     if (overlays.apexLabel) this.apexSlot = addSlot(overlays.apexLabel, ARROW_LABEL_PRIORITY);
     for (const [id, el] of Object.entries(overlays.velocityLabels ?? {}) as [VelocityId, HTMLElement | null][]) {
@@ -543,7 +544,8 @@ export class OrbitScene {
     this.controls.setInputEnabled(true);
     this.labelFade = 1;
     this.apexFade = 1;
-    this.outerFade = 1;
+    this.groupFade.inner = 1;
+    this.groupFade.outer = 1;
     this.fades.disc = 1;
     this.fades.axis = 1;
     if (restoreCamera) this.phase = intro.restore.phase;
@@ -607,7 +609,8 @@ export class OrbitScene {
       track = false;
       this.fades.disc = 0;
       this.fades.axis = 1;
-      this.outerFade = o.outerFade;
+      this.groupFade.outer = o.outerFade;
+      this.groupFade.inner = o.innerFade;
       // The page's labels, the arrow's too, come back with the controls.
       this.labelFade = o.labels;
       this.apexFade = o.labels;
@@ -619,7 +622,8 @@ export class OrbitScene {
       ({ sky, look, zoom, track, phase } = f);
       this.fades.disc = f.discFade;
       this.fades.axis = f.axisFade;
-      this.outerFade = f.outerFade;
+      this.groupFade.outer = f.outerFade;
+      this.groupFade.inner = f.innerFade;
       this.labelFade = f.labels;
       // Never during the intro: labels only show before the Sun moves, and the arrow only once it does.
       this.apexFade = 0;
@@ -686,8 +690,10 @@ export class OrbitScene {
     this.sky.fadeEcliptic(this.fades.disc);
     // Kept transparent while the intro plays, so their shaders compile as it starts rather than stalling a frame as they begin to fade.
     const fading = this.intro !== null;
-    for (const faded of this.outerFaded) setOpacity(faded, this.outerFade, fading);
-    for (const faded of this.outerPaths) setOpacity(faded, this.outerFade, fading);
+    for (const g of ["inner", "outer"] as const) {
+      for (const faded of this.groupFaded[g]) setOpacity(faded, this.groupFade[g], fading);
+      for (const faded of this.groupPaths[g]) setOpacity(faded, this.groupFade[g], fading);
+    }
   }
 
   dispose() {
@@ -762,7 +768,7 @@ export class OrbitScene {
     this.helixGroup.clear();
     this.fading = [];
     this.trails = [];
-    this.outerPaths = [];
+    this.groupPaths = { inner: [], outer: [] };
 
     const { spanYears, showMoon } = this.view;
     const atRest = sunAtRest(this.view.pitchAU);
@@ -845,7 +851,7 @@ export class OrbitScene {
       const segments = clampSegments((years / p.periodYr) * 72 * perihelionSpeedUp(ELEMENTS[p.id].at2000[1]), 200, 12000);
       const path = makeCurveLine(curve, segments, p.color, p.pathWidthPx, this.lineResolution, 0.85);
       this.addPath(path, years, p);
-      if (p.group === "outer") this.outerPaths.push({ material: path.material, opacity: path.material.opacity });
+      this.groupPaths[p.group].push({ material: path.material, opacity: path.material.opacity });
     }
     this.applyFades();
     this.drawTrails();
@@ -1232,7 +1238,8 @@ export class OrbitScene {
   private labelFadeFor(slot: LabelSlot): number {
     if (slot === this.apexSlot) return this.apexFade;
     if (this.velocitySlotSet.has(slot)) return 1;
-    return this.outerLabelSlots.has(slot) ? this.labelFade * this.outerFade : this.labelFade;
+    const group = this.groupLabelSlots.get(slot);
+    return group ? this.labelFade * this.groupFade[group] : this.labelFade;
   }
 
   /** Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top. */
