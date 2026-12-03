@@ -83,7 +83,7 @@ describe.each(WINDOWS)("the Angled view, in a $width × $height window", (window
     return Array.from({ length: Math.ceil(2 / perFrame) }, (_, i) => earthShowing(view, window, i * perFrame));
   };
 
-  it("never has Earth wholly behind the Sun, though it passes behind its edge", () => {
+  it("never has Earth wholly behind the Sun", () => {
     const frames = [
       ...openingFrames(preset("lsr")),
       ...playback(preset("heliocentric"), WEEKLY[0]),
@@ -92,9 +92,6 @@ describe.each(WINDOWS)("the Angled view, in a $width × $height window", (window
       ...playback(preset("heliocentric", { showVelocities: true }), WEEKLY[0]),
       ...playback(preset("heliocentric", { skyFrame: "galactic", showVelocities: true }), WEEKLY[0]),
     ];
-    const least = Math.min(...frames);
-    // At its most hidden, about 37% of Earth's width still shows.
-    expect(least).toBeGreaterThan(0.3);
-    expect(least).toBeLessThan(1);
+    expect(Math.min(...frames)).toBeGreaterThan(0.3);
   });
 });

@@ -63,18 +63,18 @@ describe("fadeOverlappingLabels", () => {
 });
 
 describe("fadeOverlappingLabels with discs", () => {
-  const glow = { x: 100, y: 100, r: 10, priority: 1 };
+  const disc = { x: 100, y: 100, r: 10, priority: 1 };
 
   it("fades a body's label over a disc that outranks it", () => {
     const planet = box(100, 85, 0.5);
-    fadeOverlappingLabels([planet], 2, [glow]);
+    fadeOverlappingLabels([planet], 2, [disc]);
     expect(planet.faded).toBe(true);
   });
 
   it("tests the disc as a circle, not its bounding box", () => {
     // The label's corner sits in the disc's bounding box's corner, clear of the circle.
     const planet = { ...box(100 + 9 + 30, 100 - 9 - 10, 0.5) };
-    fadeOverlappingLabels([planet], 2, [glow]);
+    fadeOverlappingLabels([planet], 2, [disc]);
     expect(planet.faded).toBe(false);
   });
 
@@ -82,13 +82,13 @@ describe("fadeOverlappingLabels with discs", () => {
     const sun = { ...box(100, 100, 0.5), priority: 1 };
     const earth = { ...box(300, 100, 0.5), priority: 2 };
     const arrow = { ...box(500, 100, 0.5), priority: -1 };
-    fadeOverlappingLabels([sun, earth, arrow], 2, [glow, { ...glow, x: 300 }, { ...glow, x: 500 }]);
+    fadeOverlappingLabels([sun, earth, arrow], 2, [disc, { ...disc, x: 300 }, { ...disc, x: 500 }]);
     expect([sun.faded, earth.faded, arrow.faded]).toEqual([false, false, false]);
   });
 
   it("ignores a disc that isn't on screen", () => {
     const planet = box(100, 100, 0.5);
-    fadeOverlappingLabels([planet], 2, [{ ...glow, r: 0 }]);
+    fadeOverlappingLabels([planet], 2, [{ ...disc, r: 0 }]);
     expect(planet.faded).toBe(false);
   });
 });

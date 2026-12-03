@@ -291,7 +291,7 @@ describe("orbits", () => {
     });
   }
 
-  it("keeps Earth's moving ring on Earth's orbit, centred where the orbit is", () => {
+  it("centres Earth's orbit where its centre says, off the Sun", () => {
     const orbits = orbitsIn("lsr");
     for (let i = 0; i < 24; i++) {
       const o = bodyOffset(orbits, "earth", i / 24);

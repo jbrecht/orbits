@@ -1,18 +1,17 @@
 import {
   ARROWHEAD_RADIUS,
-  EARTH_GLOW_RADIUS,
+  EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  EARTH_RING_HALF_WIDTH,
   MOON_LABEL_LIFT,
   MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
-  SUN_GLOW_RADIUS,
+  SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   planetReach,
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { MOON_PERIOD_YR, RADIUS_UNITS } from "./constants";
+import { MOON_PERIOD_YR } from "./constants";
 import { orbitsAt } from "./ephemeris";
 import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sceneOrbits, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
@@ -21,8 +20,7 @@ import { isPlanetVisible, sunAtRest, velocitiesShown, type ViewState } from "./v
 
 export interface DrawnPoint {
   /**
-   * What the point is on: a body's path ("sun" for the Sun's sphere), "ring" for
-   * the ring of Earth's orbit around where the Sun is, "disc" for the edge of the
+   * What the point is on: a body's path ("sun" for the Sun's sphere), "disc" for the edge of the
    * ecliptic's disc (with the Sun at rest), "arrow" for a velocity arrow's head,
    * or "label" for a label's anchor.
    */
@@ -40,8 +38,7 @@ const ACROSS_SPAN = 2000;
 /**
  * Points along everything the view draws away from the axis: each path with the
  * sphere that rides on it and its label's anchor, the Moon and its label all
- * round Earth, the Sun's sphere and label, and the ring of Earth's orbit at
- * every moment of playback, or with the Sun at rest the ecliptic's disc, the
+ * round Earth, the Sun's sphere and label, and with the Sun at rest the ecliptic's disc, the
  * velocity arrows' heads and the room past each tip for its label. Test-only.
  *
  * Each body is sampled finely over its first and last orbits, where its path
@@ -66,7 +63,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
 
   for (const years of [0, atRest ? 0 : view.spanYears]) {
     const x = sunX(frame, years);
-    points.push({ orbit: "sun", p: [x, 0, 0], pad: SUN_GLOW_RADIUS }, { orbit: "label", p: [x, -SUN_LABEL_DROP, 0], pad: 0 });
+    points.push({ orbit: "sun", p: [x, 0, 0], pad: SUN_SPHERE_RADIUS }, { orbit: "label", p: [x, -SUN_LABEL_DROP, 0], pad: 0 });
   }
 
   const orbits = sceneOrbits(plane, orbitsAt(view.epoch));
@@ -74,7 +71,7 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     const earth = bodyOffset(orbits, "earth", years);
     earth[0] += sunX(frame, years);
     points.push(
-      { orbit: "earth", p: earth, pad: EARTH_GLOW_RADIUS },
+      { orbit: "earth", p: earth, pad: EARTH_SPHERE_RADIUS },
       { orbit: "label", p: [earth[0], earth[1] + EARTH_LABEL_LIFT, earth[2]], pad: 0 },
     );
     // The Moon goes round 13 times a year, too fast to sample by time, so it's tried all round Earth.
@@ -116,15 +113,6 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
     for (let i = 0; i < 360; i++) {
       const o = orbitOffset(plane, radius, i / 360, 1);
       points.push({ orbit: "disc", p: [frame.xStart + o[0], o[1], o[2]], pad: 0 });
-    }
-  } else {
-    const c = orbits.earth.centre;
-    for (let t = 0; t <= 40; t++) {
-      const x = sunX(frame, (t / 40) * view.spanYears);
-      for (let i = 0; i < 360; i++) {
-        const o = orbitOffset(plane, RADIUS_UNITS, i / 360, 1);
-        points.push({ orbit: "ring", p: [x + c[0] + o[0], c[1] + o[1], c[2] + o[2]], pad: EARTH_RING_HALF_WIDTH });
-      }
     }
   }
   return points;

@@ -3,23 +3,20 @@ import type { InstancedBufferGeometry, InterleavedBuffer, InterleavedBufferAttri
 import {
   ARROWHEAD_RADIUS,
   arrowHeadScale,
-  EARTH_GLOW_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  EARTH_RING_HALF_WIDTH,
   JUPITER_BAND_OUTER,
   MOON_LABEL_LIFT,
   MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
   SATURN_RINGS_OUTER,
-  SUN_GLOW_RADIUS,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   type BodyId,
   type PlanetConfig,
 } from "../bodies";
-import { MOON_PERIOD_YR, RADIUS_UNITS } from "../constants";
+import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { ELEMENTS, orbitsAt, type Orbits } from "../ephemeris";
 import { TRACK_MIN_YEARS, anglesFrom, cameraMove, introAt, introView, outroAt, outroView, type SubtitleId } from "../intro";
@@ -253,7 +250,7 @@ export class OrbitScene {
   private arrowHead: THREE.Mesh | null = null;
   private arrowCentreX = 0;
   private arrowFullSize = 0;
-  /** Where the Sun's path starts and ends on the x axis, for the glow `capArrowHead` measures. */
+  /** Where the Sun's path starts and ends on the x axis, for the Sun `capArrowHead` measures. */
   private sunPathStartX = 0;
   private sunPathEndX = 0;
   /** Where the arrowhead's point is on the x axis, and its length, as drawn this frame. */
@@ -279,7 +276,6 @@ export class OrbitScene {
   private readonly moonGroup = new THREE.Group();
   private readonly moonTether: THREE.Line;
   private readonly earthTether: THREE.Line;
-  private readonly movingPlaneRing: THREE.Mesh;
   private readonly planets: PlanetObjects[];
   private readonly sky = new SkyField();
 
@@ -333,7 +329,7 @@ export class OrbitScene {
   private obstacleRects: ScreenRect[] = [];
   /** Where labels kept inside the view may go: the view less the control bar, inset by `APEX_LABEL_MARGIN_PX`. */
   private readonly labelArea: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
-  /** The Sun's and Earth's glows on screen, which fade the body labels over them that rank below their own. */
+  /** The Sun's and Earth's spheres on screen, which fade the body labels over them that rank below their own. */
   private readonly sunDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: SUN_LABEL_PRIORITY };
   private readonly earthDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: EARTH_LABEL_PRIORITY };
   private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
@@ -385,7 +381,7 @@ export class OrbitScene {
 
     this.sunGroup.add(
       new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
-      makeSunMask(SUN_GLOW_RADIUS),
+      makeSunMask(SUN_SPHERE_RADIUS),
     );
     this.scene.add(this.sunGroup);
 
@@ -435,13 +431,6 @@ export class OrbitScene {
     );
     this.scene.add(this.earthTether);
 
-    // Earth's orbit around where the Sun is now, in the tilted orbital plane.
-    this.movingPlaneRing = new THREE.Mesh(
-      new THREE.RingGeometry(RADIUS_UNITS - EARTH_RING_HALF_WIDTH, RADIUS_UNITS + EARTH_RING_HALF_WIDTH, 64),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }),
-    );
-    this.orientRing();
-    this.scene.add(this.movingPlaneRing);
 
     // Label sizes change only with their text, so they're measured on change, not every frame.
     const slotByElement = new Map<Element, LabelSlot>();
@@ -505,12 +494,11 @@ export class OrbitScene {
     if (helixInputsChanged(prev, next) || turned) this.rebuildHelix();
   }
 
-  /** Turns the sky, the ecliptic and Earth's moving ring so the Sun heads toward `sky`. */
+  /** Turns the sky and the ecliptic so the Sun heads toward `sky`. */
   private orient(sky: Sky) {
     this.orientation = sky;
     this.sky.setFrame(sky);
     this.plane = orbitalPlane(sky);
-    this.orientRing();
   }
 
   /**
@@ -727,11 +715,6 @@ export class OrbitScene {
     }
   }
 
-  /** Turns the ring (a RingGeometry, which lies across +z) into the orbital plane. */
-  private orientRing() {
-    this.movingPlaneRing.quaternion.setFromUnitVectors(Z_AXIS, this.tempVec.set(...this.plane.normal));
-  }
-
   private createPlanet(config: PlanetConfig): PlanetObjects {
     const group = new THREE.Group();
     group.add(
@@ -787,8 +770,6 @@ export class OrbitScene {
     const xEnd = frame.xStart + frame.totalLength;
     // At rest playback runs on past the span, so each path is one full orbit for its body to stay on.
     const pathYears = (periodYr: number) => (atRest ? periodYr : spanYears);
-    // It would sit on Earth's path.
-    this.movingPlaneRing.visible = !atRest;
     this.sky.showFor(this.view);
 
     // The Sun's straight-line path, and its arrow while it moves; at rest the path only beside the velocity arrows.
@@ -935,7 +916,7 @@ export class OrbitScene {
     this.fading.push({ material, opacity: material.opacity, by });
   }
 
-  /** A shaft from the Sun's glow to the head, and the head; drawn after the glow and the axis, so neither covers it. */
+  /** A shaft from the Sun to the head, and the head; drawn after the Sun and the axis, so neither covers it. */
   private addVelocityArrow({ start, tip, dir, headLength, color }: VelocityArrow): THREE.Object3D[] {
     const base = new THREE.Vector3(...tip).addScaledVector(new THREE.Vector3(...dir), -headLength);
     const from = new THREE.Vector3(...start);
@@ -1034,9 +1015,6 @@ export class OrbitScene {
     this.sunGroup.position.set(x, 0, 0);
     this.sunLight.position.set(x, 0, 0);
     this.earthGroup.position.set(earthX, ey, ez);
-    // Earth's orbit is centred off the Sun, toward aphelion.
-    const ringCentre = orbits.earth.centre;
-    this.movingPlaneRing.position.set(x + ringCentre[0], ringCentre[1], ringCentre[2]);
     setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
     this.moonGroup.visible = view.showMoon;
@@ -1069,8 +1047,8 @@ export class OrbitScene {
 
     this.placeLabel("sun", x, -SUN_LABEL_DROP, 0);
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
-    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_GLOW_RADIUS);
-    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_GLOW_RADIUS);
+    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS);
+    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
     this.capArrowHead();
     this.placeApexLabel();
     this.projectVelocityArrows();
@@ -1111,11 +1089,11 @@ export class OrbitScene {
   private capArrowHead() {
     let scale = 1;
     if (this.arrowHead) {
-      // The Sun's glow where it's smallest along the path, at one end or the other, so the cap holds still through playback.
+      // The Sun where it's smallest along the path, at one end or the other, so the cap holds still through playback.
       const fromStart = this.pxPerUnitOnAxis(this.sunPathStartX);
       const fromEnd = this.pxPerUnitOnAxis(this.sunPathEndX);
-      const glowPx = 2 * SUN_GLOW_RADIUS * (fromStart > 0 && fromEnd > 0 ? Math.min(fromStart, fromEnd) : Math.max(fromStart, fromEnd));
-      scale = arrowHeadScale(this.arrowFullSize * this.pxPerUnitOnAxis(this.arrowCentreX), this.height, glowPx);
+      const sunPx = 2 * SUN_SPHERE_RADIUS * (fromStart > 0 && fromEnd > 0 ? Math.min(fromStart, fromEnd) : Math.max(fromStart, fromEnd));
+      scale = arrowHeadScale(this.arrowFullSize * this.pxPerUnitOnAxis(this.arrowCentreX), this.height, sunPx);
       this.arrowHead.scale.setScalar(scale);
     }
     this.arrowSize = this.arrowFullSize * scale;
@@ -1150,7 +1128,7 @@ export class OrbitScene {
     this.placeArrowLabel(slot, arrow, !sunAtRest(this.view.pitchAU) && this.apexFade > 0, this.obstacleRects);
   }
 
-  /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun's glow on screen to see which way it points. */
+  /** Projects the velocity arrows, and hides each one whose tip lands too near the Sun on screen to see which way it points. */
   private projectVelocityArrows() {
     const project = (p: Vec3) => {
       const v = this.tempVec.set(...p).project(this.camera);
@@ -1164,7 +1142,7 @@ export class OrbitScene {
 
   /**
    * Places each velocity arrow's label by its own head (see `placeVelocityLabels`),
-   * clear of the panels, the body labels shown, the Sun's and Earth's glows and
+   * clear of the panels, the body labels shown, the Sun's and Earth's spheres and
    * the other arrows, holding a spot during playback. A label
    * with no clear spot is hidden rather than faded. After a fit, or a new Sun
    * speed, sky or date, each starts afresh.
@@ -1257,7 +1235,7 @@ export class OrbitScene {
     return this.outerLabelSlots.has(slot) ? this.labelFade * this.outerFade : this.labelFade;
   }
 
-  /** Fades labels that overlap a winning one, or a glow that outranks them, and stacks the winners on top. */
+  /** Fades labels that overlap a winning one, or a body that outranks them, and stacks the winners on top. */
   private applyLabels() {
     // A label the intro has faded out mustn't fade the ones it would overlap.
     for (const slot of this.labelSlots) if (this.labelFadeFor(slot) === 0) slot.shown = false;
@@ -1279,7 +1257,6 @@ export class OrbitScene {
 }
 
 const X_AXIS: Vec3 = [1, 0, 0];
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 /**
  * Fades a material to `fade` of its usual opacity, keeping it transparent with

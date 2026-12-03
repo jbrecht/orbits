@@ -127,7 +127,7 @@ export const ECLIPTIC_LINE_OPACITY = 0.35;
 
 /**
  * Stencil bits, one per use, so they don't interfere: where `makeSunMask` marks
- * the Sun's glow, and where the ecliptic's circle on the sky has already drawn this frame.
+ * the Sun, and where the ecliptic's circle on the sky has already drawn this frame.
  */
 const SUN_STENCIL = 1;
 export const SKY_LINE_STENCIL = 2;
@@ -148,8 +148,8 @@ export function drawOnce(line: Line2, bit: number) {
 }
 
 /**
- * An invisible sphere that marks the Sun's glow in the stencil buffer, so the
- * ecliptic's disc can stop at the glow's edge instead of tinting part of the
+ * An invisible sphere that marks the Sun in the stencil buffer, so the
+ * ecliptic's disc can stop at the Sun's edge instead of tinting part of the
  * Sun. The renderer needs a stencil buffer.
  */
 export function makeSunMask(radius: number): THREE.Mesh {

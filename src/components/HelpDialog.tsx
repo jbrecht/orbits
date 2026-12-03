@@ -248,9 +248,8 @@ export function HelpDialog({
                       path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      The dashed yellow line and its arrow are the Sun’s straight path. The faint blue ring, shown while the
-                      Sun moves, is Earth’s orbit around where the Sun is now. Dashed lines join each planet to the Sun, and a solid line joins the Moon to
-                      Earth.
+                      The dashed yellow line and its arrow are the Sun’s straight path. Dashed lines join each planet to the
+                      Sun, and a solid line joins the Moon to Earth.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       Each body starts where it really is today. The planets then follow their real orbits: ellipses with
@@ -291,7 +290,7 @@ export function HelpDialog({
                     <h3 className="mb-1 font-semibold text-white">The Sun’s Motions</h3>
                     <p className="text-slate-400">
                       With the Sun held still, arrows from it can show how fast it really moves, and which way: turn on Sun’s
-                      Velocity Arrows in Settings (the gear button). Their lengths, from the edge of the Sun’s glow, are in
+                      Velocity Arrows in Settings (the gear button). Their lengths, from the Sun’s edge, are in
                       proportion. An arrow too short on screen to show its direction, as when seen end-on or from far out, is
                       hidden until you turn or zoom in.
                     </p>

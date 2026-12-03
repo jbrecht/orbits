@@ -42,38 +42,29 @@ export const PLANETS: readonly PlanetConfig[] = [
   { id: "neptune", name: "Neptune", symbol: "♆", group: "outer", periodYr: periodFromRate("neptune"), sphereRadius: 0.3, pathWidthPx: 2.4, color: 0x6366f1, emissive: 0x312e81 },
 ];
 
-/**
- * The Sun's sphere, Earth's and the Moon's, in world units: far larger than
- * true scale against the orbits, or they'd be too small to see. The "glow"
- * radii are the room the rest of the scene keeps round the Sun and Earth: no
- * glow is drawn, so they're the spheres' own.
- */
-export const SUN_SPHERE_RADIUS = 0.8;
-export const SUN_GLOW_RADIUS = SUN_SPHERE_RADIUS;
+/** The Sun's sphere, Earth's and the Moon's, in world units: far larger than true scale against the orbits, or they'd be too small to see. */
+export const SUN_SPHERE_RADIUS = 0.4;
 export const EARTH_SPHERE_RADIUS = 0.23;
-export const EARTH_GLOW_RADIUS = EARTH_SPHERE_RADIUS;
 export const MOON_SPHERE_RADIUS = 0.09;
-/** Half the width of the ring that shows Earth's orbit around where the Sun is now. */
-export const EARTH_RING_HALF_WIDTH = 0.04;
 /** An arrowhead's base radius, as a share of its length. */
 export const ARROWHEAD_RADIUS = 0.45;
 /** The Sun's arrowhead may always be drawn this long on screen, as a share of the view's height. */
-export const ARROWHEAD_MAX_VIEW_SHARE = 0.05;
-/** The Sun's arrowhead may always be drawn this long on screen, as a share of the Sun's glow across. */
-export const ARROWHEAD_MAX_GLOW_SHARE = 2 / 3;
+export const ARROWHEAD_MAX_VIEW_SHARE = 0.03;
+/** The Sun's arrowhead may always be drawn this long on screen, as a share of the Sun across. */
+export const ARROWHEAD_MAX_SUN_SHARE = 1;
 
 /**
  * What to scale the Sun's arrowhead by when it would be `lengthPx` long on
- * screen, in a view `viewHeightPx` tall, with the Sun's glow `sunGlowPx` across:
+ * screen, in a view `viewHeightPx` tall, with the Sun `sunPx` across:
  * it's drawn no longer than the larger of the two shares. Fitted views draw it
  * shorter than that, except where perspective brings its end of the axis close
  * while the Sun stays far (Face-on at Nearby Stars), where it would otherwise
- * outweigh the Sun. The glow's share leaves it its size where the Sun is drawn
+ * outweigh the Sun. The Sun's share leaves it its size where the Sun is drawn
  * large, as at slow speeds; zooming in can still trim it where it's long
  * against the Sun (Galactic, long spans).
  */
-export function arrowHeadScale(lengthPx: number, viewHeightPx: number, sunGlowPx: number): number {
-  const maxPx = Math.max(ARROWHEAD_MAX_VIEW_SHARE * viewHeightPx, ARROWHEAD_MAX_GLOW_SHARE * sunGlowPx);
+export function arrowHeadScale(lengthPx: number, viewHeightPx: number, sunPx: number): number {
+  const maxPx = Math.max(ARROWHEAD_MAX_VIEW_SHARE * viewHeightPx, ARROWHEAD_MAX_SUN_SHARE * sunPx);
   return lengthPx > maxPx ? maxPx / lengthPx : 1;
 }
 /** How far Jupiter's band and Saturn's rings reach from the planet's centre, in sphere radii. */
@@ -84,7 +75,7 @@ export const SATURN_RINGS_OUTER = 2.35;
  * Where each body's label is anchored, above its centre (the Sun's below), in
  * world units. A label is centred on its anchor.
  */
-export const SUN_LABEL_DROP = 1.05;
+export const SUN_LABEL_DROP = 0.65;
 export const EARTH_LABEL_LIFT = 0.66;
 export const MOON_LABEL_LIFT = 0.36;
 /** A planet's label sits this far above the top of its sphere. */

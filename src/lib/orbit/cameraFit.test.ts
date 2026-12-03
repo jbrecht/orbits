@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { PLANETS, SUN_GLOW_RADIUS } from "./bodies";
+import { PLANETS, SUN_SPHERE_RADIUS } from "./bodies";
 import { fitBounds, sceneBounds, tracedBounds, type Bounds, type FitOptions, type FitPoint, type Vec3 } from "./cameraFit";
 import { auToUnits } from "./constants";
 import { drawnPoints } from "./drawnPoints.testing";
@@ -72,7 +72,7 @@ describe("sceneBounds", () => {
       ["every body over 100 years at galactic speed", { ...all, pitchAU: 52.95, spanYears: 100 }],
       ["the Sun at rest", { ...all, pitchAU: 0 }],
       ["the Sun at rest with its velocity arrows", { ...all, pitchAU: 0, showVelocities: true }],
-    ])(`covers every tilted path in %s, with room for its spheres, and the ring of Earth's orbit (${skyFrame})`, (_, view) => {
+    ])(`covers every tilted path in %s, with room for its spheres (${skyFrame})`, (_, view) => {
       const v = { ...view, skyFrame };
       // A little slack: the box is sampled, and these points fall between its samples.
       const slack = 0.01 * Math.max(1, ...PLANETS.filter((p) => isPlanetVisible(v, p)).map((p) => aphelionUnits(p.id, v.epoch)));
@@ -96,7 +96,7 @@ describe("sceneBounds", () => {
     expect(full.min[0]).toBeCloseTo(-frame.totalLength / 2 - axisOverhang(frame.totalLength));
     // Without the axis behind, the box reaches back only as far as the Sun's sphere or what's drawn behind it
     // (with the slack above: the box is sampled more coarsely than the drawn points).
-    const drawnBack = Math.min(frame.xStart - SUN_GLOW_RADIUS, ...drawnPoints(INITIAL_VIEW).map(({ p, pad }) => p[0] - pad));
+    const drawnBack = Math.min(frame.xStart - SUN_SPHERE_RADIUS, ...drawnPoints(INITIAL_VIEW).map(({ p, pad }) => p[0] - pad));
     expect(b.min[0]).toBeGreaterThan(full.min[0]);
     expect(b.min[0]).toBeGreaterThanOrEqual(drawnBack - 0.01);
     expect(b.max).toEqual(full.max);

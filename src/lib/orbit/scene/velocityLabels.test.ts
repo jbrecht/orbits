@@ -2,12 +2,12 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ARROWHEAD_RADIUS,
-  EARTH_GLOW_RADIUS,
+  EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
   MOON_LABEL_LIFT,
   PLANETS,
   PLANET_LABEL_GAP,
-  SUN_GLOW_RADIUS,
+  SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
@@ -93,11 +93,11 @@ function disc(p: Vec3, radius: number): ScreenDisc {
 interface SceneAt {
   /** Each body label shown, where OrbitScene places it before the Sun's and Earth's labels step aside. */
   bodies: LabelBox[];
-  /** The Sun's glow, then Earth's. */
+  /** The Sun, then Earth's. */
   discs: ScreenDisc[];
 }
 
-/** The body labels and the Sun's and Earth's glows on screen, `years` into playback. */
+/** The body labels and the Sun's and Earth's spheres on screen, `years` into playback. */
 function sceneAt(view: ViewState, years: number): SceneAt {
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const orbits = sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch));
@@ -119,7 +119,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     const [px, py, pz] = bodyOffset(orbits, p, years);
     add([x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
   }
-  return { bodies: boxes, discs: [disc([x, 0, 0], SUN_GLOW_RADIUS), disc([x + ex, ey, ez], EARTH_GLOW_RADIUS)] };
+  return { bodies: boxes, discs: [disc([x, 0, 0], SUN_SPHERE_RADIUS), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)] };
 }
 
 interface Placed {
@@ -152,7 +152,7 @@ function place(view: ViewState, at: SceneAt, holds?: VelocityLabelHold[], dt = 0
 /**
  * A spot for `placed[k]`'s label, found on a 2 px grid as far out from its head as the placement looks, with
  * room to spare: in the view, `SLACK` farther than the placement keeps from the panels, the body labels, the
- * Sun's and Earth's glows, the labels placed before it, every shaft and the other heads, and clearly nearer
+ * Sun's and Earth's spheres, the labels placed before it, every shaft and the other heads, and clearly nearer
  * its own head than any other by `SLACK` more; or null when there's none, so its label had no room.
  */
 function spotLeft(placed: Placed[], k: number, { bodies, discs }: SceneAt): { x: number; y: number } | null {
@@ -180,7 +180,7 @@ function spotLeft(placed: Placed[], k: number, { bodies, discs }: SceneAt): { x:
   return null;
 }
 
-/** How far the label's box is from the arrow's shaft, from the Sun's glow to its head. */
+/** How far the label's box is from the arrow's shaft, from the Sun to its head. */
 function fromShaft(label: LabelBox, a: VelocityArrowOnScreen): number {
   let best = Infinity;
   for (let s = 0; s <= 80; s++) {
@@ -212,8 +212,8 @@ function fromHead(label: LabelBox, a: VelocityArrowOnScreen): number {
   return best;
 }
 
-/** How far the arrow's tip lands outside the Sun's glow on screen. */
-const outsideGlow = (a: VelocityArrowOnScreen, { discs: [glow] }: SceneAt) => Math.hypot(a.tip.x - glow.x, a.tip.y - glow.y) - glow.r;
+/** How far the arrow's tip lands outside the Sun on screen. */
+const outsideSun = (a: VelocityArrowOnScreen, { discs: [sun] }: SceneAt) => Math.hypot(a.tip.x - sun.x, a.tip.y - sun.y) - sun.r;
 
 /** Whether a body label or Earth's disc covers the arrow's head, so its label is rightly hidden. */
 const headCovered = (a: VelocityArrowOnScreen, { bodies, discs: [, earth] }: SceneAt) => {
@@ -252,7 +252,7 @@ describe("velocity labels at Heliocentric", () => {
           if (label.shown && label.faded) problems.push(`${where}: ${id}'s label is faded`);
           if (arrow.drawn && arrow.labelled && !label.shown && !headCovered(arrow, at)) {
             const spot = spotLeft(placed, k, at);
-            if (spot) problems.push(`${where}: ${id}'s arrow is drawn, ${outsideGlow(arrow, at).toFixed(0)} px past the glow, unlabelled, with room at (${spot.x.toFixed(0)}, ${spot.y.toFixed(0)})`);
+            if (spot) problems.push(`${where}: ${id}'s arrow is drawn, ${outsideSun(arrow, at).toFixed(0)} px past the Sun, unlabelled, with room at (${spot.x.toFixed(0)}, ${spot.y.toFixed(0)})`);
           }
           if (!label.shown) continue;
           if (headCovered(arrow, at)) problems.push(`${where}: ${id}'s label is shown for a head under a body label or Earth`);
@@ -286,22 +286,18 @@ describe("velocity labels at Heliocentric", () => {
     fit(view, "angled");
     const at = sceneAt(view, 0);
     const lsr = place(view, at).find((p) => p.id === "lsr")!;
-    expect(outsideGlow(lsr.arrow, at)).toBeLessThan(MIN_DRAWN_ARROW_PX);
+    expect(outsideSun(lsr.arrow, at)).toBeLessThan(MIN_DRAWN_ARROW_PX);
     expect(lsr.arrow.drawn).toBe(false);
     expect(lsr.label.shown).toBe(false);
   });
 
-  // Pointing nearly away from the camera, its shaft is behind the Sun and only its head shows past the glow,
-  // though it's 30 px long from where it leaves the glow sphere.
-  it("hides the Local Group arrow, end-on in the galactic sky's Along Path view", () => {
+  // Pointing nearly away from the camera, its shaft is behind the Sun; it's drawn only as far as its tip lands clear of the Sun.
+  it("draws the Local Group arrow, nearly end-on in the galactic sky's Along Path view, only once its tip lands clear of the Sun", () => {
     const view = heliocentric("galactic");
     fit(view, "alongPath");
     const at = sceneAt(view, 0);
     const localGroup = place(view, at).find((p) => p.id === "localGroup")!;
-    expect(Math.hypot(localGroup.arrow.tip.x - localGroup.arrow.start.x, localGroup.arrow.tip.y - localGroup.arrow.start.y)).toBeGreaterThan(MIN_DRAWN_ARROW_PX);
-    expect(outsideGlow(localGroup.arrow, at)).toBeLessThan(MIN_DRAWN_ARROW_PX);
-    expect(localGroup.arrow.drawn).toBe(false);
-    expect(localGroup.label.shown).toBe(false);
+    expect(localGroup.arrow.drawn).toBe(outsideSun(localGroup.arrow, at) >= MIN_DRAWN_ARROW_PX);
   });
 
   it("labels the Galaxy arrow with the inner planets in every view where it's drawn", () => {

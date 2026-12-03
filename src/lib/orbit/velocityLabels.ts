@@ -3,7 +3,7 @@ import type { LabelBox, ScreenDisc, ScreenRect } from "./labelLayout";
 import type { VelocityArrow } from "./velocities";
 
 /**
- * A velocity arrow whose tip lands less than this far outside the Sun's glow on
+ * A velocity arrow whose tip lands less than this far outside the Sun on
  * screen, in CSS pixels, isn't drawn, and nor is its label: seen end-on or from
  * far out, its head would read as an unlabelled body.
  */
@@ -76,7 +76,7 @@ export interface ScreenPoint {
 
 /** A velocity arrow as it lands on screen, in CSS pixels. */
 export interface VelocityArrowOnScreen {
-  /** Where it leaves the Sun's glow. */
+  /** Where it leaves the Sun. */
   start: ScreenPoint;
   tip: ScreenPoint;
   /** Where its head meets its shaft. */
@@ -89,7 +89,7 @@ export interface VelocityArrowOnScreen {
   depth: number;
   /** Its start and tip are both in front of the camera. */
   inFront: boolean;
-  /** Its tip lands far enough outside the Sun's glow to see which way it points, or it runs off past the camera. */
+  /** Its tip lands far enough outside the Sun to see which way it points, or it runs off past the camera. */
   drawn: boolean;
   /** Drawn, with its tip and its head in front of the camera, so a label can be placed by it. */
   labelled: boolean;
@@ -100,11 +100,11 @@ export type Project = (p: Vec3) => { x: number; y: number; z: number };
 
 /**
  * Where `arrow` lands on screen; `headRadius` is how far its head reaches either
- * side of it, in world units, and `glow` is the Sun's glow on screen: an arrow
+ * side of it, in world units, and `sun` is the Sun on screen: an arrow
  * pointing toward or away from the camera lands on it, where what shows of it
  * reads as part of the Sun, or its head as an unlabelled body.
  */
-export function velocityArrowOnScreen(arrow: VelocityArrow, headRadius: number, project: Project, glow: ScreenDisc): VelocityArrowOnScreen {
+export function velocityArrowOnScreen(arrow: VelocityArrow, headRadius: number, project: Project, sun: ScreenDisc): VelocityArrowOnScreen {
   const { tip, dir, headLength } = arrow;
   const along = (t: number): Vec3 => [tip[0] - dir[0] * t, tip[1] - dir[1] * t, tip[2] - dir[2] * t];
   const s = project(arrow.start);
@@ -115,7 +115,7 @@ export function velocityArrowOnScreen(arrow: VelocityArrow, headRadius: number, 
   const inFront = s.z <= 1 && t.z <= 1;
   // Exact side-on, and smaller as the arrow turns toward the camera, which the label's gap covers at ordinary zoom.
   const clearPx = (Math.hypot(t.x - k.x, t.y - k.y) * headRadius) / (headLength * 4);
-  const outside = glow.r > 0 ? Math.hypot(t.x - glow.x, t.y - glow.y) - glow.r : Math.hypot(t.x - s.x, t.y - s.y);
+  const outside = sun.r > 0 ? Math.hypot(t.x - sun.x, t.y - sun.y) - sun.r : Math.hypot(t.x - s.x, t.y - s.y);
   const drawn = !inFront || outside >= MIN_DRAWN_ARROW_PX;
   return {
     start: point(s),
@@ -145,7 +145,7 @@ export function headCorners(a: VelocityArrowOnScreen): [ScreenPoint, ScreenPoint
   return [a.tip, { x: a.base.x - d.y * r, y: a.base.y + d.x * r }, { x: a.base.x + d.y * r, y: a.base.y - d.x * r }];
 }
 
-/** The arrow's shaft on screen, from the Sun's glow to its head. */
+/** The arrow's shaft on screen, from the Sun to its head. */
 function shaftSegment(a: VelocityArrowOnScreen): ScreenSegment {
   return { x1: a.start.x, y1: a.start.y, x2: a.base.x, y2: a.base.y, r: SHAFT_HALF_PX };
 }
@@ -220,7 +220,7 @@ function giveUp(hold: VelocityLabelHold) {
 export interface VelocityLabelAvoid {
   /** Panels and labels, already grown by the clearance the label keeps from them. */
   obstacles: readonly ScreenRect[];
-  /** The Sun's and Earth's glows on screen; a radius of 0 or less means it's not on screen. */
+  /** The Sun's and Earth's spheres on screen; a radius of 0 or less means it's not on screen. */
   discs?: readonly ScreenDisc[];
 }
 
@@ -355,7 +355,7 @@ export interface VelocityLabelScene {
   area: ScreenRect;
   /** Panels and the body labels shown, already grown by `VELOCITY_CLEARANCE_PX`. */
   obstacles: readonly ScreenRect[];
-  /** The Sun's and Earth's glows on screen. */
+  /** The Sun's and Earth's spheres on screen. */
   discs?: readonly ScreenDisc[];
   /** The body labels shown, as drawn over the canvas: an arrowhead under one can't be seen, so its arrow goes unlabelled. */
   covering?: readonly ScreenRect[];

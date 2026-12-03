@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { SUN_GLOW_RADIUS } from "./bodies";
+import { SUN_SPHERE_RADIUS } from "./bodies";
 import { RADIUS_UNITS } from "./constants";
 import { SkyField } from "./scene/SkyField";
 import { galactic, skyAxes } from "./sky";
@@ -55,9 +55,9 @@ describe("velocityArrows", () => {
     expect(cmb.length).toBeCloseTo(3 * RADIUS_UNITS, 12);
     for (const a of arrows) {
       expect(a.length / cmb.length).toBeCloseTo(EXPECTED[a.id].kms / EXPECTED.cmb.kms, 3);
-      // From the edge of the Sun's glow to the tip.
+      // From the Sun's edge to the tip.
       const startR = Math.hypot(...a.start);
-      expect(startR).toBeCloseTo(SUN_GLOW_RADIUS, 12);
+      expect(startR).toBeCloseTo(SUN_SPHERE_RADIUS, 12);
       expect(Math.hypot(...a.tip) - startR).toBeCloseTo(a.length, 12);
     }
     // The LSR arrow is about 1/19 of the CMB's.
