@@ -2,7 +2,16 @@ import type { Ref } from "react";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
 import { Kbd } from "./Kbd";
 
-export function InfoPanel({ webglAvailable, ref }: { webglAvailable: boolean; ref?: Ref<HTMLElement> }) {
+export function InfoPanel({
+  webglAvailable,
+  introChoice = false,
+  ref,
+}: {
+  webglAvailable: boolean;
+  /** The intro has stopped at its closing choice, where Esc starts exploring. */
+  introChoice?: boolean;
+  ref?: Ref<HTMLElement>;
+}) {
   return (
     <header ref={ref} className="glass-panel fixed top-3 left-3 z-20 max-w-[min(20rem,calc(100%-4.5rem))] rounded-2xl p-3.5 sm:top-5 sm:left-5 sm:max-w-sm sm:p-4">
       <div className="mb-1 text-xs font-semibold tracking-wider text-slate-400 uppercase">Planetary orbits as the Sun moves</div>
@@ -17,7 +26,15 @@ export function InfoPanel({ webglAvailable, ref }: { webglAvailable: boolean; re
             Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
           </p>
           <p data-intro-show className="[grid-area:1/1]">
-            Press <Kbd>Space</Kbd> to pause • <Kbd>Esc</Kbd> to skip
+            {introChoice ? (
+              <>
+                Press <Kbd>Esc</Kbd> to start exploring
+              </>
+            ) : (
+              <>
+                Press <Kbd>Space</Kbd> to pause • <Kbd>Esc</Kbd> to skip
+              </>
+            )}
             <br />
             Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
           </p>

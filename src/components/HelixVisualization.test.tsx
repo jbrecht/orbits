@@ -596,6 +596,18 @@ describe("the intro", () => {
     expect(scene.endIntro).not.toHaveBeenCalled();
   });
 
+  it("at the choice, ignores Space and says Esc starts exploring", async () => {
+    await firstVisit();
+    expect(screen.getByText(/to skip/)).toBeTruthy();
+    cueScene({ choice: true });
+    (document.activeElement as HTMLElement | null)?.blur();
+    press(" ");
+    expect(scene.setIntroPaused).not.toHaveBeenCalledWith(true);
+    expect(screen.queryByText(/to resume/)).toBeNull();
+    expect(screen.queryByText(/to skip/)).toBeNull();
+    expect(screen.getByText(/to start exploring/)).toBeTruthy();
+  });
+
   it("names, at the arrow's tip, the frame the intro has turned to", async () => {
     await firstVisit();
     cueScene({ skyFrame: "galactic" });

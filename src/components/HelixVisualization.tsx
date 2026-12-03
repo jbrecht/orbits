@@ -287,6 +287,9 @@ export function HelixVisualization() {
     if (e.key === "Escape") {
       e.preventDefault();
       if (!intro.ending) finishIntro(cue.choice);
+    } else if (cue.choice) {
+      // Everything has stopped: Space only presses the choice's button that has focus.
+      if (e.key === " " && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
     } else if (e.key === " " && !keyBelongsToTarget(e.key, e.target, focusedByKeyboard)) {
       e.preventDefault();
       if (!e.repeat && !intro.ending) setIntroPaused((p) => !p);
@@ -342,7 +345,7 @@ export function HelixVisualization() {
         apexRef={apexRef}
         velocityRefs={velocityLabelsRef}
       />
-      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} />
+      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} introChoice={intro !== null && cue.choice} />
       {intro && (
         <IntroOverlay cue={cue} ending={intro.ending} onWatchAgain={() => startIntro(intro.replay)} onExplore={() => finishIntro(true)} />
       )}
