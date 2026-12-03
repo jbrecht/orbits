@@ -17,7 +17,7 @@ import {
 } from "./constants";
 import {
   advancePlayback,
-  trailSegments,
+  trailEnd,
   aphelionUnits,
   axialScale,
   axisExtension,
@@ -531,18 +531,19 @@ describe("describeScene", () => {
   });
 });
 
-describe("trailSegments", () => {
-  it("draws a path while the Sun moves only up to the segment its body is on", () => {
-    expect(trailSegments(0, 2, 360, false)).toBe(0);
-    expect(trailSegments(0.001, 2, 360, false)).toBe(1);
-    expect(trailSegments(1, 2, 360, false)).toBe(180);
-    expect(trailSegments(1.999, 2, 360, false)).toBe(360);
+describe("trailEnd", () => {
+  it("draws a path while the Sun moves up to its body, cutting short the segment it's on so nothing reaches ahead", () => {
+    expect(trailEnd(0, 2, 360, false)).toEqual({ count: 0, partial: -1 });
+    expect(trailEnd(0.001, 2, 360, false)).toEqual({ count: 1, partial: 0 });
+    expect(trailEnd(1, 2, 360, false)).toEqual({ count: 180, partial: -1 });
+    expect(trailEnd(1.003, 2, 360, false)).toEqual({ count: 181, partial: 180 });
+    expect(trailEnd(1.999, 2, 360, false)).toEqual({ count: 360, partial: 359 });
   });
 
   it("draws the whole orbit with the Sun at rest, wherever playback is", () => {
-    expect(trailSegments(0, 1, 360, true)).toBe(360);
-    expect(trailSegments(-1.8, 1, 360, true)).toBe(360);
-    expect(trailSegments(57, 1, 360, true)).toBe(360);
+    expect(trailEnd(0, 1, 360, true)).toEqual({ count: 360, partial: -1 });
+    expect(trailEnd(-1.8, 1, 360, true)).toEqual({ count: 360, partial: -1 });
+    expect(trailEnd(57, 1, 360, true)).toEqual({ count: 360, partial: -1 });
   });
 });
 
@@ -553,9 +554,9 @@ describe("carryPhase from before the span's start", () => {
   });
 });
 
-describe("trailSegments at the span's edges", () => {
+describe("trailEnd at the span's edges", () => {
   it("draws none before the span's start and no more than the path past its end", () => {
-    expect(trailSegments(-1, 2, 360, false)).toBe(0);
-    expect(trailSegments(2.5, 2, 360, false)).toBe(360);
+    expect(trailEnd(-1, 2, 360, false)).toEqual({ count: 0, partial: -1 });
+    expect(trailEnd(2.5, 2, 360, false)).toEqual({ count: 360, partial: -1 });
   });
 });

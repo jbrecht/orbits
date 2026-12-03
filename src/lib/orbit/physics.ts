@@ -234,14 +234,19 @@ export function carryPhase(phase: number, next: PhaseInputs): number {
 }
 
 /**
- * How many of a path's `segments` (evenly spaced in time over `years`) are
- * drawn with playback at `phase`: while the Sun moves, up to the segment its
- * body is on, so the path is traced as it goes; at rest, all of them, since
- * each path is then a whole orbit.
+ * How much of a path of `segments` (evenly spaced in time over `years`) is
+ * drawn with playback at `phase`: while the Sun moves, `count` segments, up to
+ * its body, the last of them (`partial`, or -1 when none is) cut short to end
+ * where the body is, so the path trails behind it and never reaches ahead; at
+ * rest, all of them, since each path is then a whole orbit.
  */
-export function trailSegments(phase: number, years: number, segments: number, atRest: boolean): number {
-  if (atRest) return segments;
-  return Math.min(segments, Math.max(0, Math.ceil((phase / years) * segments)));
+export function trailEnd(phase: number, years: number, segments: number, atRest: boolean): { count: number; partial: number } {
+  if (atRest) return { count: segments, partial: -1 };
+  const at = (phase / years) * segments;
+  if (at <= 0) return { count: 0, partial: -1 };
+  if (at >= segments) return { count: segments, partial: -1 };
+  const whole = Math.floor(at);
+  return at - whole < 1e-9 ? { count: whole, partial: -1 } : { count: whole + 1, partial: whole };
 }
 
 /** How far the Sun's axis runs past each end of the helix, and its arrowhead's length. */
