@@ -540,6 +540,14 @@ describe("trailEnd", () => {
     expect(trailEnd(1.999, 2, 360, false)).toEqual({ count: 360, partial: 359 });
   });
 
+  it("writes into the span it's given, which the scene reuses every frame", () => {
+    const out = { count: 7, partial: 3 };
+    expect(trailEnd(1.003, 2, 360, false, out)).toBe(out);
+    expect(out).toEqual({ count: 181, partial: 180 });
+    trailEnd(0.5, 1, 360, true, out);
+    expect(out).toEqual({ count: 360, partial: -1 });
+  });
+
   it("draws the whole orbit with the Sun at rest, wherever playback is", () => {
     expect(trailEnd(0, 1, 360, true)).toEqual({ count: 360, partial: -1 });
     expect(trailEnd(-1.8, 1, 360, true)).toEqual({ count: 360, partial: -1 });

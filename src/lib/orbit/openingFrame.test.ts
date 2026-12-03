@@ -92,7 +92,8 @@ describe.each(WINDOWS)("the Angled view, in a $width × $height window", (window
       ...playback(preset("heliocentric", { showVelocities: true }), WEEKLY[0]),
       ...playback(preset("heliocentric", { skyFrame: "galactic", showVelocities: true }), WEEKLY[0]),
     ];
-    // Some frames do pass Earth behind the Sun, so the bound is tested.
+    // Earth does pass behind the Sun in depth. With today's sizes it never reaches the Sun's disc (the least
+    // showing is about 1.5), so this guards against a larger Sun, or an Angled view that lines them up.
     expect(frames.some(Number.isFinite)).toBe(true);
     expect(Math.min(...frames)).toBeGreaterThan(0.3);
   });

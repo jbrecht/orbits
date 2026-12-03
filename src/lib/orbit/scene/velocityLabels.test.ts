@@ -29,7 +29,7 @@ import {
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
-import { INITIAL_VIEW, PRESETS, isPlanetVisible, type ViewState } from "../view";
+import { INITIAL_VIEW, PRESETS, isPlanetVisible, sunLabelShown, type ViewState } from "../view";
 import { topPanels, viewInsets } from "../viewBand";
 import { OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
@@ -108,7 +108,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     if (s.z <= 1) boxes.push({ x: s.x, y: s.y, ...size, depth: s.z, priority, shown: true, faded: false });
   };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
-  add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
+  if (sunLabelShown(view)) add([x, -SUN_LABEL_DROP, 0], BODY_LABEL, 1);
   add([x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
   if (view.showMoon) {
     const [mx, my, mz] = bodyOffset(orbits, "moon", years);
@@ -298,6 +298,29 @@ describe("velocity labels at Heliocentric", () => {
     const at = sceneAt(view, 0);
     const localGroup = place(view, at).find((p) => p.id === "localGroup")!;
     expect(localGroup.arrow.drawn).toBe(outsideSun(localGroup.arrow, at) >= MIN_DRAWN_ARROW_PX);
+  });
+
+  it("labels the Nearby stars arrow in the LSR sky, with the inner planets and the Moon, in every view where it's drawn", () => {
+    const view = heliocentric("lsr", { showInnerPlanets: true, showMoon: true });
+    for (const cameraView of views) {
+      fit(view, cameraView);
+      const at = sceneAt(view, 0);
+      const lsr = place(view, at).find((p) => p.id === "lsr")!;
+      if (lsr.arrow.drawn && !headCovered(lsr.arrow, at)) expect(lsr.label.shown, cameraView).toBe(true);
+    }
+  });
+
+  // Face-on it points well out of the ecliptic, so it's drawn only once zoomed in, and then labelled.
+  it.each([0.5, 0.35, 0.25])("labels the Nearby stars arrow Face-on, zoomed in to %s of the fit", (share) => {
+    const view = heliocentric("lsr", { showInnerPlanets: true, showMoon: true });
+    fit(view, "faceOn");
+    controls.place({ ...controls.placement(), radius: controls.placement().radius * share });
+    camera.updateMatrixWorld();
+    const at = sceneAt(view, 0);
+    const lsr = place(view, at).find((p) => p.id === "lsr")!;
+    expect(lsr.arrow.drawn).toBe(true);
+    expect(headCovered(lsr.arrow, at)).toBe(false);
+    expect(lsr.label.shown).toBe(true);
   });
 
   it("labels the Galaxy arrow with the inner planets in every view where it's drawn", () => {

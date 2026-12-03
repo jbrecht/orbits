@@ -7,6 +7,6 @@ describe("sunScale", () => {
   });
 
   it("leaves the Sun its own size once it's that big, and when it's behind the camera", () => {
-    for (const px of [SUN_MIN_RADIUS_PX, 8, 200, 0]) expect(sunScale(px)).toBe(1);
+    for (const px of [SUN_MIN_RADIUS_PX, 8, 200, 0, -3]) expect(sunScale(px)).toBe(1);
   });
 });
