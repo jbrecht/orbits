@@ -36,6 +36,11 @@ export function velocitiesShown(view: Pick<ViewState, "pitchAU" | "showVelocitie
   return view.showVelocities && sunAtRest(view.pitchAU);
 }
 
+/** Whether the Sun's label is drawn: not beside the velocity arrows, which start just past the Sun, where it would cover the shortest one's head. */
+export function sunLabelShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): boolean {
+  return !velocitiesShown(view);
+}
+
 /** Whether the Sun's dashed axis is drawn: always while it moves, and at rest only beside the velocity arrows, one of which runs along it. */
 export function axisShown(view: Pick<ViewState, "pitchAU" | "showVelocities">): boolean {
   return !sunAtRest(view.pitchAU) || view.showVelocities;

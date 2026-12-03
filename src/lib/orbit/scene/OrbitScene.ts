@@ -64,6 +64,7 @@ import {
   isPlanetVisible,
   labelsVisible,
   sunAtRest,
+  sunLabelShown,
   velocitiesShown,
   type SkyFrameId,
   type ViewState,
@@ -1022,7 +1023,8 @@ export class OrbitScene {
     // Scaled up where it would be too small to find, its label moving out with it.
     const sunGrowth = sunScale(SUN_SPHERE_RADIUS * this.pxPerUnitOnAxis(x));
     this.sunGroup.scale.setScalar(sunGrowth);
-    this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
+    if (sunLabelShown(this.view)) this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
+    else this.hideLabel("sun");
     this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
     this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS * sunGrowth);
     this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
