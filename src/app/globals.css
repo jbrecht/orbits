@@ -92,7 +92,8 @@
 
 /* The controls hidden while the intro plays (HelixVisualization sets data-intro), fading in once it ends; what stands in for them meanwhile. */
 @layer components {
-  [data-intro-hide] {
+  [data-intro-hide],
+  [data-intro-show] {
     transition: opacity 0.6s ease;
   }
   html[data-intro] [data-intro-hide],
@@ -102,7 +103,8 @@
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
-    [data-intro-hide] {
+    [data-intro-hide],
+    [data-intro-show] {
       transition: none;
     }
   }

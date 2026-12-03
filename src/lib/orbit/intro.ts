@@ -15,19 +15,23 @@ import { formatKms, PRESETS, type SkyFrameId, type ViewState } from "./view";
  * It's built in acts that each start where the Sun's path starts, so playback
  * goes back to the start of the span only as one subtitle gives way to the next:
  * - Opening (0–21 s): the Sun at rest and every planet, seen Face-on, paused
- *   for a moment and then going round, until the camera swings round to the
- *   Angled view, closing in on the inner planets as it goes.
+ *   for a moment and then going round as the camera closes in on the inner
+ *   planets, until it swings round to the Angled view; the outer planets fade
+ *   out as it does.
  * - Nearby stars (21–41 s): the Sun speeds up to its speed against nearby
- *   stars, and the orbits stretch into helices, traced as the planets go.
- * - Outer planets (41–65 s): the span grows from 2 to 50 years, and the camera
- *   pulls back from the inner planets to take in the outer ones' helices.
- * - The galaxy (65–85 s): the Sun speeds up to its speed round the galaxy,
+ *   stars, taking the planets along, and their trajectories, seen from rest, are
+ *   helices, traced as they go.
+ * - Outer planets (41–65 s): the outer planets come back, the span grows from 2
+ *   to 50 years, and the camera pulls back to take in their helices.
+ * - The galaxy (65–84 s): the Sun speeds up to its speed round the galaxy,
  *   turning from Hercules toward Cygnus as it does, and the helices stretch
  *   out; the camera frames what's been traced so far, so the screen stays full.
- * - Then it holds there, behind the choice to watch again or explore, until
- *   the outro (`outroAt`) brings the Sun back to nearby stars over 2 years.
+ * - Then it stops there, behind the choice to watch again or explore, until
+ *   the outro (`outroAt`) brings the Sun back to nearby stars, with Earth and
+ *   the inner planets over 2 years.
  *
- * Labels show for each shot's first few seconds (`LABEL_SECONDS`), then fade, so they don't get in the way.
+ * Labels show only in the shots before the Sun moves, each for its first few
+ * seconds (`LABEL_SECONDS`), then fade, so they don't get in the way.
  */
 
 /** The subtitles, in the order they're shown. */
@@ -38,7 +42,7 @@ const GALACTIC_PITCH = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
 /** Earth years a second at rest: half the app's (`REST_YEARS_PER_SECOND`), like everything else in the intro, so there's time to take it in. */
 const REST_RATE = 0.1;
 
-/** The span drawn while the Sun is at rest and moving against nearby stars, and the one the outer planets' act grows it to. */
+/** The span drawn while the Sun is at rest and moving against nearby stars, and the one the intro hands over; and the one the outer planets' act grows it to. */
 export const INTRO_SPAN_YEARS = 2;
 export const INTRO_END_SPAN_YEARS = 50;
 
@@ -46,20 +50,22 @@ export const INTRO_END_SPAN_YEARS = 50;
 export const INTRO_TIMES = {
   /** Playback starts. */
   play: 3,
+  /** The camera closes in on the inner planets, still Face-on, once the first shot's labels have faded. */
+  closeIn: [3, 11],
   /** The camera swings from Face-on to Angled. */
   turn: [11, 19],
-  /** The ecliptic's disc and its circle on the sky fade out, before the Sun moves. */
-  discFade: [19.2, 20.8],
+  /** The outer planets fade out as the swing begins; the ecliptic's disc and its circle on the sky too, which only explain Face-on. */
+  outerFadeOut: [11, 14],
+  discFade: [11, 15],
   /** The Sun starts moving, on today's date, at the start of its path. */
   move: 21,
   /** It reaches its speed against nearby stars. */
   lsrRamp: [21, 29],
   /** The axis and arrowhead fade in as it starts. */
   axisFade: [21, 22.6],
-  /** The label at the arrow's tip is shown. */
-  apexLabel: 24.6,
-  /** The outer planets join, and playback starts the span over. */
+  /** The outer planets' act: playback starts the span over, and they fade back in. */
   outer: 41,
+  outerFadeIn: [41, 45],
   /** The span grows to `INTRO_END_SPAN_YEARS`. */
   spanGrowth: [42, 61],
   /** The camera pulls back from the inner planets to take in every planet. */
@@ -68,10 +74,8 @@ export const INTRO_TIMES = {
   galaxy: 65,
   /** The Sun speeds up to its speed round the galaxy, turning as it does. */
   galacticRamp: [66, 78],
-  /** The choice between watching again and exploring appears. */
+  /** The choice between watching again and exploring appears, and everything stops. */
   choice: 84,
-  /** From here the galaxy's act repeats. */
-  hold: 85,
 } as const;
 
 const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
@@ -79,7 +83,7 @@ const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
   ["notStill", 18, 22.2],
   ["nearbyStars", 23, 39.2],
   ["outerPlanets", 42, 63.2],
-  ["galaxy", 66, 83.2],
+  ["galaxy", 66, 83.4],
 ];
 
 /** How long the outro takes to bring the Sun back to nearby stars. */
@@ -88,10 +92,10 @@ export const OUTRO_SECONDS = 6;
 /** How long a shot's labels show before fading, and how long they take to fade. */
 export const LABEL_SECONDS = 3;
 const LABEL_FADE_SECONDS = 1;
-/** When each shot starts, for its labels: Face-on, Angled at nearby stars, every planet framed, and the galaxy's turn done. */
-const LABEL_SHOTS = [0, INTRO_TIMES.turn[1], INTRO_TIMES.zoomOut[1], INTRO_TIMES.galacticRamp[1]];
-/** And for the label at the arrow's tip: once the Sun has got going, and once it has turned. */
-const APEX_LABEL_SHOTS = [INTRO_TIMES.apexLabel, INTRO_TIMES.galacticRamp[1]];
+/** The shots with labels, by when they start: Face-on, and Angled at nearby stars, just before the Sun moves. None after: they'd get in the way of the helices. */
+const LABEL_SHOTS = [0, INTRO_TIMES.turn[1]];
+/** The outro's share of the way to fading the outer planets out: the hand-over has only the inner planets. */
+const OUTRO_OUTER_FADE = [0, 3] as const;
 /** The least the camera frames while it tracks the trail, in years, so it doesn't close in on the Sun at each restart. */
 export const TRACK_MIN_YEARS = INTRO_SPAN_YEARS;
 
@@ -99,6 +103,10 @@ export const TRACK_MIN_YEARS = INTRO_SPAN_YEARS;
 export interface IntroFrame {
   pitchAU: number;
   spanYears: number;
+  /** Drawn while `outerFade` is above 0. */
+  showOuterPlanets: boolean;
+  /** How much the outer planets show, from 0 to 1. */
+  outerFade: number;
   isPlaying: boolean;
   /** Which way the sky is turned: a frame, or a direction between them while the Sun turns. */
   sky: Sky;
@@ -116,35 +124,36 @@ export interface IntroFrame {
   discFade: number;
   /** How much of the Sun's axis and arrowhead is drawn, from 0 to 1. */
   axisFade: number;
-  /** How much the body labels show, and the label at the arrow's tip, from 0 to 1. */
+  /** How much the body labels show, from 0 to 1. */
   labels: number;
-  apexLabel: number;
   subtitle: SubtitleId | null;
   choice: boolean;
 }
 
-/** The intro at `t` seconds from its start. */
-export function introAt(t: number): IntroFrame {
+/** The intro at `t` seconds from its start; from the choice on, it stays as it was then. */
+export function introAt(time: number): IntroFrame {
   const T = INTRO_TIMES;
+  const t = Math.min(time, T.choice);
   const { pitchAU, sky, skyFrame } = sunAt(t);
   const moving = t >= T.move;
   const spanYears = t < T.outer ? INTRO_SPAN_YEARS : spanAt(t);
+  const outerFade = t < T.outer ? 1 - ease(between(t, T.outerFadeOut)) : ease(between(t, T.outerFadeIn));
   return {
     pitchAU,
     spanYears,
-    isPlaying: t >= T.play,
+    showOuterPlanets: outerFade > 0,
+    outerFade,
+    isPlaying: t >= T.play && t < T.choice,
     sky,
     skyFrame,
     phase: phaseAt(t, spanYears),
     look: lookAt(t, sky),
-    // Every planet Face-on, closing in on the inner planets through the swing, then pulling back out.
-    zoom: t < T.outer ? 1 - ease(between(t, T.turn)) : ease(between(t, T.zoomOut)),
+    // Every planet Face-on, closing in on the inner planets, most of the way before the swing and the rest through it, then pulling back out.
+    zoom: t < T.outer ? (1 - CLOSE_IN * ease(between(t, T.closeIn))) * (1 - ease(between(t, T.turn))) : ease(between(t, T.zoomOut)),
     track: t >= T.galaxy,
     discFade: moving ? 0 : 1 - ease(between(t, T.discFade)),
     axisFade: moving ? ease(between(t, T.axisFade)) : 0,
     labels: shotLabels(t, LABEL_SHOTS),
-    // The label would name the wrong place while the Sun turns.
-    apexLabel: typeof sky === "string" ? shotLabels(t, APEX_LABEL_SHOTS) : 0,
     subtitle: SUBTITLES.find(([, from, to]) => t >= from && t < to)?.[0] ?? null,
     choice: t >= T.choice,
   };
@@ -172,6 +181,9 @@ function turningSun(from: number, to: number, u: number): { pitchAU: number; sky
   return { pitchAU, sky: blendedVelocity(blendForPitch(pitchAU)).apex };
 }
 
+/** How far the camera closes in on the inner planets before the swing, as a share of the zoom. */
+const CLOSE_IN = 0.7;
+
 function spanAt(t: number): number {
   return INTRO_SPAN_YEARS + (INTRO_END_SPAN_YEARS - INTRO_SPAN_YEARS) * ease(between(t, INTRO_TIMES.spanGrowth));
 }
@@ -196,13 +208,11 @@ function phaseAt(t: number, spanYears: number): number {
   if (t < T.outer) return REST_RATE * (t - T.move);
   // The share of the act gone, times the span as it grows: always short of the span's end until the act's.
   if (t < T.galaxy) return spanYears * ((t - T.outer) / (T.galaxy - T.outer));
-  const actSeconds = T.hold - T.galaxy;
-  const into = t < T.hold ? t - T.galaxy : (t - T.hold) % actSeconds;
-  return INTRO_END_SPAN_YEARS * (into / actSeconds);
+  return INTRO_END_SPAN_YEARS * ((t - T.galaxy) / GALAXY_ACT_SECONDS);
 }
 
-/** Earth years a second while the intro holds at the galaxy's act: the span, once per act. */
-export const HOLD_RATE = INTRO_END_SPAN_YEARS / (INTRO_TIMES.hold - INTRO_TIMES.galaxy);
+/** The galaxy's act sweeps the span once over this long, ending just short of the span's end as the choice stops everything. */
+const GALAXY_ACT_SECONDS = 20;
 
 /** From the camera's target toward the camera, for angles round it. */
 export function lookFrom({ theta, phi }: CameraAngles): Vec3 {
@@ -270,6 +280,11 @@ export interface OutroFrame {
   skyFrame: SkyFrameId;
   look: Vec3;
   phase: number;
+  /** As in `IntroFrame`: the outer planets fade out, and the camera closes in on the inner ones. */
+  showOuterPlanets: boolean;
+  outerFade: number;
+  zoom: number;
+  /** The page's labels, which come back with the controls. */
   labels: number;
   /** The control bar fades in from here, as the scene reaches what it will show. */
   showControls: boolean;
@@ -280,25 +295,29 @@ export function outroAt(seconds: number, endRate: number): OutroFrame {
   const u = ease(between(seconds, [0, OUTRO_SECONDS]));
   const { pitchAU, sky } = turningSun(GALACTIC_PITCH, LSR_PITCH, u);
   const lastSecond = OUTRO_SECONDS - 1;
+  const outerFade = 1 - ease(between(seconds, OUTRO_OUTER_FADE));
   return {
     pitchAU,
     sky,
     skyFrame: sky === "galactic" ? "galactic" : "lsr",
     look: angledFor(sky),
     phase: Math.min(endRate * Math.min(seconds, OUTRO_SECONDS), INTRO_SPAN_YEARS * 0.99),
+    showOuterPlanets: outerFade > 0,
+    outerFade,
+    zoom: 1 - u,
     labels: ease(between(seconds, [lastSecond, OUTRO_SECONDS])),
     showControls: seconds >= lastSecond,
     done: seconds >= OUTRO_SECONDS,
   };
 }
 
-/** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, every planet on. */
-export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "spanYears" | "isPlaying" | "skyFrame">): ViewState {
+/** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, the inner planets on, the outer ones while they show. */
+export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "spanYears" | "isPlaying" | "skyFrame" | "showOuterPlanets">): ViewState {
   return {
     ...base,
     pitchAU: frame.pitchAU,
     spanYears: frame.spanYears,
-    showOuterPlanets: true,
+    showOuterPlanets: frame.showOuterPlanets,
     isPlaying: frame.isPlaying,
     skyFrame: frame.skyFrame,
     preset: null,
@@ -308,7 +327,12 @@ export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "
   };
 }
 
-/** The view a first visit's intro hands over on Start exploring or Skip: back at nearby stars, with every planet over 2 years. */
+/** The view the outro draws `seconds` in, for the page's view `base`: at its end, the view `introEndView` hands over, so the scene needn't rebuild the paths then. */
+export function outroView(base: ViewState, o: OutroFrame): ViewState {
+  return introView(base, { pitchAU: o.pitchAU, spanYears: INTRO_SPAN_YEARS, isPlaying: true, skyFrame: o.skyFrame, showOuterPlanets: o.showOuterPlanets });
+}
+
+/** The view a first visit's intro hands over on Start exploring or Skip: back at nearby stars, with Earth and the inner planets over 2 years. */
 export function introEndView(view: ViewState): ViewState {
   return {
     ...view,
@@ -318,9 +342,21 @@ export function introEndView(view: ViewState): ViewState {
     spanYears: INTRO_SPAN_YEARS,
     showMoon: false,
     showInnerPlanets: true,
-    showOuterPlanets: true,
+    showOuterPlanets: false,
     showVelocities: false,
   };
+}
+
+/**
+ * How the intro's camera reaches its next goal: `"cut"` straight there when
+ * playback starts the span over (the bodies jump anyway, and a glide back along
+ * the path would sweep across empty sky); `"glide"` when the Sun starts moving
+ * (what's framed changes from the ecliptic's disc to the axis); else `"follow"`.
+ */
+export function cameraMove(wasAtRest: boolean, atRest: boolean, lastPhase: number, phase: number): "cut" | "glide" | "follow" {
+  if (wasAtRest !== atRest) return "glide";
+  if (!atRest && phase < lastPhase) return "cut";
+  return "follow";
 }
 
 const NEPTUNE = PLANETS.find((p) => p.id === "neptune")!;
@@ -332,7 +368,7 @@ const speed = (pitchAU: number) => formatKms(sunSpeedKms(pitchAU)).replace(" ", 
 export const SUBTITLE_TEXT: Record<SubtitleId, string> = {
   picture: "This is how we usually picture the planets: going round a Sun that stands still.",
   notStill: "But the Sun isn’t still.",
-  nearbyStars: `Measured against the stars around it, the Sun moves at ${speed(LSR_PITCH)} toward Hercules, taking the planets along. Their orbits stretch into helices.`,
+  nearbyStars: `Measured against the stars around it, the Sun moves at ${speed(LSR_PITCH)} toward Hercules, taking the planets along. From the point of view of an observer at rest, their trajectories would appear to be helices.`,
   outerPlanets: `The farther out a planet, the longer its year, and the farther apart its coils: one turn of Neptune’s takes ${Math.round(NEPTUNE.periodYr)} years.`,
   galaxy: `Measured against the center of the Milky Way, the Sun moves at ${speed(GALACTIC_PITCH)}, toward Cygnus rather than Hercules. The helices stretch out almost straight.`,
 };

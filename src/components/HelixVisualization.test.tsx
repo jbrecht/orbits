@@ -553,11 +553,11 @@ describe("the intro", () => {
     expect(document.querySelector("[aria-live=polite]")!.textContent).toBe("");
   });
 
-  it("skips with Escape to every planet over 2 years at nearby stars, Angled, and remembers it was seen", async () => {
+  it("skips with Escape to Earth and the inner planets over 2 years at nearby stars, Angled, and remembers it was seen", async () => {
     await firstVisit();
     press("Escape");
     expect(scene.endIntro).toHaveBeenCalledExactlyOnceWith();
-    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showInnerPlanets: true, showOuterPlanets: true });
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showInnerPlanets: true, showOuterPlanets: false });
     expectFitAfterUpdate("angled");
     expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
     expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
@@ -572,7 +572,7 @@ describe("the intro", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
     expect(scene.exploreIntro).toHaveBeenCalledOnce();
     expect(scene.endIntro).not.toHaveBeenCalled();
-    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showOuterPlanets: true });
+    expect(lastView()).toMatchObject({ preset: "lsr", spanYears: 2, showOuterPlanets: false });
     expect(localStorage.getItem(INTRO_SEEN_KEY)).toBe("1");
     expect(document.querySelector("footer")!.inert).toBe(true);
     // The controls stay hidden until the outro's last second.
@@ -622,6 +622,24 @@ describe("the intro", () => {
     act(() => vi.advanceTimersByTime(300));
     expect(scene.playIntro).toHaveBeenCalledOnce();
     expect(scene.exploreIntro).toHaveBeenCalledOnce();
+    // And the fade that was covering the scene is lifted.
+    expect(document.querySelector(".bg-\\[\\#050811\\]")!.className).toContain("opacity-0");
+  });
+
+  it("marks what the intro hides and what stands in for it", async () => {
+    await renderPage();
+    const hidden = [...document.querySelectorAll("[data-intro-hide]")];
+    expect(hidden).toEqual([screen.getByText(/Drag to orbit/), screen.getByRole("button", { name: "Help" }), document.querySelector("footer")]);
+    expect([...document.querySelectorAll("[data-intro-show]")]).toEqual([screen.getByText(/to pause/)]);
+  });
+
+  it("still offers Watch the intro with reduced motion, which only stops it starting by itself", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) => ({ matches: query.includes("reduce"), addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    await renderPage();
+    press("?");
+    expect(screen.getByRole("button", { name: "Watch the intro" })).toBeTruthy();
   });
 
   it("pauses with Space and while Help is open, and ignores the other shortcuts", async () => {

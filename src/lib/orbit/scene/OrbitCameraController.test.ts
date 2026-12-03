@@ -754,7 +754,11 @@ describe("calling a glide off, and letting go of held keys", () => {
   it("puts the camera, zoom limit and far plane back as saveState found them", () => {
     controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
     const saved = controls.saveState();
-    controls.fitTo(sceneBounds({ ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 100, showOuterPlanets: true }), VIEWPORT, DEFAULT_ANGLES.galactic);
+    // A box wider than the zoom-out limit, so the fit raises the limit and the far plane.
+    controls.fitTo({ min: [-40000, -100, -100], max: [40000, 100, 100] }, VIEWPORT, DEFAULT_ANGLES.galactic);
+    // The wide fit moved all three, so putting them back is what's tested.
+    expect(camera.far).not.toBe(saved.far);
+    expect(controls.saveState().maxRadius).not.toBe(saved.maxRadius);
     controls.restoreState(saved);
     expect(controls.saveState()).toEqual(saved);
     expect(camera.far).toBe(saved.far);
