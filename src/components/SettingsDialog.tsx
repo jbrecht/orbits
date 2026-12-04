@@ -11,14 +11,21 @@ export interface VelocitiesDrawn {
 
 /**
  * Why fewer arrows are on screen than were turned on, and what brings them back; null when all are drawn.
- * With labels off (`named` false) an arrow is hidden only for being too short.
+ * With labels off (`named` false) an arrow is hidden only for being too short. While `playing`, a named
+ * one is also hidden where a body's label is about to pass over it or its name, which pausing ends.
  */
-function hiddenArrowsNote(v: VelocitiesDrawn | undefined, named: boolean): string | null {
+function hiddenArrowsNote(v: VelocitiesDrawn | undefined, named: boolean, playing: boolean): string | null {
   if (!v || v.drawn >= v.shown) return null;
-  if (v.drawn === 0) {
-    return `None drawn here: each is too short on screen${named ? " or has no room for its name" : ""}. Zoom in toward the Sun, or turn the view.`;
+  const none = v.drawn === 0;
+  const short = none ? "each is too short on screen" : "The rest are too short on screen";
+  if (named && playing) {
+    const passing = `${short}, or a label is in the way or about to be`;
+    return none
+      ? `None drawn here: ${passing}. Zoom in toward the Sun, turn the view, or pause.`
+      : `${v.drawn} of ${v.shown} drawn. ${passing}: zoom in toward the Sun, turn the view, or pause.`;
   }
-  return `${v.drawn} of ${v.shown} drawn. The rest are too short on screen${named ? " or have no room for their names" : ""}: zoom in toward the Sun, or turn the view.`;
+  if (none) return `None drawn here: ${short}${named ? " or has no room for its name" : ""}. Zoom in toward the Sun, or turn the view.`;
+  return `${v.drawn} of ${v.shown} drawn. ${short}${named ? " or have no room for their names" : ""}: zoom in toward the Sun, or turn the view.`;
 }
 
 /**
@@ -140,7 +147,7 @@ export function SettingsDialog({
           {/* Three lines tall always: the count changes as planets pass during playback, and the toggles above mustn't move with it. */}
           <p id="velocities-note" className="min-h-12 text-xs text-slate-400">
             {atRest
-              ? (view.showVelocities && hiddenArrowsNote(velocitiesDrawn, labelsVisible(view))) || "Show how fast the Sun really moves, and which way."
+              ? (view.showVelocities && hiddenArrowsNote(velocitiesDrawn, labelsVisible(view), view.isPlaying)) || "Show how fast the Sun really moves, and which way."
               : view.showVelocities
                 ? "On: shown in Heliocentric, with the Sun held still."
                 : "Shown only in Heliocentric, with the Sun held still."}

@@ -108,14 +108,30 @@ describe("ControlBar's note on the velocity arrows", () => {
   };
 
   it("says how many are drawn when the scene hides some, and what brings the rest back", () => {
-    expect(noteFor({ view: atRest, velocitiesDrawn: { drawn: 2, shown: 4 } })).toBe(
+    expect(noteFor({ view: atRest, isPlaying: false, velocitiesDrawn: { drawn: 2, shown: 4 } })).toBe(
       "2 of 4 drawn. The rest are too short on screen or have no room for their names: zoom in toward the Sun, or turn the view.",
     );
   });
 
   it("says none are drawn when the scene hides them all, so the toggle doesn't look broken", () => {
-    expect(noteFor({ view: atRest, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
+    expect(noteFor({ view: atRest, isPlaying: false, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
       "None drawn here: each is too short on screen or has no room for its name. Zoom in toward the Sun, or turn the view.",
+    );
+  });
+
+  it("while playing, says a label about to pass hides an arrow too, and offers pausing", () => {
+    const view = { ...atRest, isPlaying: true };
+    expect(noteFor({ view, velocitiesDrawn: { drawn: 2, shown: 4 } })).toBe(
+      "2 of 4 drawn. The rest are too short on screen, or a label is in the way or about to be: zoom in toward the Sun, turn the view, or pause.",
+    );
+    cleanup();
+    expect(noteFor({ view, velocitiesDrawn: { drawn: 0, shown: 4 } })).toBe(
+      "None drawn here: each is too short on screen, or a label is in the way or about to be. Zoom in toward the Sun, turn the view, or pause.",
+    );
+    cleanup();
+    // With no names to pass, playing changes nothing.
+    expect(noteFor({ view: { ...view, showSymbols: false, showNames: false }, velocitiesDrawn: { drawn: 3, shown: 4 } })).toBe(
+      "3 of 4 drawn. The rest are too short on screen: zoom in toward the Sun, or turn the view.",
     );
   });
 

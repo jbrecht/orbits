@@ -10,10 +10,12 @@ import {
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   sunScale,
+  type BodyId,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
 import { orbitsAt } from "../ephemeris";
 import { fadeOverlappingLabels, type LabelBox, type ScreenDisc, type ScreenRect } from "../labelLayout";
+import { LabelsAhead, type Projector } from "../labelsAhead";
 import { bodyOffset, helixFrame, playbackRate, sceneOrbits, sunX } from "../physics";
 import { orbitalPlane } from "../sky";
 import { velocityArrows, type VelocityId } from "../velocities";
@@ -21,22 +23,22 @@ import {
   MIN_DRAWN_ARROW_PX,
   VELOCITY_CLEARANCE_PX,
   clearlyNearer,
-  HOLD_SECONDS,
   grownBox,
   labelReach,
   newHold,
   placeVelocityLabels,
+  recheckHolds,
   velocityArrowOnScreen,
   velocityArrowShown,
   type VelocityArrowOnScreen,
   type VelocityLabelHold,
 } from "../velocityLabels";
-import { INITIAL_VIEW, PRESETS, isPlanetVisible, type ViewState } from "../view";
+import { INITIAL_VIEW, PLAYBACK_SPEEDS, PRESETS, isPlanetVisible, type ViewState } from "../view";
 import { topPanels, viewInsets } from "../viewBand";
 import { OrbitCameraController, viewAngles, viewBounds, type CameraView } from "./OrbitCameraController";
 
 // The velocity arrows' labels (#54) as OrbitScene places them after each View button's fit with the Sun at
-// rest, through a year of playback: the page as measured in Chrome (the info panel and the Help button at
+// rest, at moments through a year and, frame by frame, through 30 s of playback (#86): the page as measured in Chrome (the info panel and the Help button at
 // the top, the bar's top 189 px above the bottom), the body labels where OrbitScene first puts them, and
 // every label at about its size in Chrome.
 const MARGIN = 12;
@@ -96,10 +98,15 @@ function disc(p: Vec3, radius: number): ScreenDisc {
 }
 
 interface SceneAt {
-  /** Each body label shown, where OrbitScene places it before the Sun's and Earth's labels step aside. */
+  /** Each body label shown, where OrbitScene places it. */
   bodies: LabelBox[];
+  byId: Partial<Record<BodyId, LabelBox>>;
+  /** The labels among them that aren't faded, under another or over the Sun or Earth, so hide an arrowhead under them. */
+  covering: ScreenRect[];
   /** The Sun, then Earth's. */
   discs: ScreenDisc[];
+  /** The Sun's place on the axis. */
+  sunX: number;
 }
 
 /** The body labels and the Sun's and Earth's spheres on screen, `years` into playback. */
@@ -108,26 +115,68 @@ function sceneAt(view: ViewState, years: number): SceneAt {
   const orbits = sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch));
   const x = sunX(frame, years);
   const boxes: LabelBox[] = [];
-  const add = (p: Vec3, size: { width: number; height: number }, priority: number) => {
+  const byId: Partial<Record<BodyId, LabelBox>> = {};
+  const add = (id: BodyId, p: Vec3, size: { width: number; height: number }, priority: number) => {
     const s = project(p);
-    if (s.z <= 1) boxes.push({ x: s.x, y: s.y, ...size, depth: s.z, priority, shown: true, faded: false });
+    const box = { x: s.x, y: s.y, ...size, depth: s.z, priority, shown: s.z <= 1, faded: false };
+    byId[id] = box;
+    if (box.shown) boxes.push(box);
   };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
   // Scaled up where it would be too small to find, its label moving out with it, as frame() does.
   const sunGrowth = sunScale(disc([x, 0, 0], SUN_SPHERE_RADIUS).r);
-  add([x, -SUN_LABEL_DROP * sunGrowth, 0], BODY_LABEL, 1);
-  add([x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
+  add("sun", [x, -SUN_LABEL_DROP * sunGrowth, 0], BODY_LABEL, 1);
+  add("earth", [x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
   if (view.showMoon) {
     const [mx, my, mz] = bodyOffset(orbits, "moon", years);
-    add([x + ex + mx, ey + my + MOON_LABEL_LIFT, ez + mz], MOON_LABEL, 0);
+    add("moon", [x + ex + mx, ey + my + MOON_LABEL_LIFT, ez + mz], MOON_LABEL, 0);
   }
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
     const [px, py, pz] = bodyOffset(orbits, p, years);
-    add([x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
+    add(p.id, [x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
   }
-  return { bodies: boxes, discs: [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)] };
+  const discs = [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)];
+  // As OrbitScene fades them: under a label that outranks them, or over the Sun's or Earth's sphere.
+  fadeOverlappingLabels([...boxes], undefined, [
+    { ...discs[0], priority: 1 },
+    { ...discs[1], priority: 2 },
+  ]);
+  return { bodies: boxes, byId, covering: boxes.filter((b) => !b.faded).map((b) => grownBox(b, 0)), discs, sunX: x };
 }
+
+const projector: Projector = {
+  point(x, y, z, out) {
+    Object.assign(out, project([x, y, z]));
+  },
+  disc(x, y, z, radius, out) {
+    Object.assign(out, disc([x, y, z], radius));
+  },
+};
+
+/** What a run of playback carries from frame to frame, as OrbitScene does: each label's hold and its box. */
+interface Playback {
+  holds: VelocityLabelHold[];
+  labels: LabelBox[];
+  ahead: LabelsAhead;
+}
+
+const newPlayback = (view: ViewState): Playback => ({
+  holds: velocityArrows(view.skyFrame).map(newHold),
+  labels: velocityArrows(view.skyFrame).map((a) => velocityLabel(a.id)),
+  ahead: new LabelsAhead(),
+});
+
+const velocityLabel = (id: VelocityId): LabelBox => ({
+  x: 0,
+  y: 0,
+  width: VELOCITY_LABEL_WIDTH[id],
+  height: VELOCITY_LABEL_HEIGHT,
+  depth: 0,
+  priority: -1,
+  shown: false,
+  faded: false,
+});
 
 interface Placed {
   id: VelocityId;
@@ -135,24 +184,36 @@ interface Placed {
   label: LabelBox;
 }
 
-/** The velocity arrows and their labels, placed as OrbitScene places them in `at`, holding spots in `holds` when given. */
-function place(view: ViewState, at: SceneAt, holds?: VelocityLabelHold[], dt = 0): Placed[] {
+/**
+ * The velocity arrows and their labels, placed as OrbitScene places them in `at`. With `playback`, `years` into
+ * it and `dt` seconds after the frame before, as it places them while `playing`: holding spots, and looking ahead.
+ */
+function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt = 0, playing = true): Placed[] {
   const world = velocityArrows(view.skyFrame);
   const arrows = world.map((a) => velocityArrowOnScreen(a, a.headLength * ARROWHEAD_RADIUS, project, at.discs[0]));
-  const labels: LabelBox[] = world.map((a) => ({
-    x: 0,
-    y: 0,
-    width: VELOCITY_LABEL_WIDTH[a.id],
-    height: VELOCITY_LABEL_HEIGHT,
-    depth: 0,
-    priority: -1,
-    shown: false,
-    faded: false,
-  }));
+  const labels = playback?.labels ?? world.map((a) => velocityLabel(a.id));
   const longestFirst = world.map((_, i) => i).sort((a, b) => world[b].length - world[a].length);
   const obstacles = [...PANELS, ...at.bodies.map((b) => grownBox(b, VELOCITY_CLEARANCE_PX))];
-  const covering = at.bodies.map((b) => grownBox(b, 0));
-  placeVelocityLabels(arrows, labels, longestFirst, { area: AREA, obstacles, discs: at.discs, covering, coveringDiscs: [at.discs[1]] }, true, holds, dt);
+  const ahead = playback?.ahead.fill({
+    view,
+    orbits: sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch)),
+    phase: years,
+    sunX: at.sunX,
+    labelOf: (id) => at.byId[id],
+    sunDisc: { ...at.discs[0], priority: 1 },
+    earthPriority: 2,
+    projector,
+  });
+  placeVelocityLabels(
+    arrows,
+    labels,
+    longestFirst,
+    { area: AREA, obstacles, discs: at.discs, covering: at.covering, coveringDiscs: [at.discs[1]], ahead },
+    true,
+    playback?.holds,
+    dt,
+    playing,
+  );
   return longestFirst.map((i) => ({ id: world[i].id, arrow: arrows[i], label: labels[i] }));
 }
 
@@ -222,11 +283,11 @@ function fromHead(label: LabelBox, a: VelocityArrowOnScreen): number {
 /** How far the arrow's tip lands outside the Sun on screen. */
 const outsideSun = (a: VelocityArrowOnScreen, { discs: [sun] }: SceneAt) => Math.hypot(a.tip.x - sun.x, a.tip.y - sun.y) - sun.r;
 
-/** Whether a body label or Earth's disc covers the arrow's head, so its label is rightly hidden. */
-const headCovered = (a: VelocityArrowOnScreen, { bodies, discs: [, earth] }: SceneAt) => {
+/** Whether a body label that isn't faded, or Earth's disc, covers the arrow's head, so its label is rightly hidden. */
+const headCovered = (a: VelocityArrowOnScreen, { covering, discs: [, earth] }: SceneAt) => {
   const x = (a.tip.x + a.base.x) / 2;
   const y = (a.tip.y + a.base.y) / 2;
-  return bodies.some((b) => Math.abs(x - b.x) < b.width / 2 && Math.abs(y - b.y) < b.height / 2) || Math.hypot(x - earth.x, y - earth.y) < earth.r;
+  return covering.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom) || Math.hypot(x - earth.x, y - earth.y) < earth.r;
 };
 
 const views = ["angled", "alongPath", "side", "faceOn"] as const;
@@ -391,44 +452,126 @@ describe("velocity labels at Heliocentric", () => {
     }
   });
 
-  // At 60 frames a second, as the planets' labels sweep past: a label that gives up a spot goes back to it
-  // only once it has been clear HOLD_SECONDS, so it never hops away and straight back; and one hidden, while
-  // something passes or from the start, stays hidden until a spot has been clear that long, so it never blinks.
-  it.each([
+  // #86, at 60 frames a second, as the planets' labels sweep past: a label shows only where it will stay
+  // clear, so it never shows for less than 2 s, whatever is about to pass; it never moves while it shows;
+  // and once covered it's gone for a second at the least, so it never blinks. The 2 s and the second are
+  // the issue's, written out here so that changing the constants can't loosen them.
+  const SHOWN_SECONDS = 2;
+  const GONE_SECONDS = 1;
+  // What covers a label here is worked out frame by frame, apart from the look-ahead under test. Face-on
+  // is the view the button gives at rest; the others are reached by turning the camera.
+  const SECONDS = 30;
+  const quarter = PLAYBACK_SPEEDS[0];
+  const fastest = PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
+  const playbackCases = [
+    ["the LSR sky's Face-on view with the inner planets", heliocentric("lsr", { showInnerPlanets: true }), "faceOn"],
+    ["the galactic sky's Face-on view with the inner planets", heliocentric("galactic", { showInnerPlanets: true }), "faceOn"],
     ["the LSR sky's Angled view", heliocentric("lsr"), "angled"],
     ["the LSR sky's Angled view with the inner planets", heliocentric("lsr", { showInnerPlanets: true }), "angled"],
+    ["the galactic sky's Angled view with the inner planets", heliocentric("galactic", { showInnerPlanets: true }), "angled"],
     ["the galactic sky's Side view with the inner planets", heliocentric("galactic", { showInnerPlanets: true }), "side"],
     ["the LSR sky's Side view with the inner planets", heliocentric("lsr", { showInnerPlanets: true }), "side"],
-  ] as const)("hold their spots through playback in %s", (_, view, cameraView) => {
+    ["the LSR sky's Angled view with everything", heliocentric("lsr", { showInnerPlanets: true, showOuterPlanets: true, showMoon: true }), "angled"],
+    ["the LSR sky's Side view with the Moon", heliocentric("lsr", { showMoon: true }), "side"],
+    [`the LSR sky's Side view with the inner planets at ${quarter}×`, heliocentric("lsr", { showInnerPlanets: true, playbackSpeed: quarter }), "side"],
+    [`the LSR sky's Angled view with the inner planets at ${fastest}×`, heliocentric("lsr", { showInnerPlanets: true, playbackSpeed: fastest }), "angled"],
+  ] as const;
+
+  /** Each label's showings through `SECONDS` of playback, as [start, length] in seconds, with what went wrong. */
+  function play(view: ViewState, cameraView: CameraView) {
     fit(view, cameraView);
-    const holds = velocityArrows(view.skyFrame).map(newHold);
+    const playback = newPlayback(view);
     const dt = 1 / 60;
     const rate = playbackRate(view);
-    const trail = new Map<VelocityId, { x: number; y: number; t: number }[]>();
+    const shownAt = new Map<VelocityId, { t: number; x: number; y: number }>();
     const hiddenAt = new Map<VelocityId, number>();
+    const showings = new Map<VelocityId, [number, number][]>();
     const problems: string[] = [];
-    for (let frame = 0; frame < 14 * 60; frame++) {
+    const frames = SECONDS * 60;
+    for (let frame = 0; frame <= frames; frame++) {
       const t = frame * dt;
-      for (const { id, label } of place(view, sceneAt(view, t * rate), holds, frame === 0 ? 0 : dt)) {
+      const years = t * rate;
+      for (const { id, label } of place(view, sceneAt(view, years), playback, years, frame === 0 ? 0 : dt)) {
+        const since = shownAt.get(id);
         if (!label.shown) {
-          if (!hiddenAt.has(id)) hiddenAt.set(id, t);
+          if (since === undefined) continue;
+          shownAt.delete(id);
+          hiddenAt.set(id, t);
+          showings.set(id, [...(showings.get(id) ?? []), [since.t, t - since.t]]);
+          if (t - since.t < SHOWN_SECONDS - dt / 2) problems.push(`${id} showed for only ${(t - since.t).toFixed(2)} s, from ${since.t.toFixed(2)} s`);
           continue;
         }
-        const since = hiddenAt.get(id);
-        hiddenAt.delete(id);
-        if (since !== undefined && t - since < HOLD_SECONDS - dt / 2) problems.push(`${id} blinked back after ${(t - since).toFixed(2)} s at ${t.toFixed(2)} s`);
-        const spots = trail.get(id) ?? [];
-        trail.set(id, spots);
-        const last = spots.at(-1);
-        if (last && Math.hypot(label.x - last.x, label.y - last.y) < 1) continue;
-        // A move: back to a spot it left less than HOLD_SECONDS ago is a hop.
-        const prev = spots.at(-2);
-        if (prev && last && Math.hypot(label.x - prev.x, label.y - prev.y) < 1 && t - last.t < HOLD_SECONDS - dt / 2) {
-          problems.push(`${id} hopped back after ${(t - last.t).toFixed(2)} s at ${t.toFixed(2)} s`);
+        if (since !== undefined) {
+          if (Math.hypot(label.x - since.x, label.y - since.y) > 0.5) problems.push(`${id} moved at ${t.toFixed(2)} s`);
+          continue;
         }
-        spots.push({ x: label.x, y: label.y, t });
+        shownAt.set(id, { t, x: label.x, y: label.y });
+        const gone = hiddenAt.get(id);
+        if (gone !== undefined && t - gone < GONE_SECONDS - dt / 2) problems.push(`${id} blinked: back ${(t - gone).toFixed(2)} s after it went, at ${t.toFixed(2)} s`);
+      }
+    }
+    // Still showing at the end.
+    for (const [id, since] of shownAt) showings.set(id, [...(showings.get(id) ?? []), [since.t, SECONDS - since.t]]);
+    return { showings, problems };
+  }
+
+  it.each(playbackCases)("show for 2 s or more at a time, never move and never blink, through playback in %s", (_, view, cameraView) => {
+    const { showings, problems } = play(view, cameraView);
+    expect(problems).toEqual([]);
+    // It mustn't pass by showing nothing.
+    expect(showings.size).toBeGreaterThan(0);
+  });
+
+  // Paused at moments through a lap of Mercury's and then played: a label shown while paused either stays
+  // exactly where it was, for 2 s or more, or goes at once; none hops as Play is pressed.
+  it("keep each label where it was, or hide it, as playback starts in the LSR sky's Side view with the inner planets", () => {
+    const view = heliocentric("lsr", { showInnerPlanets: true });
+    fit(view, "side");
+    const dt = 1 / 60;
+    const rate = playbackRate(view);
+    const problems: string[] = [];
+    let kept = 0;
+    let hidden = 0;
+    for (let start = 0; start < 6; start += 0.3) {
+      const playback = newPlayback(view);
+      const paused = new Map(place(view, sceneAt(view, start * rate), playback, start * rate, 0, false).map((p) => [p.id, { ...p.label }]));
+      recheckHolds(playback.holds);
+      const gone = new Set<VelocityId>();
+      for (let frame = 1; frame <= (SHOWN_SECONDS + 0.5) * 60; frame++) {
+        const t = start + frame * dt;
+        for (const { id, label } of place(view, sceneAt(view, t * rate), playback, t * rate, dt)) {
+          const was = paused.get(id)!;
+          if (!was.shown || gone.has(id)) continue;
+          if (!label.shown) {
+            gone.add(id);
+            if (frame > 1 && frame * dt < SHOWN_SECONDS - dt / 2) problems.push(`paused at ${start.toFixed(1)} s: ${id} stayed at Play and went ${(frame * dt).toFixed(2)} s later`);
+            if (frame === 1) hidden++;
+          } else if (Math.hypot(label.x - was.x, label.y - was.y) > 0.5) {
+            problems.push(`paused at ${start.toFixed(1)} s: ${id} moved ${(frame * dt).toFixed(2)} s after Play`);
+          } else if (frame === 1) {
+            kept++;
+          }
+        }
       }
     }
     expect(problems).toEqual([]);
+    // Both happen: it mustn't pass by keeping nothing, or by hiding nothing.
+    expect(kept).toBeGreaterThan(0);
+    expect(hidden).toBeGreaterThan(0);
+  });
+
+  // The look-ahead mustn't pass by hiding everything: where nothing crosses an arrow it stays, and one
+  // Earth's label crosses once a lap (5 s) comes back each time.
+  it("keep the CMB arrow named throughout in the LSR sky's Angled view, and bring the Local Group's back after Earth passes", () => {
+    const { showings } = play(heliocentric("lsr"), "angled");
+    expect(showings.get("cmb")).toEqual([[0, SECONDS]]);
+    expect(showings.get("localGroup")!.length).toBeGreaterThanOrEqual(5);
+  });
+
+  // #85's review: Mercury's label, faded over the Sun, hid the Nearby stars arrow each lap. Faded, it lets the head show.
+  it("keep the Nearby stars arrow named much of the time in the LSR sky's Side view with the inner planets", () => {
+    const { showings } = play(heliocentric("lsr", { showInnerPlanets: true }), "side");
+    const shown = showings.get("lsr")!.reduce((sum, [, length]) => sum + length, 0);
+    expect(shown).toBeGreaterThan(SECONDS / 3);
   });
 });
