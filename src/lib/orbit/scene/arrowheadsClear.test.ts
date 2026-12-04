@@ -135,7 +135,7 @@ describe("arrowheads after a fit", () => {
   ] as const;
   const bodies = [
     ["Earth alone", {}],
-    ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+    ["everything", { showInnerPlanets: true, showOuterPlanets: true }],
   ] as const;
   const cases = starts.flatMap(([name, view]) => bodies.map(([shown, extra]) => [name, shown, { ...view, ...extra }] as const));
   const views = ["angled", "alongPath", "side", "faceOn"] as const;

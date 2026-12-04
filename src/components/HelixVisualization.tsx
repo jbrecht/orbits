@@ -46,7 +46,7 @@ interface FitRequest {
 }
 
 /** The toggles that show bodies, whose paths can reach past the view. */
-const BODY_TOGGLES: ReadonlySet<ToggleKey> = new Set(["showMoon", "showInnerPlanets", "showOuterPlanets"]);
+const BODY_TOGGLES: ReadonlySet<ToggleKey> = new Set(["showInnerPlanets", "showOuterPlanets"]);
 
 const SHORTCUT_VIEWS: Record<Exclude<AppShortcut, "togglePlay" | "slower" | "faster" | "help">, CameraView> = {
   angledView: "angled",

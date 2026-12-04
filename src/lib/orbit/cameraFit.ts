@@ -2,8 +2,6 @@ import {
   ARROWHEAD_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  MOON_LABEL_LIFT,
-  MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
   SUN_SPHERE_RADIUS,
@@ -11,7 +9,6 @@ import {
   planetReach,
   type PlanetConfig,
 } from "./bodies";
-import { MOON_VISUAL_RADIUS_UNITS } from "./constants";
 import { orbitsAt } from "./ephemeris";
 import { axisExtension, axisOverhang, bodyOffset, eclipticDiscRadius, helixFrame, restAxisReach, orbitOffset, sceneOrbits, sunX, type HelixFrame, type SceneOrbits } from "./physics";
 import { orbitalPlane, type OrbitalPlane, type Sky } from "./sky";
@@ -86,17 +83,12 @@ export function sceneBounds(view: ViewState, axisBehind = true, sky: Sky = view.
   }
   for (const x of [frame.xStart, sunEnd]) addPoint(bounds, points, [x, -SUN_LABEL_DROP, 0], 0, "label");
 
-  // With the Moon on, Earth's room covers the Moon, and its label, wherever it is around Earth.
-  const earthPad = view.showMoon ? Math.max(EARTH_SPHERE_RADIUS, MOON_VISUAL_RADIUS_UNITS + MOON_SPHERE_RADIUS) : EARTH_SPHERE_RADIUS;
-  const earthLabels: Label[] = [{ lift: EARTH_LABEL_LIFT, pad: 0 }];
-  if (view.showMoon) earthLabels.push({ lift: MOON_LABEL_LIFT, pad: MOON_VISUAL_RADIUS_UNITS });
   const span = (periodYr: number) => (atRest ? periodYr : view.spanYears);
   const orbits = sceneOrbits(plane, orbitsAt(view.epoch));
-  addPath(bounds, points, frame, orbits, "earth", 1, span(1), earthPad, earthLabels);
+  addPath(bounds, points, frame, orbits, "earth", 1, span(1), EARTH_SPHERE_RADIUS, EARTH_LABEL_LIFT);
   for (const p of PLANETS) {
     if (!isPlanetVisible(view, p)) continue;
-    const labels = [{ lift: p.sphereRadius + PLANET_LABEL_GAP, pad: 0 }];
-    addPath(bounds, points, frame, orbits, p, p.periodYr, span(p.periodYr), planetReach(p), labels);
+    addPath(bounds, points, frame, orbits, p, p.periodYr, span(p.periodYr), planetReach(p), p.sphereRadius + PLANET_LABEL_GAP);
   }
   if (atRest) {
     for (const { tip, dir, headLength } of velocitiesShown(view) ? velocityArrows(sky) : []) {
@@ -151,15 +143,9 @@ function addPoint(bounds: Bounds, points: FitPoint[], p: Vec3, pad: number, on: 
   }
 }
 
-/** A label's anchor, `lift` above a body, with room `pad` around it for wherever the label may be. */
-interface Label {
-  lift: number;
-  pad: number;
-}
-
 /**
- * Grows `bounds` to cover a path over the span, plus `pad`, and the labels'
- * anchors all along it. Along the Sun's
+ * Grows `bounds` to cover a path over the span, plus `pad`, and its label's
+ * anchor, `labelLift` above the body, all along it. Along the Sun's
  * path a body gets one period further each orbit, so its path reaches farthest
  * back in its first orbit and farthest forward in its last; across the path,
  * any one orbit reaches as far as all of them. Sampling the first and last
@@ -174,7 +160,7 @@ function addPath(
   periodYr: number,
   spanYears: number,
   pad: number,
-  labels: Label[],
+  labelLift: number,
 ) {
   const window = Math.min(periodYr, spanYears);
   for (const start of window < spanYears ? [0, spanYears - window] : [0]) {
@@ -183,7 +169,7 @@ function addPath(
       const offset = bodyOffset(orbits, body, years);
       offset[0] += sunX(frame, years);
       addPoint(bounds, points, offset, pad, "path");
-      for (const label of labels) addPoint(bounds, points, [offset[0], offset[1] + label.lift, offset[2]], label.pad, "label");
+      addPoint(bounds, points, [offset[0], offset[1] + labelLift, offset[2]], 0, "label");
     }
   }
 }

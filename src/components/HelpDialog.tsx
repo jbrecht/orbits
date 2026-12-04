@@ -249,17 +249,18 @@ export function HelpDialog({
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       The dashed yellow line and its arrow are the Sun’s straight path. Dashed lines join each planet to the
-                      Sun, and a solid line joins the Moon to Earth.
+                      Sun.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       Each body starts where it really is today. The planets then follow their real orbits: ellipses with
                       the Sun off-center, most visibly in Mercury’s and Mars’s, so each speeds up as it nears the Sun. For
-                      the next hundred years each planet stays within a degree of its real place, and the Moon within
-                      about 8°.
+                      the next hundred years each planet stays within a degree of its real place.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       The sizes aren’t to scale: the Sun and the planets are drawn far larger than they are next to their
-                      orbits. At true scale, even Jupiter would be too small to see.
+                      orbits, or they’d be too small to see. To see them at their real sizes, turn on True Sizes in
+                      Settings (the gear button). Each shrinks to a dot, kept at least 2 pixels wide, with a dark ring so you can find it on its
+                      path, and stays a dot at almost any zoom; only the Sun grows, to a few pixels.
                     </p>
                   </section>
 
@@ -368,7 +369,7 @@ export function HelpDialog({
                       <li>
                         <span className="font-semibold text-slate-200">{heliocentric.label}:</span>{" "}
                         The Sun held still ({formatKms(heliocentric.kms)}): closed orbits, the ecliptic’s disc, the other
-                        planets’ paths fainter south of it and no Moon path. The sky stays as the last moving frame left it.
+                        planets’ paths fainter south of it. The sky stays as the last moving frame left it.
                         With the Sun’s velocity arrows shown, the dashed line comes back, without the yellow arrow, running
                         along that frame’s own colored arrow when it’s drawn (see The Sun’s Motions).
                       </li>
@@ -437,14 +438,6 @@ export function HelpDialog({
                     <h3 className="mb-1 font-semibold text-white">Bodies & Labels</h3>
                     <ul className="space-y-1.5 text-slate-400">
                       <li>
-                        <span className="font-semibold text-slate-200">Moon:</span> Toggles Earth’s Moon (27.32-day period,
-                        ~13.37 orbits per Earth year). Its orbit is drawn about 120 times wider than it is, to be seen, so it
-                        races round Earth and, at slow speeds, loops back along the path where the real Moon doesn’t. It
-                        starts on the side of Earth where it really is today, so it sits toward the Sun near new moon and
-                        away from it near full. Its orbit is tilted 5° from Earth’s, as the real one is, though that’s too
-                        little to see here.
-                      </li>
-                      <li>
                         <span className="font-semibold text-slate-200">Inner Planets:</span> Toggles Mercury, Venus, and Mars on their
                         real orbits.
                       </li>
@@ -453,14 +446,20 @@ export function HelpDialog({
                         Neptune on their real orbits.
                       </li>
                       <li>
-                        Turning on the Moon or a group of planets reframes the camera, keeping its angle, if they’d reach
-                        off screen, unless you’ve already zoomed or panned the Sun or a path off screen. Turning one off
+                        Turning on a group of planets reframes the camera, keeping its angle, if they’d reach off
+                        screen, unless you’ve already zoomed or panned the Sun or a path off screen. Turning one off
                         leaves the camera where it is; press a View button to reframe.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Symbols / Names:</span> In Settings (the gear
-                        button). Independently toggle astronomical glyphs (<Code nowrap>☉ ⊕ ☽ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full
+                        button). Independently toggle astronomical glyphs (<Code nowrap>☉ ⊕ ☿ ♀ ♂ ♃ ♄ ♅ ♆</Code>) and full
                         body names.
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-200">True Sizes:</span> Also in Settings. Draws the Sun
+                        and the planets at their real sizes next to their orbits, as dots, with each label moved in beside
+                        its dot. The camera stays where it is. With Symbols and Names both off, the dashed lines to the
+                        Sun show which dots are planets.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">Sun’s Velocity Arrows:</span> Also in Settings. In{" "}
@@ -508,7 +507,7 @@ export function HelpDialog({
                         going round at the ends. It changes only how fast you watch, not the Sun’s speed or the shape of
                         the paths. At 1×, playback crosses the span in {SWEEP_SECONDS} s. It never spins a body shown
                         more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So at
-                        longer spans or higher speeds, sooner with the Moon or the inner planets shown, it plays slower
+                        longer spans or higher speeds, sooner with the inner planets shown, it plays slower
                         than chosen, and a note after the button says which body.
                       </li>
                       <li>

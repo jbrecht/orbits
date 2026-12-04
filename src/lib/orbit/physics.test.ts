@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLANETS } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { ELEMENTS, moonDirection, moonLongitude, moonOrbitAt, orbitsAt, type EclipticVec } from "./ephemeris";
+import { ELEMENTS, orbitsAt, type EclipticVec } from "./ephemeris";
 import { HORIZONS } from "./horizons.testing";
 import {
   CIRCUMFERENCE_AU,
   MAX_ORBITS_PER_SECOND,
-  MOON_PERIOD_YR,
-  MOON_VISUAL_RADIUS_UNITS,
   ORBIT_RADIUS_AU,
   RADIUS_UNITS,
   REST_YEARS_PER_SECOND,
@@ -61,11 +59,10 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [
 const FRAMES = ["lsr", "galactic"] as const;
 const MERCURY = PLANETS.find((p) => p.id === "mercury")!;
 const orbitsIn = (frame: (typeof FRAMES)[number], epoch = INITIAL_VIEW.epoch): SceneOrbits => sceneOrbits(orbitalPlane(frame), orbitsAt(epoch));
-/** Earth, Mercury (the fastest planet, on the most eccentric and most tilted orbit) and the Moon around Earth, with their periods. */
-const BODIES: ["Earth" | "Mercury" | "the Moon", "earth" | "moon" | typeof MERCURY, number][] = [
+/** Earth and Mercury (the fastest planet, on the most eccentric and most tilted orbit), with their periods. */
+const BODIES: ["Earth" | "Mercury", "earth" | typeof MERCURY, number][] = [
   ["Earth", "earth", 1],
   ["Mercury", MERCURY, MERCURY.periodYr],
-  ["the Moon", "moon", MOON_PERIOD_YR],
 ];
 
 describe("presets", () => {
@@ -141,7 +138,6 @@ describe("bodyOffset", () => {
   /** A drawn offset turned back into ecliptic coordinates. */
   const toEcliptic = (o: Vec3, plane: ReturnType<typeof orbitalPlane>): EclipticVec => [dot(o, plane.u), dot(o, plane.v), dot(o, plane.normal)];
   const angle = (a: EclipticVec, b: EclipticVec) => Math.acos(Math.min(1, dot(a as Vec3, b as Vec3) / Math.hypot(...a) / Math.hypot(...b))) / DEG;
-  const apart = (a: number, b: number) => Math.abs(((((a - b) / DEG) % 360) + 540) % 360 - 180);
 
   for (const frame of FRAMES) {
     const plane = orbitalPlane(frame);
@@ -157,31 +153,12 @@ describe("bodyOffset", () => {
         }
       });
     }
-
-    it(`draws the Moon where moonDirection puts it, its tilt on the right side of the ecliptic (${frame})`, () => {
-      const epoch = Date.parse("1992-04-12T00:00:00Z");
-      const orbits = orbitsIn(frame, epoch);
-      for (const years of [0, 0.01, 0.05, 0.3, 4.7, 9.3]) {
-        const drawn = toEcliptic(bodyOffset(orbits, "moon", years), plane);
-        const real = moonDirection(moonOrbitAt(epoch), years);
-        for (let i = 0; i < 3; i++) expect(drawn[i]).toBeCloseTo(MOON_VISUAL_RADIUS_UNITS * real[i], 10);
-      }
-      // Meeus's example 47.a: β −3.23°.
-      const start = toEcliptic(bodyOffset(orbits, "moon", 0), plane);
-      expect(Math.asin(start[2] / MOON_VISUAL_RADIUS_UNITS) / DEG).toBeCloseTo(-3.23, 0);
-    });
-
-    it(`draws the Moon at t = 0 on the side of Earth it's really on (${frame})`, () => {
-      const epoch = Date.parse("2026-11-29T00:00:00Z");
-      const drawn = toEcliptic(bodyOffset(orbitsIn(frame, epoch), "moon", 0), plane);
-      expect(apart(Math.atan2(drawn[1], drawn[0]), moonLongitude(epoch))).toBeLessThan(0.2);
-    });
   }
 
   it("writes into the tuple it's given, so a frame allocates nothing", () => {
     const out: Vec3 = [0, 0, 0];
     const orbits = orbitsIn("lsr");
-    for (const body of ["earth", "moon", MERCURY] as const) expect(bodyOffset(orbits, body, 0.7, out)).toBe(out);
+    for (const body of ["earth", MERCURY] as const) expect(bodyOffset(orbits, body, 0.7, out)).toBe(out);
   });
 });
 
@@ -192,7 +169,7 @@ describe("the Sun at rest", () => {
     for (const years of [0, 0.3, span / 2, span]) expect(sunX(frame, years)).toBeCloseTo(0, 12);
   });
 
-  it.each(BODIES.filter(([name]) => name !== "the Moon"))("closes %s's path into a ring: one period on, it's back where it started", (_, body, period) => {
+  it.each(BODIES)("closes %s's path into a ring: one period on, it's back where it started", (_, body, period) => {
     const orbits = orbitsIn("lsr");
     const frame = helixFrame(0, 2);
     const at = (years: number) => {
@@ -215,14 +192,14 @@ describe("the Sun at rest", () => {
     expect(restAxisReach({ ...INITIAL_VIEW, showOuterPlanets: true })).toBeCloseTo(neptune * 1.25);
   });
 
-  it("makes the ecliptic's disc 19% wider than the farthest any body shown gets from the Sun, the Moon included", () => {
+  it("makes the ecliptic's disc 19% wider than the farthest any body shown gets from the Sun", () => {
     const widerBy = (view: ViewState, radius: number) => eclipticDiscRadius(view) / radius;
     const neptune = aphelionUnits("neptune", INITIAL_VIEW.epoch);
     const earth = aphelionUnits("earth", INITIAL_VIEW.epoch);
     for (const [view, radius] of [
       [INITIAL_VIEW, earth],
-      [{ ...INITIAL_VIEW, showMoon: true }, earth + MOON_VISUAL_RADIUS_UNITS],
-      [{ ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }, neptune],
+      [{ ...INITIAL_VIEW, showInnerPlanets: true }, aphelionUnits("mars", INITIAL_VIEW.epoch)],
+      [{ ...INITIAL_VIEW, showInnerPlanets: true, showOuterPlanets: true }, neptune],
     ] as const) {
       expect(widerBy(view, radius)).toBeCloseTo(1.19, 12);
     }
@@ -246,6 +223,11 @@ describe("the Sun at rest", () => {
     expect(helixInputsChanged(INITIAL_VIEW, atRest)).toBe(true);
     expect(helixInputsChanged(atRest, { ...atRest, pitchAU: 0.05 })).toBe(true);
   });
+
+  it("rebuilds them when True Sizes changes, since the velocity arrows start at the Sun's edge, and it's off to begin with", () => {
+    expect(INITIAL_VIEW.trueSize).toBe(false);
+    expect(helixInputsChanged(INITIAL_VIEW, { ...INITIAL_VIEW, trueSize: true })).toBe(true);
+  });
 });
 
 describe("orbits", () => {
@@ -268,16 +250,6 @@ describe("orbits", () => {
       const unit = normal.map((n) => n / Math.hypot(...normal)) as Vec3;
       for (const o of samples) expect(dot(o, unit) / Math.hypot(...o)).toBeCloseTo(0, 9);
       expect((Math.acos(dot(unit, plane.normal)) * 180) / Math.PI).toBeCloseTo(inc, 1);
-    });
-
-    it(`tilts the Moon's orbit 5.1° from the ecliptic, at its made-up radius (${frame})`, () => {
-      const lats = Array.from({ length: 96 }, (_, i) => {
-        const o = bodyOffset(orbits, "moon", (i / 96) * MOON_PERIOD_YR);
-        expect(Math.hypot(...o)).toBeCloseTo(MOON_VISUAL_RADIUS_UNITS, 10);
-        return (Math.asin(dot(o, plane.normal) / MOON_VISUAL_RADIUS_UNITS) * 180) / Math.PI;
-      });
-      expect(Math.max(...lats)).toBeCloseTo(5.145, 1);
-      expect(Math.min(...lats)).toBeCloseTo(-5.145, 1);
     });
 
     it.each(BODIES)(`sends %s round prograde, anticlockwise seen from ecliptic north (${frame})`, (_, body, period) => {
@@ -311,8 +283,9 @@ describe("orbits", () => {
 });
 
 describe("playback", () => {
-  const earthOnly = { ...INITIAL_VIEW, showMoon: false, showInnerPlanets: false, showOuterPlanets: false };
+  const earthOnly = { ...INITIAL_VIEW, showInnerPlanets: false, showOuterPlanets: false };
   const mercury = PLANETS.find((p) => p.id === "mercury")!;
+  const mercuryTurnYr = mercury.periodYr / perihelionSpeedUp(ELEMENTS.mercury.at2000[1]);
 
   it.each([1, 2, 29])("sweeps a %s-year span in SWEEP_SECONDS while Earth turns slowly enough", (spanYears) => {
     expect(advancePlayback(0, SWEEP_SECONDS / 2, { ...earthOnly, spanYears })).toBeCloseTo(spanYears / 2);
@@ -322,15 +295,14 @@ describe("playback", () => {
     expect(advancePlayback(9, SWEEP_SECONDS * 0.2, { ...earthOnly, spanYears: 10 })).toBeCloseTo(1);
   });
 
-  it("leaves the default span's speed alone, even with the Moon shown", () => {
-    expect(playbackRate({ ...INITIAL_VIEW, showMoon: true })).toBeCloseTo(INITIAL_VIEW.spanYears / SWEEP_SECONDS);
-    expect(playbackSlowedFor({ ...INITIAL_VIEW, showMoon: true })).toBeNull();
+  it("leaves the default span's speed alone, even with the inner planets shown", () => {
+    expect(playbackRate({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeCloseTo(INITIAL_VIEW.spanYears / SWEEP_SECONDS);
+    expect(playbackSlowedFor({ ...INITIAL_VIEW, showInnerPlanets: true })).toBeNull();
   });
 
   it.each([
     ["Earth", earthOnly, 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1])],
-    ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercury.periodYr / perihelionSpeedUp(ELEMENTS.mercury.at2000[1])],
-    ["the Moon", { ...earthOnly, showInnerPlanets: true, showMoon: true }, MOON_PERIOD_YR],
+    ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercuryTurnYr],
   ])("slows a 100-year span so %s turns at most MAX_ORBITS_PER_SECOND, even at its fastest", (name, view, turnYr) => {
     expect(fastestBody(view)).toMatchObject({ name, turnYr });
     const rate = playbackRate({ ...view, spanYears: 100 });
@@ -375,10 +347,10 @@ describe("playback", () => {
     expect(advancePlayback(spanYears - 0.1, 5, { ...earthOnly, pitchAU: 0, spanYears })).toBeCloseTo(spanYears + 0.9);
   });
 
-  it("with the Sun at rest, plays at REST_YEARS_PER_SECOND even with the Moon shown, which keeps it under the cap", () => {
-    expect(playbackRate({ ...earthOnly, pitchAU: 0, showMoon: true })).toBe(REST_YEARS_PER_SECOND);
-    expect(playbackSlowedFor({ ...earthOnly, pitchAU: 0, showMoon: true })).toBeNull();
-    expect(REST_YEARS_PER_SECOND / MOON_PERIOD_YR).toBeLessThanOrEqual(MAX_ORBITS_PER_SECOND);
+  it("with the Sun at rest, plays at REST_YEARS_PER_SECOND even with the inner planets shown, which keeps it under the cap", () => {
+    expect(playbackRate({ ...earthOnly, pitchAU: 0, showInnerPlanets: true })).toBe(REST_YEARS_PER_SECOND);
+    expect(playbackSlowedFor({ ...earthOnly, pitchAU: 0, showInnerPlanets: true })).toBeNull();
+    expect(REST_YEARS_PER_SECOND / mercuryTurnYr).toBeLessThanOrEqual(MAX_ORBITS_PER_SECOND);
   });
 
   it.each([0.25, 0.5, 2, 4])("advances the phase at %s× the usual rate", (playbackSpeed) => {
@@ -392,18 +364,21 @@ describe("playback", () => {
   });
 
   it("slows what 1× plays even when the cap holds it", () => {
-    const capped = { ...earthOnly, showMoon: true, spanYears: 100 };
+    const capped = { ...earthOnly, showInnerPlanets: true, spanYears: 100 };
     expect(playbackRate({ ...capped, playbackSpeed: 0.25 })).toBeCloseTo(playbackRate(capped) / 4);
-    expect(playbackSlowedFor({ ...capped, playbackSpeed: 0.25 })).toBe("the Moon");
+    expect(playbackSlowedFor({ ...capped, playbackSpeed: 0.25 })).toBe("Mercury");
   });
 
   it("stops a faster speed at the cap, and says which body holds it there", () => {
-    const view = { ...earthOnly, showMoon: true, spanYears: 2 };
+    const view = { ...earthOnly, showInnerPlanets: true, spanYears: 2 };
     expect(playbackSlowedFor(view)).toBeNull();
+    // 2× is still under Mercury's cap.
+    expect(playbackSlowedFor({ ...view, playbackSpeed: 2 })).toBeNull();
+    expect(playbackRate({ ...view, playbackSpeed: 2 })).toBeCloseTo(playbackRate(view) * 2);
     const rate = playbackRate({ ...view, playbackSpeed: 4 });
     expect(rate).toBeLessThan(playbackRate(view) * 4);
-    expect(rate / MOON_PERIOD_YR).toBeCloseTo(MAX_ORBITS_PER_SECOND);
-    expect(playbackSlowedFor({ ...view, playbackSpeed: 4 })).toBe("the Moon");
+    expect(rate / mercuryTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+    expect(playbackSlowedFor({ ...view, playbackSpeed: 4 })).toBe("Mercury");
   });
 
   it("doesn't rebuild the paths or move the phase when only the playback speed changes", () => {
@@ -512,9 +487,17 @@ describe("describeScene", () => {
   });
 
   it("lists every body shown", () => {
-    const view = { ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true };
+    const view = { ...INITIAL_VIEW, showInnerPlanets: true };
     expect(describeScene(view)).toBe(
-      "Helical paths of Earth, the Moon, Mercury, Venus and Mars around the Sun’s straight path, over 2 years",
+      "Helical paths of Earth, Mercury, Venus and Mars around the Sun’s straight path, over 2 years",
+    );
+  });
+
+  it("says when the bodies are drawn at their real sizes, moving and at rest", () => {
+    const sizes = ", with the Sun and planets drawn at their real sizes";
+    expect(describeScene({ ...INITIAL_VIEW, trueSize: true })).toBe(`Helical path of Earth around the Sun’s straight path, over 2 years${sizes}`);
+    expect(describeScene({ ...INITIAL_VIEW, trueSize: true, pitchAU: 0, showVelocities: true })).toBe(
+      `Orbit of Earth around the Sun, which is held still${sizes}. ${arrows}`,
     );
   });
 
@@ -523,8 +506,8 @@ describe("describeScene", () => {
     [INITIAL_VIEW, "Orbit of Earth around the Sun, which is held still"],
     [{ ...INITIAL_VIEW, showVelocities: true }, `Orbit of Earth around the Sun, which is held still. ${arrows}`],
     [
-      { ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true, showVelocities: true },
-      `Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still, with the Moon going round Earth. ${arrows}`,
+      { ...INITIAL_VIEW, showOuterPlanets: true, showVelocities: true },
+      `Orbits of Earth, Jupiter, Saturn, Uranus and Neptune around the Sun, which is held still. ${arrows}`,
     ],
   ])("describes closed orbits, not helices, and the Sun's velocity arrows when shown, with the Sun at rest", (view, expected) => {
     expect(describeScene({ ...view, pitchAU: 0 })).toBe(expected);

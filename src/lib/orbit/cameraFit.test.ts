@@ -60,7 +60,7 @@ function cameraAt(target: Vec3, distance: number, o: FitOptions): THREE.Perspect
 
 describe("sceneBounds", () => {
   const outer = { ...INITIAL_VIEW, showOuterPlanets: true };
-  const all = { ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true };
+  const all = { ...INITIAL_VIEW, showInnerPlanets: true, showOuterPlanets: true };
   for (const skyFrame of ["lsr", "galactic"] as const) {
     it.each([
       ["the opening view", INITIAL_VIEW],
@@ -165,7 +165,7 @@ describe("fitBounds", () => {
   it.each([
     ["the opening view", INITIAL_VIEW],
     ["galactic over 100 years", { ...INITIAL_VIEW, pitchAU: 52.95, spanYears: 100 }],
-    ["every planet over 2 years", { ...INITIAL_VIEW, showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+    ["every planet over 2 years", { ...INITIAL_VIEW, showInnerPlanets: true, showOuterPlanets: true }],
   ])("keeps every sampled point of %s inside the visible area, touching its edge, centred", (_, view) => {
     expectFittedAndCentred(sceneBounds(view), OPTIONS);
   });
@@ -224,9 +224,9 @@ describe("fitBounds", () => {
     const views = (["lsr", "galactic"] as const).flatMap((skyFrame) =>
       [
         ["Earth alone", {}],
-        ["every planet", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+        ["every planet", { showInnerPlanets: true, showOuterPlanets: true }],
         ["Earth and the velocity arrows", { showVelocities: true }],
-        ["every planet and the velocity arrows", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true, showVelocities: true }],
+        ["every planet and the velocity arrows", { showInnerPlanets: true, showOuterPlanets: true, showVelocities: true }],
       ].map(([name, extra]) => [`${name} (${skyFrame})`, { ...INITIAL_VIEW, ...(extra as object), pitchAU: 0, skyFrame }] as const),
     );
 

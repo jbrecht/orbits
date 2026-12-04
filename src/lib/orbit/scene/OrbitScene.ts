@@ -5,20 +5,22 @@ import {
   arrowHeadScale,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
+  EARTH_TRUE_RADIUS,
+  labelCentreY,
   JUPITER_BAND_OUTER,
-  MOON_LABEL_LIFT,
-  MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
   SATURN_RINGS_OUTER,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
+  SUN_TRUE_RADIUS,
   sunScale,
+  TRUE_SIZE_FADE_RADIUS_PX,
+  trueRadius,
   type BodyId,
   type PlanetConfig,
   type PlanetGroup,
 } from "../bodies";
-import { MOON_PERIOD_YR } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { orbitsAt, type Orbits } from "../ephemeris";
 import {
@@ -98,6 +100,7 @@ import { fitFlipped, introGoal, type IntroGoal } from "./introCamera";
 import { SkyField } from "./SkyField";
 import { clampSegments, makePlanetPath } from "./paths";
 import { cutTrail, newTrailCut, type TrailCut } from "./trails";
+import { drawEnlarged, drawTrueSize } from "./trueSize";
 import {
   ParametricCurve,
   disposeTree,
@@ -105,6 +108,7 @@ import {
   makeCurveLine,
   makeEclipticDisc,
   makeLine,
+  makeBodyDot,
   makeSunMask,
   makeTether,
   setLineResolution,
@@ -112,6 +116,8 @@ import {
 } from "./geometry";
 
 const BACKGROUND = 0x050811;
+const SUN_COLOR = 0xfde047;
+const EARTH_COLOR = 0x38bdf8;
 const FOG_DENSITY = 0.000045;
 
 /**
@@ -183,7 +189,7 @@ interface Trail extends TrailCut {
   buffer: InterleavedBuffer;
   segments: number;
   years: number;
-  body: "earth" | "moon" | PlanetConfig;
+  body: "earth" | PlanetConfig;
   /** The phase it was last drawn at, so a still frame writes nothing. */
   drawnAt: number;
 }
@@ -248,14 +254,16 @@ interface ArrowOnScreen {
 interface PlanetObjects {
   config: PlanetConfig;
   group: THREE.Group;
+  /** Drawn in the group's place in True Sizes, where the planet would be under a pixel. */
+  dot: THREE.Points;
   tether: THREE.Line;
 }
 
 /**
  * Owns the renderer and everything drawn. Two update paths:
  * - `rebuildHelix()` recreates everything in `helixGroup` when the pitch, span,
- *   visibility, sky frame or epoch changes, or the intro starts or ends with the
- *   Sun at rest. Anything added there must be disposable.
+ *   visibility, True Sizes, sky frame or epoch changes, or the intro starts or
+ *   ends with the Sun at rest. Anything added there must be disposable.
  * - `frame()` runs every animation frame and only moves existing objects.
  *   It must not allocate geometry.
  */
@@ -318,10 +326,10 @@ export class OrbitScene {
 
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
+  private readonly sunDot = makeBodyDot(SUN_COLOR, BACKGROUND);
   private readonly sunLight: THREE.PointLight;
   private readonly earthGroup = new THREE.Group();
-  private readonly moonGroup = new THREE.Group();
-  private readonly moonTether: THREE.Line;
+  private readonly earthDot = makeBodyDot(EARTH_COLOR, BACKGROUND);
   private readonly earthTether: THREE.Line;
   private readonly planets: PlanetObjects[];
   private readonly sky = new SkyField();
@@ -355,7 +363,6 @@ export class OrbitScene {
   private readonly groupLabelSlots = new Map<LabelSlot, PlanetGroup>();
   /** Where `frame()` writes each body's offset, so moving the bodies doesn't allocate. */
   private readonly earthOffset: Vec3 = [0, 0, 0];
-  private readonly moonOffset: Vec3 = [0, 0, 0];
   private readonly planetOffset: Vec3 = [0, 0, 0];
   /** Earth years since the epoch: t = 0 is the moment the page loaded. */
   private phase = 0;
@@ -405,6 +412,8 @@ export class OrbitScene {
       phase: 0,
       sunX: 0,
       labelOf: (id) => this.labelSlotById[id],
+      area: this.labelArea,
+      panels: this.topPanels,
       sunDisc: this.sunDisc,
       earthPriority: EARTH_LABEL_PRIORITY,
       projector: {
@@ -447,16 +456,16 @@ export class OrbitScene {
     this.scene.add(this.helixGroup);
 
     this.sunGroup.add(
-      new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfde047 })),
+      new THREE.Mesh(new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 32, 32), new THREE.MeshBasicMaterial({ color: SUN_COLOR })),
       makeSunMask(SUN_SPHERE_RADIUS),
     );
-    this.scene.add(this.sunGroup);
+    this.scene.add(this.sunGroup, this.sunDot);
 
     this.earthGroup.add(
       new THREE.Mesh(
         new THREE.SphereGeometry(EARTH_SPHERE_RADIUS, 32, 32),
         new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
+          color: EARTH_COLOR,
           emissive: 0x0284c7,
           emissiveIntensity: 0.45,
           roughness: 0.35,
@@ -464,23 +473,7 @@ export class OrbitScene {
         }),
       ),
     );
-    this.scene.add(this.earthGroup);
-
-    this.moonGroup.add(
-      new THREE.Mesh(
-        new THREE.SphereGeometry(MOON_SPHERE_RADIUS, 20, 20),
-        new THREE.MeshStandardMaterial({
-          color: 0xe2e8f0,
-          emissive: 0x64748b,
-          emissiveIntensity: 0.45,
-          roughness: 0.6,
-          metalness: 0.05,
-        }),
-      ),
-    );
-    this.scene.add(this.moonGroup);
-    this.moonTether = makeTether(new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.55 }));
-    this.scene.add(this.moonTether);
+    this.scene.add(this.earthGroup, this.earthDot);
 
     this.planets = PLANETS.map((config) => this.createPlanet(config));
     for (const { config, group, tether } of this.planets) {
@@ -497,7 +490,6 @@ export class OrbitScene {
       new THREE.LineDashedMaterial({ color: 0x94a3b8, dashSize: 0.35, gapSize: 0.25, transparent: true, opacity: 0.7 }),
     );
     this.scene.add(this.earthTether);
-
 
     // Label sizes change only with their text, so they're measured on change, not every frame.
     const slotByElement = new Map<Element, LabelSlot>();
@@ -559,7 +551,7 @@ export class OrbitScene {
     if (turned) this.orient(sky);
     if (next.epoch !== prev.epoch) this.epochOrbits = orbitsAt(next.epoch);
     if (turned || next.epoch !== prev.epoch) this.orbits = sceneOrbits(this.plane, this.epochOrbits);
-    if (next.pitchAU !== prev.pitchAU || turned || next.epoch !== prev.epoch) this.velocityLabelsJumped = true;
+    if (next.pitchAU !== prev.pitchAU || turned || next.epoch !== prev.epoch || next.trueSize !== prev.trueSize) this.velocityLabelsJumped = true;
     if (helixInputsChanged(prev, next) || turned || cue) this.rebuildHelix();
   }
 
@@ -795,12 +787,13 @@ export class OrbitScene {
       group.add(rings);
     }
 
-    this.scene.add(group);
+    const dot = makeBodyDot(config.color, BACKGROUND);
+    this.scene.add(group, dot);
     const tether = makeTether(
       new THREE.LineDashedMaterial({ color: config.color, dashSize: 0.45, gapSize: 0.35, transparent: true, opacity: 0.4 }),
     );
     this.scene.add(tether);
-    return { config, group, tether };
+    return { config, group, dot, tether };
   }
 
   private rebuildHelix() {
@@ -810,7 +803,7 @@ export class OrbitScene {
     this.trails = [];
     this.groupPaths = { inner: [], outer: [] };
 
-    const { spanYears, showMoon } = this.view;
+    const { spanYears } = this.view;
     const atRest = sunAtRest(this.view.pitchAU);
     const frame = helixFrame(this.view.pitchAU, spanYears);
     const xEnd = frame.xStart + frame.totalLength;
@@ -844,7 +837,7 @@ export class OrbitScene {
       this.helixGroup.add(this.arrowHead);
       this.fadeWith(this.arrowHead.material as THREE.Material, "axis");
     }
-    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.orientation) : [];
+    this.velocities = velocitiesShown(this.view) ? velocityArrows(this.orientation, this.view.trueSize ? SUN_TRUE_RADIUS : SUN_SPHERE_RADIUS) : [];
     this.velocityParts = this.velocities.map((arrow) => this.addVelocityArrow(arrow));
     this.velocityMaterials = this.velocityParts.map((parts) =>
       parts.flatMap((part) => [(part as THREE.Mesh).material].flat().map((material) => ({ material, opacity: material.opacity }))),
@@ -865,16 +858,7 @@ export class OrbitScene {
     const orbits = this.orbits;
     const earthYears = pathYears(1);
     const earthCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "earth", t * earthYears)));
-    this.addPath(makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), 0x38bdf8, 3, this.lineResolution), earthYears, "earth");
-
-    // At rest the Moon's path never closes, so the Moon would leave it as playback runs on.
-    if (showMoon && !atRest) {
-      const moonCurve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, "moon", t * spanYears)));
-      // The tilt makes the Moon and the inner planets loop back along the path at slow speeds; sampled more
-      // finely than a plain coil needs, so the loops stay round (until the caps, at long spans).
-      const moonSegments = clampSegments((spanYears / MOON_PERIOD_YR) * 48, 480, 16000);
-      this.addPath(makeCurveLine(moonCurve, moonSegments, 0xe2e8f0, 1.5, this.lineResolution, 0.78), spanYears, "moon");
-    }
+    this.addPath(makeCurveLine(earthCurve, clampSegments(earthYears * 48, 360, 4800), EARTH_COLOR, 3, this.lineResolution), earthYears, "earth");
 
     for (const p of PLANETS) {
       if (!isPlanetVisible(this.view, p)) continue;
@@ -1038,41 +1022,43 @@ export class OrbitScene {
     this.earthGroup.position.set(earthX, ey, ez);
     setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
-    this.moonGroup.visible = view.showMoon;
-    this.moonTether.visible = view.showMoon;
-    if (view.showMoon) {
-      const [dx, dy, dz] = bodyOffset(orbits, "moon", this.phase, this.moonOffset);
-      const mx = earthX + dx;
-      const my = ey + dy;
-      const mz = ez + dz;
-      this.moonGroup.position.set(mx, my, mz);
-      setTether(this.moonTether, earthX, ey, ez, mx, my, mz);
-      this.placeLabel("moon", mx, my + MOON_LABEL_LIFT, mz);
-    } else {
-      this.hideLabel("moon");
-    }
-
-    for (const { config, group, tether } of this.planets) {
+    const trueSize = view.trueSize;
+    for (const { config, group, dot, tether } of this.planets) {
       const visible = isPlanetVisible(view, config);
       group.visible = visible;
       tether.visible = visible;
       if (!visible) {
+        dot.visible = false;
         this.hideLabel(config.id);
         continue;
       }
       const [px, py, pz] = bodyOffset(orbits, config, this.phase, this.planetOffset);
       group.position.set(x + px, py, pz);
       setTether(tether, x, 0, 0, x + px, py, pz);
-      this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
+      if (trueSize) {
+        const radiusPx = drawTrueSize(this.camera, this.height, group, dot, trueRadius(config), config.sphereRadius);
+        this.placeLabelBeside(config.id, x + px, py, pz, radiusPx, 1);
+      } else {
+        drawEnlarged(group, dot, 1);
+        this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
+      }
     }
 
-    // Scaled up where it would be too small to find, its label moving out with it.
-    const sunGrowth = sunScale(SUN_SPHERE_RADIUS * this.pxPerUnitOnAxis(x));
-    this.sunGroup.scale.setScalar(sunGrowth);
-    this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
-    this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
-    this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS * sunGrowth);
-    this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
+    if (trueSize) {
+      this.placeLabelBeside("sun", x, 0, 0, drawTrueSize(this.camera, this.height, this.sunGroup, this.sunDot, SUN_TRUE_RADIUS, SUN_SPHERE_RADIUS), -1);
+      this.placeLabelBeside("earth", earthX, ey, ez, drawTrueSize(this.camera, this.height, this.earthGroup, this.earthDot, EARTH_TRUE_RADIUS, EARTH_SPHERE_RADIUS), 1);
+      this.discOnScreen(this.sunDisc, x, 0, 0, SUN_TRUE_RADIUS, TRUE_SIZE_FADE_RADIUS_PX);
+      this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_TRUE_RADIUS, TRUE_SIZE_FADE_RADIUS_PX);
+    } else {
+      // Scaled up where it would be too small to find, its label moving out with it.
+      const sunGrowth = sunScale(SUN_SPHERE_RADIUS * this.pxPerUnitOnAxis(x));
+      drawEnlarged(this.sunGroup, this.sunDot, sunGrowth);
+      drawEnlarged(this.earthGroup, this.earthDot, 1);
+      this.placeLabel("sun", x, -SUN_LABEL_DROP * sunGrowth, 0);
+      this.placeLabel("earth", earthX, ey + EARTH_LABEL_LIFT, ez);
+      this.discOnScreen(this.sunDisc, x, 0, 0, SUN_SPHERE_RADIUS * sunGrowth);
+      this.discOnScreen(this.earthDisc, earthX, ey, ez, EARTH_SPHERE_RADIUS);
+    }
     this.capArrowHead();
     this.placeApexLabel();
     this.projectVelocityArrows();
@@ -1105,6 +1091,13 @@ export class OrbitScene {
     slot.depth = p.z;
   }
 
+  /** As `placeLabel`, for True Sizes: the label sits above (`up` 1) or below (−1) a body at (x, y, z) that's `radiusPx` in radius on screen, a fixed gap from its edge (`labelCentreY`). */
+  private placeLabelBeside(id: BodyId, x: number, y: number, z: number, radiusPx: number, up: 1 | -1) {
+    this.placeLabel(id, x, y, z);
+    const slot = this.labelSlotById[id];
+    if (slot) slot.y = labelCentreY(slot.y, radiusPx, slot, up, this.labelArea, this.topPanels);
+  }
+
   /**
    * Shrinks the arrowhead about its centre, where the axis ends, so it's no
    * longer on screen than `arrowHeadScale` allows, and moves the tip the apex
@@ -1130,14 +1123,14 @@ export class OrbitScene {
     return depth > 0 ? (this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth : 0;
   }
 
-  /** Writes where a sphere of `radius` centred on (x, y, z) lands on screen to `out`; its radius is 0 when it's behind the camera. */
-  private discOnScreen(out: ScreenDisc, x: number, y: number, z: number, radius: number) {
+  /** Writes where a sphere of `radius` centred on (x, y, z) lands on screen to `out`, at least `minPx` in radius; its radius is 0 when it's behind the camera. */
+  private discOnScreen(out: ScreenDisc, x: number, y: number, z: number, radius: number, minPx = 0) {
     const p = this.tempVec.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
     const depth = -p.z;
     p.applyMatrix4(this.camera.projectionMatrix);
     out.x = (p.x * 0.5 + 0.5) * this.width;
     out.y = (-p.y * 0.5 + 0.5) * this.height;
-    out.r = depth > 0 ? (radius * this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth : 0;
+    out.r = depth > 0 ? Math.max((radius * this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth, minPx) : 0;
   }
 
   /**
@@ -1236,6 +1229,7 @@ export class OrbitScene {
       scene.orbits = this.orbits;
       scene.phase = this.phase;
       scene.sunX = sunX;
+      scene.panels = this.topPanels;
       ahead = this.labelsAhead.fill(scene);
     }
     placeVelocityLabels(

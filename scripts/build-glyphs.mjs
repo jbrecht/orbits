@@ -46,7 +46,7 @@ const ARROW_ADVANCE = 820;
 // ring's, as in Noto Sans Math.
 const SUN_DOT = 0.2;
 
-const SYMBOLS = "⊕☽☿♀♂♃♄♅♆";
+const SYMBOLS = "⊕☿♀♂♃♄♅♆";
 const ARROWS = "←→↑↓";
 // Noto Sans Symbols has no ⊕; its alchemical 🜨 is the same circled cross.
 const SOURCE = { "⊕": "🜨" };

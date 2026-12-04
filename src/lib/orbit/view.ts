@@ -23,9 +23,9 @@ export const PRESETS: readonly Preset[] = [
 ];
 
 /**
- * The Sun held still (Heliocentric): each path is one closed orbit, the Moon's
- * isn't drawn, the arrow is hidden (velocity arrows can show the Sun's real
- * motions instead) and playback runs on without starting over.
+ * The Sun held still (Heliocentric): each path is one closed orbit, the arrow
+ * is hidden (velocity arrows can show the Sun's real motions instead) and
+ * playback runs on without starting over.
  */
 export function sunAtRest(pitchAU: number): boolean {
   return pitchAU === 0;
@@ -78,13 +78,14 @@ export interface ViewState {
   isPlaying: boolean;
   /** How fast playback runs, as a multiple of its usual rate: one of `PLAYBACK_SPEEDS`. */
   playbackSpeed: number;
-  showMoon: boolean;
   showInnerPlanets: boolean;
   showOuterPlanets: boolean;
   showSymbols: boolean;
   showNames: boolean;
   /** The Sun's velocity arrows, drawn only with the Sun at rest (`velocitiesShown`). */
   showVelocities: boolean;
+  /** True Sizes: the Sun and planets drawn at their real radii against their orbits, each a dot where that's under a pixel. */
+  trueSize: boolean;
   /** null once the pitch slider moves off a preset; Heliocentric whenever it reaches 0. */
   preset: PresetId | null;
   /** The frame the sky is turned to, so the arrow points at its apex: the last preset chosen that has one. */
@@ -99,12 +100,12 @@ export const INITIAL_VIEW: ViewState = {
   spanYears: 2,
   isPlaying: true,
   playbackSpeed: 1,
-  showMoon: false,
   showInnerPlanets: false,
   showOuterPlanets: false,
   showSymbols: false,
   showNames: true,
   showVelocities: false,
+  trueSize: false,
   preset: "lsr",
   skyFrame: "lsr",
   // A fixed date (J2000.0) for prerendering and tests; the page replaces it with the moment it loads.
@@ -128,15 +129,15 @@ export function formatPlaybackSpeed(speed: number): string {
   return `${SPEED_FRACTIONS[speed] ?? speed}×`;
 }
 
-/** Whether the paths must be rebuilt: the pitch, span, visibility (the velocity arrows' too), the sky frame they're tilted to or the date they start at changed. */
+/** Whether the paths must be rebuilt: the pitch, span, visibility (the velocity arrows' too), the bodies' sizes (the velocity arrows start at the Sun's edge), the sky frame they're tilted to or the date they start at changed. */
 export function helixInputsChanged(a: ViewState, b: ViewState): boolean {
   return (
     a.pitchAU !== b.pitchAU ||
     a.spanYears !== b.spanYears ||
-    a.showMoon !== b.showMoon ||
     a.showInnerPlanets !== b.showInnerPlanets ||
     a.showOuterPlanets !== b.showOuterPlanets ||
     a.showVelocities !== b.showVelocities ||
+    a.trueSize !== b.trueSize ||
     a.skyFrame !== b.skyFrame ||
     a.epoch !== b.epoch
   );
@@ -159,23 +160,21 @@ export function isPlanetVisible(view: Pick<ViewState, "showInnerPlanets" | "show
   return planet.group === "inner" ? view.showInnerPlanets : view.showOuterPlanets;
 }
 
-/** The scene's accessible name: which bodies are drawn, and their paths. */
+/** The scene's accessible name: which bodies are drawn, and their paths, and when they're at their real sizes. */
 export function describeScene(view: ViewState): string {
   const atRest = sunAtRest(view.pitchAU);
   const bodies = ["Earth"];
-  // At rest the Moon's path isn't drawn, and it goes round Earth, not the Sun.
-  if (view.showMoon && !atRest) bodies.push("the Moon");
   for (const p of PLANETS) if (isPlanetVisible(view, p)) bodies.push(p.name);
   const list = bodies.length === 1 ? bodies[0] : `${bodies.slice(0, -1).join(", ")} and ${bodies.at(-1)}`;
+  const sizes = view.trueSize ? ", with the Sun and planets drawn at their real sizes" : "";
   if (atRest) {
-    const moon = view.showMoon ? ", with the Moon going round Earth" : "";
     const arrows = view.showVelocities
       ? ". Arrows from the Sun show its motion relative to nearby stars, the galaxy, the Local Group and the cosmic microwave background."
       : "";
-    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${moon}${arrows}`;
+    return `${bodies.length === 1 ? "Orbit" : "Orbits"} of ${list} around the Sun, which is held still${sizes}${arrows}`;
   }
   const paths = bodies.length === 1 ? "path" : "paths";
-  return `Helical ${paths} of ${list} around the Sun’s straight path, over ${view.spanYears} ${view.spanYears === 1 ? "year" : "years"}`;
+  return `Helical ${paths} of ${list} around the Sun’s straight path, over ${view.spanYears} ${view.spanYears === 1 ? "year" : "years"}${sizes}`;
 }
 
 export function formatBodyLabel(view: ViewState, symbol: string, name: string): string {

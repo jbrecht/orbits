@@ -361,7 +361,7 @@ export function outroFades(frame: OutroFrame): IntroFades {
 /**
  * How much a label shows under `fades`: the arrow's tip's by `apex`, a velocity
  * arrow's always (the intro never draws them), a planet's by the labels' and
- * its group's, and the Sun's, Earth's and the Moon's by the labels'.
+ * its group's, and the Sun's and Earth's by the labels'.
  */
 export function labelFade(kind: "apex" | "velocity" | "body", group: PlanetGroup | null, fades: Readonly<IntroFades>): number {
   if (kind === "apex") return fades.apex;
@@ -369,7 +369,7 @@ export function labelFade(kind: "apex" | "velocity" | "body", group: PlanetGroup
   return group ? fades.labels * fades[group] : fades.labels;
 }
 
-/** What the scene draws during the intro, from the view it started from: the Moon and the velocity arrows off, the planets while they show. */
+/** What the scene draws during the intro, from the view it started from: the velocity arrows and True Sizes off (its subtitles say the bodies are drawn far larger than they are), the planets while they show. */
 export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "spanYears" | "isPlaying" | "skyFrame" | "showOuterPlanets" | "showInnerPlanets">): ViewState {
   return {
     ...base,
@@ -380,8 +380,8 @@ export function introView(base: ViewState, frame: Pick<IntroFrame, "pitchAU" | "
     isPlaying: frame.isPlaying,
     skyFrame: frame.skyFrame,
     preset: null,
-    showMoon: false,
     showVelocities: false,
+    trueSize: false,
   };
 }
 
@@ -398,7 +398,6 @@ export function introEndView(view: ViewState): ViewState {
     preset: "lsr",
     skyFrame: "lsr",
     spanYears: INTRO_SPAN_YEARS,
-    showMoon: false,
     showInnerPlanets: true,
     showOuterPlanets: false,
     showVelocities: false,

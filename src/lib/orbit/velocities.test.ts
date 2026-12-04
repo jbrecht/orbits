@@ -60,6 +60,11 @@ describe("velocityArrows", () => {
       expect(startR).toBeCloseTo(SUN_SPHERE_RADIUS, 12);
       expect(Math.hypot(...a.tip) - startR).toBeCloseTo(a.length, 12);
     }
+    // From whatever Sun it's given: True Sizes' is far smaller, and the lengths stay as they are.
+    for (const [i, a] of velocityArrows("lsr", 0.014).entries()) {
+      expect(Math.hypot(...a.start)).toBeCloseTo(0.014, 12);
+      expect(Math.hypot(...a.tip) - 0.014).toBeCloseTo(arrows[i].length, 12);
+    }
     // The LSR arrow is about 1/19 of the CMB's.
     expect(cmb.length / arrows.find((a) => a.id === "lsr")!.length).toBeCloseTo(19, 0);
   });

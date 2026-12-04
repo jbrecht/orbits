@@ -2,7 +2,6 @@ import * as THREE from "three";
 import type { InterleavedBufferAttribute } from "three";
 import { describe, expect, it } from "vitest";
 import { PLANETS } from "../bodies";
-import { MOON_VISUAL_RADIUS_UNITS } from "../constants";
 import type { Vec3 } from "../cameraFit";
 import { orbitsAt } from "../ephemeris";
 import { bodyPosition, helixFrame, sceneOrbits, trailEnd } from "../physics";
@@ -18,7 +17,7 @@ const frame = helixFrame(INITIAL_VIEW.pitchAU, SPAN);
 const MARS = PLANETS.find((p) => p.id === "mars")!;
 
 /** A path built as `OrbitScene` builds it, and its segments' ends. */
-function path(body: "earth" | "moon" | typeof MARS) {
+function path(body: "earth" | typeof MARS) {
   const curve = new ParametricCurve((t, target) => target.set(...bodyPosition(orbits, frame, body, t * SPAN)));
   const line = makeCurveLine(curve, SEGMENTS, 0xffffff, 1, new THREE.Vector2(800, 600));
   const start = line.geometry.getAttribute("instanceStart") as InterleavedBufferAttribute;
@@ -34,7 +33,7 @@ const expectNear = (a: Vec3, b: Vec3) => {
   for (let i = 0; i < 3; i++) expect(a[i]).toBeCloseTo(b[i], 4);
 };
 
-describe.each(["earth", "moon", MARS] as const)("the trail of %s", (body) => {
+describe.each(["earth", MARS] as const)("the trail of %s", (body) => {
   it("ends at the body, on the segment it's partway along", () => {
     const { array, segments } = path(body);
     expect(segments).toBe(SEGMENTS);
@@ -64,16 +63,6 @@ describe.each(["earth", "moon", MARS] as const)("the trail of %s", (body) => {
     }
     // Every start is untouched.
     for (let s = 0; s < segments; s++) expect(array[s * SEGMENT_FLOATS]).toBe(original[s * SEGMENT_FLOATS]);
-  });
-});
-
-describe("bodyPosition", () => {
-  it("puts the Moon its distance from Earth, wherever Earth is along its path", () => {
-    for (const years of [0, 0.3, 1.1, 1.9]) {
-      const earth = bodyPosition(orbits, frame, "earth", years);
-      const moon = bodyPosition(orbits, frame, "moon", years);
-      expect(Math.hypot(moon[0] - earth[0], moon[1] - earth[1], moon[2] - earth[2])).toBeCloseTo(MOON_VISUAL_RADIUS_UNITS, 6);
-    }
   });
 });
 

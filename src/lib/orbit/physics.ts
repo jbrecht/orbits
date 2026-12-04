@@ -4,8 +4,6 @@ import {
   auToUnits,
   GALACTIC_PITCH_AU,
   MAX_ORBITS_PER_SECOND,
-  MOON_PERIOD_YR,
-  MOON_VISUAL_RADIUS_UNITS,
   REST_YEARS_PER_SECOND,
   SWEEP_SECONDS,
 } from "./constants";
@@ -81,20 +79,8 @@ export interface SceneEllipse {
   centre: Vec3;
 }
 
-/** The Moon's orbit round Earth in the scene: the ecliptic's axes and its tilted circle's terms. */
-export interface SceneMoon {
-  plane: OrbitalPlane;
-  lon0: number;
-  n: number;
-  node0: number;
-  nodeRate: number;
-  cosI: number;
-  sinI: number;
-}
-
 export interface SceneOrbits {
   earth: SceneEllipse;
-  moon: SceneMoon;
   planets: Readonly<Record<PlanetId, SceneEllipse>>;
 }
 
@@ -117,20 +103,14 @@ function sceneEllipse(plane: OrbitalPlane, orbit: Ellipse): SceneEllipse {
 export function sceneOrbits(plane: OrbitalPlane, orbits: Orbits): SceneOrbits {
   const planets = {} as Record<PlanetId, SceneEllipse>;
   for (const id of Object.keys(orbits.planets) as PlanetId[]) planets[id] = sceneEllipse(plane, orbits.planets[id]);
-  const { lon0, n, node0, nodeRate, inclination } = orbits.moon;
-  return {
-    earth: sceneEllipse(plane, orbits.earth),
-    moon: { plane, lon0, n, node0, nodeRate, cosI: Math.cos(inclination), sinI: Math.sin(inclination) },
-    planets,
-  };
+  return { earth: sceneEllipse(plane, orbits.earth), planets };
 }
 
 /**
- * Where a body is `years` after the epoch: Earth's or a planet's offset from
- * the Sun, or the Moon's from Earth, written into `out`.
+ * Where a body is `years` after the epoch: its offset from the Sun, written
+ * into `out`.
  */
-export function bodyOffset(orbits: SceneOrbits, body: "earth" | "moon" | PlanetConfig, years: number, out: Vec3 = [0, 0, 0]): Vec3 {
-  if (body === "moon") return moonOffset(orbits.moon, years, out);
+export function bodyOffset(orbits: SceneOrbits, body: "earth" | PlanetConfig, years: number, out: Vec3 = [0, 0, 0]): Vec3 {
   const o = body === "earth" ? orbits.earth : orbits.planets[body.id];
   const ecc = solveKepler(o.m0 + o.n * years, o.e);
   const c = Math.cos(ecc);
@@ -153,35 +133,14 @@ export function southOfEcliptic(orbits: SceneOrbits, plane: OrbitalPlane, body: 
   return x * n[0] + y * n[1] + z * n[2] < 0;
 }
 
-const earthAt: Vec3 = [0, 0, 0];
-
 /**
  * Where a body is in the scene `years` into the span, with the Sun at
- * `sunX(frame, years)` and the Moon beside Earth: the point its path passes
- * through then, written into `out`.
+ * `sunX(frame, years)`: the point its path passes through then, written into
+ * `out`.
  */
-export function bodyPosition(orbits: SceneOrbits, frame: HelixFrame, body: "earth" | "moon" | PlanetConfig, years: number, out: Vec3 = [0, 0, 0]): Vec3 {
+export function bodyPosition(orbits: SceneOrbits, frame: HelixFrame, body: "earth" | PlanetConfig, years: number, out: Vec3 = [0, 0, 0]): Vec3 {
   bodyOffset(orbits, body, years, out);
-  if (body === "moon") {
-    bodyOffset(orbits, "earth", years, earthAt);
-    for (let i = 0; i < 3; i++) out[i] += earthAt[i];
-  }
   out[0] += sunX(frame, years);
-  return out;
-}
-
-function moonOffset(m: SceneMoon, years: number, out: Vec3): Vec3 {
-  const node = m.node0 + m.nodeRate * years;
-  const arg = m.lon0 + m.n * years - node;
-  const cn = Math.cos(node);
-  const sn = Math.sin(node);
-  const ca = Math.cos(arg);
-  const sa = Math.sin(arg);
-  const x = MOON_VISUAL_RADIUS_UNITS * (cn * ca - sn * sa * m.cosI);
-  const y = MOON_VISUAL_RADIUS_UNITS * (sn * ca + cn * sa * m.cosI);
-  const z = MOON_VISUAL_RADIUS_UNITS * sa * m.sinI;
-  const { u, v, normal: w } = m.plane;
-  for (let i = 0; i < 3; i++) out[i] = x * u[i] + y * v[i] + z * w[i];
   return out;
 }
 
@@ -200,17 +159,15 @@ export function aphelionUnits(id: PlanetId | "earth", epochMs: number): number {
 }
 
 type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
-type PlaybackInputs = PhaseInputs & Pick<ViewState, "playbackSpeed" | "showMoon" | "showInnerPlanets" | "showOuterPlanets">;
+type PlaybackInputs = PhaseInputs & Pick<ViewState, "playbackSpeed" | "showInnerPlanets" | "showOuterPlanets">;
 
 /**
  * The body drawn that turns fastest, and how long it would take to go round at
- * its fastest, at perihelion, in Earth years: Earth, unless the Moon or a
- * faster planet is shown. The Moon goes round its circle at one rate.
+ * its fastest, at perihelion, in Earth years: Earth, unless a faster planet
+ * is shown.
  */
 export function fastestBody(view: PlaybackInputs): { name: string; turnYr: number } {
-  let body = view.showMoon
-    ? { name: "the Moon", turnYr: MOON_PERIOD_YR }
-    : { name: "Earth", turnYr: 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1]) };
+  let body = { name: "Earth", turnYr: 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1]) };
   for (const p of PLANETS) {
     const turnYr = p.periodYr / perihelionSpeedUp(ELEMENTS[p.id].at2000[1]);
     if (isPlanetVisible(view, p) && turnYr < body.turnYr) body = { name: p.name, turnYr };
@@ -311,9 +268,9 @@ export function eclipticDiscRadius(view: ViewState): number {
   return outermostOrbit(view) * 1.19;
 }
 
-/** How far from the Sun the outermost body shown gets, at its aphelion: the Moon goes round Earth, so it reaches past Earth's orbit. */
+/** How far from the Sun the outermost body shown gets, at its aphelion. */
 function outermostOrbit(view: ViewState): number {
-  let radius = aphelionUnits("earth", view.epoch) + (view.showMoon ? MOON_VISUAL_RADIUS_UNITS : 0);
+  let radius = aphelionUnits("earth", view.epoch);
   for (const p of PLANETS) if (isPlanetVisible(view, p)) radius = Math.max(radius, aphelionUnits(p.id, view.epoch));
   return radius;
 }

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { EARTH_LABEL_LIFT, EARTH_SPHERE_RADIUS, MOON_LABEL_LIFT, PLANETS, PLANET_LABEL_GAP, type BodyId } from "./bodies";
+import {
+  EARTH_LABEL_LIFT,
+  EARTH_SPHERE_RADIUS,
+  EARTH_TRUE_RADIUS,
+  PLANETS,
+  PLANET_LABEL_GAP,
+  TRUE_SIZE_DOT_RADIUS_PX,
+  TRUE_SIZE_FADE_RADIUS_PX,
+  TRUE_SIZE_LABEL_GAP_PX,
+  trueRadius,
+  type BodyId,
+} from "./bodies";
 import { orbitsAt } from "./ephemeris";
 import type { LabelBox } from "./labelLayout";
 import { LOOK_AHEAD_STEP_SECONDS, LabelsAhead, type AheadScene, type Projector } from "./labelsAhead";
@@ -36,6 +47,8 @@ function scene(extra: Partial<AheadScene> = {}): AheadScene {
     phase: 0.3,
     sunX: 0,
     labelOf: (id) => labels[id],
+    area: { left: 0, top: 0, right: 2000, bottom: 2000 },
+    panels: [],
     sunDisc: { x: 500, y: 400, r: 40, priority: 1 },
     earthPriority: 2,
     projector,
@@ -44,7 +57,8 @@ function scene(extra: Partial<AheadScene> = {}): AheadScene {
 }
 
 const EARTH = 1;
-const MERCURY = 3;
+const MERCURY = 2;
+const JUPITER = 5;
 const mercury = PLANETS[0];
 const isNothing = (r: { left: number; right: number }) => r.left > r.right;
 
@@ -114,33 +128,76 @@ describe("LabelsAhead", () => {
     expect(real.some((stretch) => !isNothing(stretch.covering[MERCURY]))).toBe(true);
   });
 
-  it("places the Moon's label above the Moon, round Earth", () => {
-    const labelled = scene();
-    const s: AheadScene = { ...labelled, view: { ...view, showMoon: true }, labelOf: (id) => (id === "moon" ? label(0) : labelled.labelOf(id)) };
-    const box = new LabelsAhead().fill(s)[0].obstacles[2];
-    const centre = (years: number) => {
-      const [ex, ey] = bodyOffset(orbits, "earth", years);
-      const [mx, my] = bodyOffset(orbits, "moon", years);
-      return { x: 500 + (ex + mx) * PX, y: 400 - (ey + my + MOON_LABEL_LIFT) * PX };
+  describe("in True Sizes", () => {
+    const trueSize = { ...view, trueSize: true };
+    // Earth's label's centre where frame() puts it: the gap above its dot, or below it where a panel is in the way.
+    const earthAt = (years: number, up: 1 | -1) => {
+      const [x, y] = bodyOffset(orbits, "earth", years);
+      const r = Math.max(EARTH_TRUE_RADIUS * PX, TRUE_SIZE_DOT_RADIUS_PX);
+      return { x: 500 + x * PX, y: 400 - y * PX - up * (r + TRUE_SIZE_LABEL_GAP_PX + SIZE.height / 2) };
     };
-    const from = centre(s.phase);
-    const to = centre(s.phase + LOOK_AHEAD_STEP_SECONDS * playbackRate(s.view));
-    // The box round both, with the clearance, and at most 5 px more for the path's bow: the lift is 36 px here.
-    const want = {
-      left: Math.min(from.x, to.x) - SIZE.width / 2 - VELOCITY_CLEARANCE_PX,
-      right: Math.max(from.x, to.x) + SIZE.width / 2 + VELOCITY_CLEARANCE_PX,
-      top: Math.min(from.y, to.y) - SIZE.height / 2 - VELOCITY_CLEARANCE_PX,
-      bottom: Math.max(from.y, to.y) + SIZE.height / 2 + VELOCITY_CLEARANCE_PX,
+    const centreOf = (r: { left: number; right: number; top: number; bottom: number }) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+    // The first stretch's box is round the label at the start and a step on, grown alike on every side: its centre is halfway between.
+    const step = LOOK_AHEAD_STEP_SECONDS * playbackRate(trueSize);
+    const halfway = (up: 1 | -1) => {
+      const [a, b] = [earthAt(0, up), earthAt(step, up)];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     };
-    for (const [got, edge, outward] of [
-      [box.left, want.left, -1],
-      [box.right, want.right, 1],
-      [box.top, want.top, -1],
-      [box.bottom, want.bottom, 1],
-    ]) {
-      expect((got - edge) * outward).toBeGreaterThanOrEqual(-1e-6);
-      expect((got - edge) * outward).toBeLessThan(5);
-    }
+
+    it("places each label a gap from its body's dot on screen, not a lift above its enlarged sphere", () => {
+      const s = scene({ view: trueSize, phase: 0 });
+      const first = new LabelsAhead().fill(s)[0].obstacles[EARTH];
+      const want = halfway(1);
+      expect(centreOf(first).x).toBeCloseTo(want.x, 6);
+      expect(centreOf(first).y).toBeCloseTo(want.y, 6);
+      // Without the mode, the label is the lift above Earth: far higher on screen.
+      const lifted = centreOf(new LabelsAhead().fill(scene({ phase: 0 }))[0].obstacles[EARTH]);
+      expect(want.y - lifted.y).toBeGreaterThan(30);
+    });
+
+    it("puts a label below its dot where a panel would be over it, as frame() does", () => {
+      const above = earthAt(0, 1);
+      // Over the label's usual spot through the stretch (Earth moves some 12 px a step here), and clear of the spot below the dot.
+      const panel = { left: above.x - 100, top: above.y - 30, right: above.x + 100, bottom: above.y + 16 };
+      const box = new LabelsAhead().fill(scene({ view: trueSize, phase: 0, panels: [panel] }))[0].obstacles[EARTH];
+      expect(centreOf(box).y).toBeCloseTo(halfway(-1).y, 6);
+    });
+
+    it("fades the labels over Earth with its true sphere, no smaller than the floor, and no larger", () => {
+      expect(EARTH_TRUE_RADIUS * PX).toBeLessThan(TRUE_SIZE_FADE_RADIUS_PX);
+      // Only the Sun's label, held still beside Earth's dot, its near edge `clear` px outside the floor's disc. Earth's
+      // sphere outranks it and fades what's within 2 px of the disc: then it covers nothing.
+      const [x, y] = bodyOffset(orbits, "earth", 0);
+      const sunCovers = (clear: number) => {
+        const at = { x: 500 + x * PX + SIZE.width / 2 + TRUE_SIZE_FADE_RADIUS_PX + clear, y: 400 - y * PX };
+        const s = scene({ view: { ...trueSize, showInnerPlanets: false }, phase: 0, labelOf: (id) => (id === "sun" ? label(1, at) : undefined) });
+        return !isNothing(new LabelsAhead().fill(s)[0].covering[0]);
+      };
+      // Inside the floor's reach, though Earth's true sphere is a hundredth of a pixel.
+      expect(sunCovers(1)).toBe(false);
+      // Past it, though the enlarged sphere (23 px here) would reach it.
+      expect(sunCovers(3)).toBe(true);
+    });
+
+    // Each planet's own true radius: Mercury's a dot at this scale, Jupiter's 2.8 px across zoomed in, past the dot.
+    it.each([
+      ["Mercury", "mercury", PX, MERCURY, { showInnerPlanets: true }],
+      ["Jupiter", "jupiter", 2000, JUPITER, { showOuterPlanets: true, showInnerPlanets: false }],
+    ] as const)("places %s's label a gap from its own dot or sphere", (_, id, px, index, shown) => {
+      const planet = PLANETS.find((p) => p.id === id)!;
+      const v = { ...trueSize, ...shown };
+      const labelOf = (b: BodyId) => (b === id || b === "sun" ? label(b === "sun" ? 1 : 0, { x: 500, y: 465 }) : undefined);
+      const box = new LabelsAhead().fill(scene({ view: v, phase: 0, projector: flat(px), labelOf, area: { left: -1e7, top: -1e7, right: 1e7, bottom: 1e7 } }))[0].obstacles[index];
+      const centre = (years: number) => {
+        const [bx, by] = bodyOffset(orbits, planet, years);
+        const r = Math.max(trueRadius(planet) * px, TRUE_SIZE_DOT_RADIUS_PX);
+        return { x: 500 + bx * px, y: 400 - by * px - (r + TRUE_SIZE_LABEL_GAP_PX + SIZE.height / 2) };
+      };
+      const [a, b] = [centre(0), centre(LOOK_AHEAD_STEP_SECONDS * playbackRate(v))];
+      expect(centreOf(box).x).toBeCloseTo((a.x + b.x) / 2, 6);
+      expect(centreOf(box).y).toBeCloseTo((a.y + b.y) / 2, 6);
+      if (id === "jupiter") expect(trueRadius(planet) * px).toBeGreaterThan(TRUE_SIZE_DOT_RADIUS_PX);
+    });
   });
 
   it("counts a label as covering through a stretch it's unfaded at either end of", () => {
@@ -162,12 +219,11 @@ describe("LabelsAhead", () => {
   });
 
   it("leaves out a body that isn't shown, though it has a label, or that has none", () => {
-    const labelled = scene();
-    const withMoon: AheadScene = { ...labelled, labelOf: (id) => (id === "moon" ? label(0) : labelled.labelOf(id)) };
-    const MOON = 2;
     const lookAhead = new LabelsAhead();
-    expect(lookAhead.fill({ ...withMoon, view: { ...view, showMoon: true } }).every((stretch) => !isNothing(stretch.obstacles[MOON]))).toBe(true);
-    expect(lookAhead.fill(withMoon).every((stretch) => isNothing(stretch.obstacles[MOON]) && isNothing(stretch.covering[MOON]))).toBe(true);
+    // A planet whose group is hidden, though it has a label.
+    const withJupiter = scene({ labelOf: (id) => (id === "jupiter" ? label(0) : scene().labelOf(id)) });
+    expect(lookAhead.fill(withJupiter).every((stretch) => isNothing(stretch.obstacles[JUPITER]) && isNothing(stretch.covering[JUPITER]))).toBe(true);
+    expect(lookAhead.fill({ ...withJupiter, view: { ...view, showOuterPlanets: true } }).every((stretch) => !isNothing(stretch.obstacles[JUPITER]))).toBe(true);
     // The same buffers, filled again with the inner planets turned off.
     expect(lookAhead.fill(scene()).every((stretch) => !isNothing(stretch.obstacles[MERCURY]))).toBe(true);
     const ahead = lookAhead.fill(scene({ view: { ...view, showInnerPlanets: false } }));
