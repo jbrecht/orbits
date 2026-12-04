@@ -75,7 +75,9 @@ export function IntroOverlay({
 
 /**
  * Top right, where the Help button is: Skip intro, and, to its left, a note
- * while Space has paused the intro, which is also read out.
+ * while Space has paused the intro, which is also read out. The note is out of
+ * the flow, so it doesn't widen the corner the scene measures as an obstacle:
+ * a wider one could move a fit below the panels on pause, and the camera with it.
  */
 export function IntroCorner({
   showSkip,
@@ -96,7 +98,7 @@ export function IntroCorner({
         {paused ? "Introduction paused" : ""}
       </div>
       {paused && (
-        <div className="glass-panel rounded-full px-3 py-1.5 text-xs font-medium text-slate-300">
+        <div className="glass-panel absolute top-1/2 right-full mr-2 -translate-y-1/2 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap text-slate-300">
           Paused • Press{" "}
           <span aria-hidden>
             <Kbd>Space</Kbd>

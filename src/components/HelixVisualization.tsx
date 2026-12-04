@@ -141,7 +141,7 @@ export function HelixVisualization() {
   const infoRef = useRef<HTMLElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const appliedFit = useRef<FitRequest | null>(null);
-  // Where Skip intro and the paused note sit, measured as an obstacle like the Help button it stands in for.
+  // Where Skip intro sits, measured as an obstacle like the Help button it stands in for; the paused note hangs off its left, unmeasured.
   const introCornerRef = useRef<HTMLDivElement>(null);
   // The fade before the intro starts again, so ending it meanwhile can call the start off.
   const startTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
