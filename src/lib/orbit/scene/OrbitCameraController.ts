@@ -286,16 +286,18 @@ export class OrbitCameraController {
    * unless that puts one of its points, or a label `labelSize` across on a
    * label's anchor, under a panel at the top (see `covers`), and then in the
    * band below the panels. Shifts the view to centre the band it fills, looking
-   * from `angles`, or from where the camera is without them. Returns the
-   * camera's distance from its new target and whether it fit below the panels.
+   * from `angles`, or from where the camera is without them. With `below`, it
+   * fits in the band below the panels whatever the first would cover. Returns
+   * the camera's distance from its new target and whether it fit below the panels.
    */
-  fitInWindow(bounds: Bounds, area: FitWindow, angles?: CameraAngles): { distance: number; belowPanels: boolean } {
+  fitInWindow(bounds: Bounds, area: FitWindow, angles?: CameraAngles, below = false): { distance: number; belowPanels: boolean } {
     const { width, height, insets } = area;
     const fit = (belowPanels: boolean) => {
       const band = viewBand(height, insets, belowPanels);
       this.setViewBand(width, height, band);
       return this.fitTo(bounds, { fovDeg: this.camera.fov, aspect: width / height, visibleFraction: band.visibleFraction }, angles);
     };
+    if (below) return { distance: fit(true), belowPanels: true };
     const distance = fit(false);
     if (insets.top > 0 && this.covers(bounds.points!, area.panels, width, height, area.labelSize)) return { distance: fit(true), belowPanels: true };
     return { distance, belowPanels: false };

@@ -85,6 +85,8 @@ interface Frame {
   goal: IntroGoal;
   /** Whether the scene cuts or glides to this goal rather than following it: the goal may leap. */
   jump: boolean;
+  /** Where the scene's camera is, having cut to the goal or followed it as `frameIntro` does, a `STEP` at a time. */
+  camera: Placement;
 }
 
 /** Every frame of the intro to the choice and then of the outro, `STEP` apart, from the page's view `base` on `page`. */
@@ -95,7 +97,14 @@ function* frames(base: ViewState, page: Page, labelSize: LabelSize): Generator<F
     const goal = introGoal(controls, view, sky, anglesFrom(look), zoom, track, phase, fitWindow(page, labelSize, skipIntro));
     // The first frame snaps.
     const move = last ? cameraMove(sunAtRest(last.view.pitchAU), sunAtRest(view.pitchAU), last.phase, phase) : "cut";
-    last = { at, view, sky, zoom, track, phase, labels, outro, skipIntro, goal, jump: move !== "follow" || fitFlipped(last?.goal ?? null, goal) };
+    const jump = move !== "follow" || fitFlipped(last?.goal ?? null, goal);
+    if (!last || move === "cut") {
+      controls.stopFollowing();
+      controls.place(goal.placement);
+    } else {
+      controls.follow(goal.placement, STEP, jump ? last.camera : undefined);
+    }
+    last = { at, view, sky, zoom, track, phase, labels, outro, skipIntro, goal, jump, camera: controls.placement() };
     return last;
   };
   for (let i = 0; i <= Math.round(INTRO_TIMES.choice / STEP); i++) {
@@ -177,11 +186,8 @@ describe("the intro's camera", () => {
         } else {
           // Between the two fits, what the inner planets' fit frames stays above the bar.
           if (!controls.shows(inner, aboveBar.visibleFraction)) outOfView.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
-          // And clear of the panels through the intro. Not through the outro: with one fit below the panels and the
-          // other not, the goal between them can put the axis and the inner planets' paths behind the info panel
-          // for a second or two (at 1440×745 from J2000, 2.6 to 5 s in), and in its last second their labels'
-          // boxes, though never a body (below).
-          if (!f.outro && covered(inner)) underPanel.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
+          // And clear of the panels.
+          if (covered(inner)) underPanel.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
         }
         const bodies = bodiesNow(f);
         if (!controls.shows(bodies, aboveBar.visibleFraction)) outOfView.push(`${f.at}: a body`);
@@ -209,6 +215,18 @@ describe("the intro's camera", () => {
     expect(goal.placement.theta).toBeCloseTo(fitted.theta, 9);
     expect(goal.placement.phi).toBeCloseTo(fitted.phi, 9);
     expect(goal.placement.shift).toBe(fitted.shift);
+  });
+
+  // finishOutro stops following and fits Angled, which is the outro's last goal (above): any glide still
+  // under way then is cut short, and everything on screen jumps by what was left of it.
+  it.each(CASES)("has caught up with its goal by the time the outro hands over, at %s with %i px labels from %s", (_, __, ___, base, page, labelSize) => {
+    let end: Frame | null = null;
+    for (const f of frames(base, page, labelSize)) end = f;
+    expect(end!.at).toBe(`outro ${OUTRO_SECONDS.toFixed(1)} s`);
+    // By `moved`'s measure. What's left, at most 7 px of the view's height, is from a fit of the two changing its
+    // band in the outro's last second, which the camera glides out; lowering the goal a whole band at once where
+    // the placement between the fits is covered, rather than as far as clears, would leave up to 0.026.
+    expect(moved(end!.camera, end!.goal.placement, page.height)).toBeLessThan(0.01);
   });
 });
 
