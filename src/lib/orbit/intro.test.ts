@@ -40,7 +40,9 @@ describe("the intro's opening", () => {
     expect(f.zoom).toBe(1);
     expect(f.subtitle).toBe("picture");
     expectSameDirection(introAt(0).look, orbitalPlane("lsr").normal);
-    expect(introView(INITIAL_VIEW, f)).toMatchObject({ showInnerPlanets: true, showOuterPlanets: true, showMoon: false, showVelocities: false });
+    expect(introView(INITIAL_VIEW, f)).toMatchObject({ showInnerPlanets: true, showOuterPlanets: true, showVelocities: false });
+    // Its subtitles say the bodies are drawn far larger than they are, so it never draws them at true size.
+    expect(introView({ ...INITIAL_VIEW, trueSize: true, showVelocities: true }, f)).toMatchObject({ trueSize: false, showVelocities: false });
   });
 
   it("closes in on the inner planets once the first shot's labels fade, still Face-on, and the rest of the way through the swing", () => {
@@ -258,6 +260,8 @@ describe("the outro", () => {
     expect(last.zoom).toBeCloseTo(0, 6);
     // The scene draws this frame last, so it doesn't rebuild the paths as the page's view takes over.
     expect(helixInputsChanged(outroView(base, last), introEndView(base))).toBe(false);
+    // Like the intro, the outro draws the enlarged sizes whatever the page's view says.
+    expect(outroView({ ...base, trueSize: true }, last).trueSize).toBe(false);
   });
 
   it("brings the controls and labels back only in its last second", () => {
@@ -266,13 +270,12 @@ describe("the outro", () => {
   });
 
   it("hands over a view the scene needn't rebuild: the outro's last, with every planet over 2 years", () => {
-    const end = introEndView({ ...INITIAL_VIEW, showMoon: true, showVelocities: true, pitchAU: 0 });
+    const end = introEndView({ ...INITIAL_VIEW, showVelocities: true, pitchAU: 0 });
     expect(end).toMatchObject({
       pitchAU: LSR,
       preset: "lsr",
       skyFrame: "lsr",
       spanYears: INTRO_SPAN_YEARS,
-      showMoon: false,
       showInnerPlanets: true,
       showOuterPlanets: false,
       showVelocities: false,

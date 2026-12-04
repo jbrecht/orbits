@@ -16,7 +16,7 @@ import {
   type ViewState,
 } from "@/lib/orbit/view";
 
-export type ToggleKey = "showMoon" | "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames" | "showVelocities";
+export type ToggleKey = "showInnerPlanets" | "showOuterPlanets" | "showSymbols" | "showNames" | "showVelocities" | "trueSize";
 
 /** The View buttons, in order; each is shown only while `viewOffered`. Angled's first key is its own, its second R. */
 const VIEW_BUTTONS: { id: CameraView; label: string; does: string; keys: string[] }[] = [
@@ -185,9 +185,6 @@ export function ControlBar({
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-700/60 pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show">
             <span className={GROUP_LABEL}>Show:</span>
-            <Toggle active={view.showMoon} onClick={() => onToggle("showMoon")}>
-              Moon
-            </Toggle>
             <Toggle active={view.showInnerPlanets} onClick={() => onToggle("showInnerPlanets")}>
               Inner Planets
             </Toggle>

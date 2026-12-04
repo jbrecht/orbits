@@ -1,4 +1,14 @@
-import { EARTH_LABEL_LIFT, EARTH_SPHERE_RADIUS, MOON_LABEL_LIFT, PLANETS, PLANET_LABEL_GAP, type BodyId } from "./bodies";
+import {
+  EARTH_LABEL_LIFT,
+  EARTH_SPHERE_RADIUS,
+  EARTH_TRUE_RADIUS,
+  labelCentreY,
+  PLANETS,
+  PLANET_LABEL_GAP,
+  TRUE_SIZE_FADE_RADIUS_PX,
+  trueRadius,
+  type BodyId,
+} from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "./labelLayout";
 import { bodyOffset, playbackRate, type SceneOrbits } from "./physics";
@@ -28,6 +38,9 @@ export interface AheadScene {
   sunX: number;
   /** Each body's label as placed this frame, for its size and priority (and, for the Sun's, which holds still, its place); undefined for a body with none. */
   labelOf(id: BodyId): LabelBox | undefined;
+  /** Where labels may go, and the panels at the top: in True Sizes a label that would land under one goes on the other side of its body (`labelCentreY`). */
+  area: ScreenRect;
+  panels: readonly ScreenRect[];
   /** The Sun's sphere on screen, which fades the labels over it that rank below it. */
   sunDisc: RankedDisc;
   /** The priority Earth's sphere fades labels with. */
@@ -35,7 +48,7 @@ export interface AheadScene {
   projector: Projector;
 }
 
-const BODY_IDS: readonly BodyId[] = ["sun", "earth", "moon", ...PLANETS.map((p) => p.id)];
+const BODY_IDS: readonly BodyId[] = ["sun", "earth", ...PLANETS.map((p) => p.id)];
 const NOTHING = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 
 interface Moment {
@@ -62,8 +75,9 @@ export class LabelsAhead {
   private readonly moments: Moment[] = [];
   private readonly stretches: { obstacles: ScreenRect[]; covering: ScreenRect[]; discs: ScreenDisc[] }[] = [];
   private readonly offset: Vec3 = [0, 0, 0];
-  private readonly moon: Vec3 = [0, 0, 0];
+  private readonly planetOffset: Vec3 = [0, 0, 0];
   private readonly point = { x: 0, y: 0, z: 0 };
+  private readonly body: ScreenDisc = { x: 0, y: 0, r: 0 };
 
   constructor() {
     for (let k = 0; k <= STRETCHES; k++) {
@@ -137,20 +151,32 @@ export class LabelsAhead {
         box.shown = label.shown;
         continue;
       }
-      if (id === "earth") {
-        projector.point(earthX, ey + EARTH_LABEL_LIFT, ez, this.point);
-      } else if (id === "moon") {
-        if (!view.showMoon) continue;
-        const [mx, my, mz] = bodyOffset(orbits, "moon", years, this.moon);
-        projector.point(earthX + mx, ey + my + MOON_LABEL_LIFT, ez + mz, this.point);
-      } else {
-        const planet = PLANETS[b - 3];
+      // As frame() places them: above the body, a lift in world units, or in True Sizes a gap on screen.
+      let x = earthX;
+      let y = ey;
+      let z = ez;
+      let lift = EARTH_LABEL_LIFT;
+      let radius = EARTH_TRUE_RADIUS;
+      if (id !== "earth") {
+        const planet = PLANETS[b - 2];
         if (!isPlanetVisible(view, planet)) continue;
-        const [px, py, pz] = bodyOffset(orbits, planet, years, this.moon);
-        projector.point(sunX + px, py + planet.sphereRadius + PLANET_LABEL_GAP, pz, this.point);
+        const offset = bodyOffset(orbits, planet, years, this.planetOffset);
+        x = sunX + offset[0];
+        y = offset[1];
+        z = offset[2];
+        lift = planet.sphereRadius + PLANET_LABEL_GAP;
+        radius = trueRadius(planet);
       }
-      box.x = this.point.x;
-      box.y = this.point.y;
+      if (view.trueSize) {
+        projector.point(x, y, z, this.point);
+        projector.disc(x, y, z, radius, this.body);
+        box.x = this.point.x;
+        box.y = labelCentreY(this.point.y, this.body.r, box, 1, scene.area, scene.panels);
+      } else {
+        projector.point(x, y + lift, z, this.point);
+        box.x = this.point.x;
+        box.y = this.point.y;
+      }
       box.depth = this.point.z;
       box.shown = this.point.z <= 1;
     }
@@ -159,7 +185,12 @@ export class LabelsAhead {
     sun.y = scene.sunDisc.y;
     sun.r = scene.sunDisc.r;
     sun.priority = scene.sunDisc.priority;
-    projector.disc(earthX, ey, ez, EARTH_SPHERE_RADIUS, earth);
+    if (view.trueSize) {
+      projector.disc(earthX, ey, ez, EARTH_TRUE_RADIUS, earth);
+      if (earth.r > 0) earth.r = Math.max(earth.r, TRUE_SIZE_FADE_RADIUS_PX);
+    } else {
+      projector.disc(earthX, ey, ez, EARTH_SPHERE_RADIUS, earth);
+    }
     earth.priority = scene.earthPriority;
     fadeOverlappingLabels(moment.ranked, undefined, moment.discs);
   }

@@ -73,6 +73,20 @@ describe("Help's tabs", () => {
     expect(headings(controls())).toEqual(["Camera & Keyboard", "Bodies & Labels", "Sliders, Playback & View"]);
   });
 
+  it("says the sizes aren't to scale, and what True Sizes shows, where the picture is explained and where Settings are", () => {
+    renderOpen();
+    expect(panelOf(seeing()).textContent).toMatch(/sizes aren’t to scale.*turn on True Sizes in Settings.*Each shrinks to a dot, kept at least 2 pixels wide, with a dark ring.*at almost any zoom/);
+    const item = [...panelOf(controls()).querySelectorAll("li")].find((li) => li.textContent!.startsWith("True Sizes:"))!;
+    expect(item.textContent).toMatch(/real sizes next to their orbits, as dots.*The camera stays where it is/);
+  });
+
+  it("doesn't mention a Moon to turn on", () => {
+    renderOpen();
+    expect(panelOf(controls()).textContent).not.toMatch(/Moon|☽/);
+    // The Sky still says where the real Moon is seen; nothing else in the picture's tab is about one drawn here.
+    expect(panelOf(seeing()).textContent!.match(/[^.]*Moon[^.]*\./g)).toEqual([" From Earth, the Sun travels along that line and the Moon and planets stay close to it."]);
+  });
+
   it.each([
     ["ArrowRight", "Controls"],
     ["ArrowLeft", "Controls"],

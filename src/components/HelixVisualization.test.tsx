@@ -282,7 +282,6 @@ describe("showing bodies", () => {
   const fitShownFrom = () => scene.fitCamera.mock.lastCall![1]!.shownFrom!;
 
   it.each([
-    ["Moon", "showMoon"],
     ["Inner Planets", "showInnerPlanets"],
     ["Outer Planets", "showOuterPlanets"],
   ] as const)("turning on %s asks for a refit at the pressed view from the view before, and turning it off doesn't", async (name, key) => {
@@ -303,12 +302,23 @@ describe("showing bodies", () => {
 
   it("keeps the camera's angle once it's been turned, and compares with the view just before", async () => {
     await renderPage();
-    toggle("Moon");
+    toggle("Inner Planets");
     orbitCamera();
     vi.clearAllMocks();
     toggle("Outer Planets");
     expect(scene.fitCamera).toHaveBeenCalledExactlyOnceWith(null, expect.anything());
-    expect(fitShownFrom()).toMatchObject({ showMoon: true, showOuterPlanets: false });
+    expect(fitShownFrom()).toMatchObject({ showInnerPlanets: true, showOuterPlanets: false });
+  });
+
+  it("turning True Sizes on or off changes the view the scene draws and leaves the camera alone", async () => {
+    await renderPage();
+    toggle("Settings");
+    vi.clearAllMocks();
+    toggle("True Sizes");
+    expect(lastView().trueSize).toBe(true);
+    toggle("True Sizes");
+    expect(lastView().trueSize).toBe(false);
+    expect(scene.fitCamera).not.toHaveBeenCalled();
   });
 
   it.each(["Symbols", "Names"])("turning %s on or off leaves the camera alone", async (name) => {

@@ -2,8 +2,6 @@ import {
   ARROWHEAD_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  MOON_LABEL_LIFT,
-  MOON_SPHERE_RADIUS,
   PLANET_LABEL_GAP,
   PLANETS,
   SUN_SPHERE_RADIUS,
@@ -11,7 +9,6 @@ import {
   planetReach,
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
-import { MOON_PERIOD_YR } from "./constants";
 import { orbitsAt } from "./ephemeris";
 import { bodyOffset, eclipticDiscRadius, helixFrame, orbitOffset, sceneOrbits, sunX } from "./physics";
 import { orbitalPlane } from "./sky";
@@ -37,9 +34,8 @@ const ACROSS_SPAN = 2000;
 
 /**
  * Points along everything the view draws away from the axis: each path with the
- * sphere that rides on it and its label's anchor, the Moon and its label all
- * round Earth, the Sun's sphere and label, and with the Sun at rest the ecliptic's disc, the
- * velocity arrows' heads and the room past each tip for its label. Test-only.
+ * sphere that rides on it and its label's anchor, the Sun's sphere and label,
+ * and with the Sun at rest the ecliptic's disc, the velocity arrows' heads and the room past each tip for its label. Test-only.
  *
  * Each body is sampled finely over its first and last orbits, where its path
  * reaches farthest back and forward (every orbit reaches as far across the
@@ -74,12 +70,6 @@ export function drawnPoints(view: ViewState): DrawnPoint[] {
       { orbit: "earth", p: earth, pad: EARTH_SPHERE_RADIUS },
       { orbit: "label", p: [earth[0], earth[1] + EARTH_LABEL_LIFT, earth[2]], pad: 0 },
     );
-    // The Moon goes round 13 times a year, too fast to sample by time, so it's tried all round Earth.
-    for (let k = 0; view.showMoon && k < 24; k++) {
-      const moon = bodyOffset(orbits, "moon", years + (k / 24) * MOON_PERIOD_YR);
-      const m: Vec3 = [earth[0] + moon[0], earth[1] + moon[1], earth[2] + moon[2]];
-      points.push({ orbit: "moon", p: m, pad: MOON_SPHERE_RADIUS }, { orbit: "label", p: [m[0], m[1] + MOON_LABEL_LIFT, m[2]], pad: 0 });
-    }
   }
 
   for (const planet of PLANETS) {

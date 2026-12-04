@@ -270,10 +270,9 @@ describe("the views' fits", () => {
   );
   const bodies = [
     ["Earth alone", {}],
-    ["the Moon", { showMoon: true }],
     ["the inner planets", { showInnerPlanets: true }],
     ["the outer planets", { showOuterPlanets: true }],
-    ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
+    ["everything", { showInnerPlanets: true, showOuterPlanets: true }],
   ] as const;
   const cases = presetsBySky.flatMap(([name, skyFrame, pitchAU, showVelocities]) =>
     [2, 100].flatMap((spanYears) =>
@@ -478,10 +477,6 @@ describe("OrbitCameraController.covers", () => {
     expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h)).toBe(false);
     expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h, { width: 80, height: 24 })).toBe(true);
     expect(controls.covers([{ p, pad: 0, on: "label" }], [left], w, h, { width: 50, height: 24 })).toBe(false);
-    // A label's pad (the Moon's, for wherever it is round Earth) doesn't grow its box.
-    const depth = camera.position.distanceTo(new THREE.Vector3(...p));
-    const pad = (10 / h) * 2 * depth * Math.tan((VIEWPORT.fovDeg * Math.PI) / 360);
-    expect(controls.covers([{ p, pad, on: "label" }], [left], w, h, { width: 50, height: 24 })).toBe(false);
   });
 });
 
@@ -491,7 +486,7 @@ describe("OrbitCameraController.pushedOffScreen", () => {
   const zoomIn = (notches: number) => {
     for (let i = 0; i < notches; i++) element.listeners.get("wheel")!({ deltaY: -100, preventDefault() {} });
   };
-  const withMoon = { ...INITIAL_VIEW, showMoon: true };
+  const withInner = { ...INITIAL_VIEW, showInnerPlanets: true };
   const withOuter = { ...INITIAL_VIEW, showOuterPlanets: true };
 
   it("is true when the outer planets reach past a fitted view", () => {
@@ -502,7 +497,7 @@ describe("OrbitCameraController.pushedOffScreen", () => {
   it("is false when what's shown fits, after a notch of zoom", () => {
     controls.fitTo(BOUNDS, VIEWPORT, DEFAULT_ANGLES.lsr);
     zoomIn(1);
-    expect(controls.pushedOffScreen(INITIAL_VIEW, withMoon, VF)).toBe(false);
+    expect(controls.pushedOffScreen(INITIAL_VIEW, withInner, VF)).toBe(false);
   });
 
   // Looking from behind the Sun (LSR) the axis behind the path leaves first; from ahead of it (Galactic), the arrow's end.
@@ -518,11 +513,11 @@ describe("OrbitCameraController.pushedOffScreen", () => {
     expect(controls.pushedOffScreen(view, { ...view, showOuterPlanets: true }, VF)).toBe(true);
   });
 
-  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, the room for the Moon's
-  // label from Angled and the CMB arrow from Face-on.
+  // A zoom pushes these out of view before any body: at Heliocentric in the galactic sky, Earth's label from Angled
+  // and the CMB arrow from Face-on.
   const heliocentricGalactic = { ...INITIAL_VIEW, showVelocities: true, pitchAU: 0, preset: "heliocentric" as const, skyFrame: "galactic" as const };
   it.each([
-    ["labels' anchors", "Heliocentric Angled with the Moon, galactic sky", { ...heliocentricGalactic, showMoon: true }, DEFAULT_ANGLES.galactic, "label"],
+    ["labels' anchors", "Heliocentric Angled, galactic sky", heliocentricGalactic, DEFAULT_ANGLES.galactic, "label"],
     ["the velocity arrows", "Heliocentric Face-on, galactic sky", heliocentricGalactic, viewAngles("faceOn", "galactic"), "arrow"],
   ] as const)("ignores %s (%s)", (_, __, view, angles, on) => {
     controls.fitTo(sceneBounds(view), VIEWPORT, angles);
@@ -544,7 +539,7 @@ describe("OrbitCameraController.pushedOffScreen", () => {
 describe("bodyPoints", () => {
   it("take in the Sun's sphere where its path starts and ends, and nothing but it and the paths", () => {
     const frame = helixFrame(INITIAL_VIEW.pitchAU, INITIAL_VIEW.spanYears);
-    const points = bodyPoints({ ...INITIAL_VIEW, showMoon: true, showOuterPlanets: true });
+    const points = bodyPoints({ ...INITIAL_VIEW, showOuterPlanets: true });
     for (const x of [frame.xStart, frame.xStart + frame.totalLength]) {
       expect(points).toContainEqual({ p: [x, 0, 0], pad: SUN_SPHERE_RADIUS, on: "sun" });
     }

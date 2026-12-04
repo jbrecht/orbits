@@ -132,6 +132,18 @@ export function SettingsDialog({
         </section>
 
         <section className="space-y-1 border-t border-slate-700/60 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Bodies">
+            <span className={GROUP_LABEL}>Bodies:</span>
+            <Toggle active={view.trueSize} onClick={() => onToggle("trueSize")} describedBy="true-size-note">
+              True Sizes
+            </Toggle>
+          </div>
+          <p id="true-size-note" className="text-xs text-slate-400">
+            Show the Sun and planets at their real sizes next to their orbits: dots, at least 2 pixels wide so you can find them.
+          </p>
+        </section>
+
+        <section className="space-y-1 border-t border-slate-700/60 pt-3">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Heliocentric">
             <span className={GROUP_LABEL}>Heliocentric:</span>
             <Toggle

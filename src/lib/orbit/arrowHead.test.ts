@@ -55,14 +55,12 @@ describe("the Sun's arrowhead on screen", () => {
   for (const window of WINDOWS) {
     const size = `${window.width}×${window.height}`;
 
-    for (const showMoon of [false, true]) {
-      it(`is no longer than the Sun is across in Face-on at Nearby Stars over 2 years${showMoon ? " with the Moon" : ""}, at ${size}`, () => {
-        const { fullPx, drawnPx, sunPx } = measure(moving("lsr", { showMoon }), "faceOn", window);
-        // Without the cap it would be longer than the Sun is across: that's the case the cap is for.
-        expect(fullPx).toBeGreaterThan(sunPx);
-        expect(drawnPx).toBeLessThanOrEqual(sunPx);
-      });
-    }
+    it(`is no longer than the Sun is across in Face-on at Nearby Stars over 2 years, at ${size}`, () => {
+      const { fullPx, drawnPx, sunPx } = measure(moving("lsr"), "faceOn", window);
+      // Without the cap it would be longer than the Sun is across: that's the case the cap is for.
+      expect(fullPx).toBeGreaterThan(sunPx);
+      expect(drawnPx).toBeLessThanOrEqual(sunPx);
+    });
 
     it(`keeps its size in every other view and preset, at ${size}`, () => {
       for (const id of ["lsr", "galactic"] as const) {

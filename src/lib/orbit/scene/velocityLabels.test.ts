@@ -4,12 +4,16 @@ import {
   ARROWHEAD_RADIUS,
   EARTH_SPHERE_RADIUS,
   EARTH_LABEL_LIFT,
-  MOON_LABEL_LIFT,
+  EARTH_TRUE_RADIUS,
+  labelCentreY,
   PLANETS,
   PLANET_LABEL_GAP,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
+  SUN_TRUE_RADIUS,
   sunScale,
+  TRUE_SIZE_FADE_RADIUS_PX,
+  trueRadius,
   type BodyId,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
@@ -54,7 +58,6 @@ const AREA: ScreenRect = { left: MARGIN, top: MARGIN, right: PAGE.width - MARGIN
 const VELOCITY_LABEL_WIDTH: Record<VelocityId, number> = { lsr: 150, galactic: 124, localGroup: 150, cmb: 118 };
 const VELOCITY_LABEL_HEIGHT = 22;
 const BODY_LABEL = { width: 90, height: 26 };
-const MOON_LABEL = { width: 60, height: 22 };
 /** How much room to spare a spot the placement passed over must have, for its label's hiding to count as a miss. */
 const SLACK = 4;
 
@@ -116,27 +119,45 @@ function sceneAt(view: ViewState, years: number): SceneAt {
   const x = sunX(frame, years);
   const boxes: LabelBox[] = [];
   const byId: Partial<Record<BodyId, LabelBox>> = {};
-  const add = (id: BodyId, p: Vec3, size: { width: number; height: number }, priority: number) => {
-    const s = project(p);
-    const box = { x: s.x, y: s.y, ...size, depth: s.z, priority, shown: s.z <= 1, faded: false };
+  const addAt = (id: BodyId, s: { x: number; z: number }, y: number, priority: number) => {
+    const box = { x: s.x, y, ...BODY_LABEL, depth: s.z, priority, shown: s.z <= 1, faded: false };
     byId[id] = box;
     if (box.shown) boxes.push(box);
   };
+  const add = (id: BodyId, p: Vec3, priority: number) => {
+    const s = project(p);
+    addAt(id, s, s.y, priority);
+  };
+  // In True Sizes, as frame() does: a fixed gap from its body on screen, on the other side where a panel is in the way.
+  const beside = (id: BodyId, p: Vec3, radius: number, up: 1 | -1, priority: number) => {
+    const s = project(p);
+    addAt(id, s, labelCentreY(s.y, disc(p, radius).r, { x: s.x, ...BODY_LABEL }, up, AREA, PANELS), priority);
+  };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
-  // Scaled up where it would be too small to find, its label moving out with it, as frame() does.
-  const sunGrowth = sunScale(disc([x, 0, 0], SUN_SPHERE_RADIUS).r);
-  add("sun", [x, -SUN_LABEL_DROP * sunGrowth, 0], BODY_LABEL, 1);
-  add("earth", [x + ex, ey + EARTH_LABEL_LIFT, ez], BODY_LABEL, 2);
-  if (view.showMoon) {
-    const [mx, my, mz] = bodyOffset(orbits, "moon", years);
-    add("moon", [x + ex + mx, ey + my + MOON_LABEL_LIFT, ez + mz], MOON_LABEL, 0);
+  let discs: ScreenDisc[];
+  if (view.trueSize) {
+    beside("sun", [x, 0, 0], SUN_TRUE_RADIUS, -1, 1);
+    beside("earth", [x + ex, ey, ez], EARTH_TRUE_RADIUS, 1, 2);
+    for (const p of PLANETS) {
+      if (!isPlanetVisible(view, p)) continue;
+      const [px, py, pz] = bodyOffset(orbits, p, years);
+      beside(p.id, [x + px, py, pz], trueRadius(p), 1, 0);
+    }
+    // The discs that fade the labels over them are no smaller than the floor.
+    const floored = (d: ScreenDisc): ScreenDisc => ({ ...d, r: d.r > 0 ? Math.max(d.r, TRUE_SIZE_FADE_RADIUS_PX) : 0 });
+    discs = [floored(disc([x, 0, 0], SUN_TRUE_RADIUS)), floored(disc([x + ex, ey, ez], EARTH_TRUE_RADIUS))];
+  } else {
+    // Scaled up where it would be too small to find, its label moving out with it, as frame() does.
+    const sunGrowth = sunScale(disc([x, 0, 0], SUN_SPHERE_RADIUS).r);
+    add("sun", [x, -SUN_LABEL_DROP * sunGrowth, 0], 1);
+    add("earth", [x + ex, ey + EARTH_LABEL_LIFT, ez], 2);
+    for (const p of PLANETS) {
+      if (!isPlanetVisible(view, p)) continue;
+      const [px, py, pz] = bodyOffset(orbits, p, years);
+      add(p.id, [x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], 0);
+    }
+    discs = [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)];
   }
-  for (const p of PLANETS) {
-    if (!isPlanetVisible(view, p)) continue;
-    const [px, py, pz] = bodyOffset(orbits, p, years);
-    add(p.id, [x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], BODY_LABEL, 0);
-  }
-  const discs = [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)];
   // As OrbitScene fades them: under a label that outranks them, or over the Sun's or Earth's sphere.
   fadeOverlappingLabels([...boxes], undefined, [
     { ...discs[0], priority: 1 },
@@ -189,7 +210,7 @@ interface Placed {
  * it and `dt` seconds after the frame before, as it places them while `playing`: holding spots, and looking ahead.
  */
 function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt = 0, playing = true): Placed[] {
-  const world = velocityArrows(view.skyFrame);
+  const world = velocityArrows(view.skyFrame, view.trueSize ? SUN_TRUE_RADIUS : SUN_SPHERE_RADIUS);
   const arrows = world.map((a) => velocityArrowOnScreen(a, a.headLength * ARROWHEAD_RADIUS, project, at.discs[0]));
   const labels = playback?.labels ?? world.map((a) => velocityLabel(a.id));
   const longestFirst = world.map((_, i) => i).sort((a, b) => world[b].length - world[a].length);
@@ -200,6 +221,8 @@ function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt 
     phase: years,
     sunX: at.sunX,
     labelOf: (id) => at.byId[id],
+    area: AREA,
+    panels: PANELS,
     sunDisc: { ...at.discs[0], priority: 1 },
     earthPriority: 2,
     projector,
@@ -296,12 +319,13 @@ const cases = (["galactic", "lsr"] as const).flatMap((sky) =>
     [
       ["Earth alone", {}],
       ["the inner planets", { showInnerPlanets: true }],
-      ["the Moon", { showMoon: true }],
       ["the outer planets", { showOuterPlanets: true }],
       ["the inner and outer planets", { showInnerPlanets: true, showOuterPlanets: true }],
-      ["everything", { showMoon: true, showInnerPlanets: true, showOuterPlanets: true }],
     ] as const
-  ).map(([shown, extra]) => [sky, shown, heliocentric(sky, extra)] as const),
+  ).flatMap(([shown, extra]) => [
+    [sky, shown, heliocentric(sky, extra)] as const,
+    [sky, `${shown} at their true sizes`, heliocentric(sky, { ...extra, trueSize: true })] as const,
+  ]),
 );
 // A year of playback in steps, so the planets' labels sweep past the arrows.
 const PHASES = Array.from({ length: 12 }, (_, k) => k / 12);
@@ -350,7 +374,10 @@ describe("velocity labels at Heliocentric", () => {
   });
 
   // #85: an arrow is drawn only while it's named. Its head's place is worked out here, apart from the rule under test.
-  it.each(cases)("in the %s sky with %s draw no arrow with its head in view and no label", (_, __, view) => {
+  // In True Sizes the body labels stand off their dots, so with the outer planets' fit, where the longest arrow is some
+  // 36 px, the labels round the Sun leave no arrow room for its name in the galactic sky: none is drawn until zoomed in.
+  const NONE_DRAWN = new Set(["galactic, the outer planets at their true sizes", "galactic, the inner and outer planets at their true sizes"]);
+  it.each(cases)("in the %s sky with %s draw no arrow with its head in view and no label", (sky, shown, view) => {
     const problems: string[] = [];
     let drawn = 0;
     for (const cameraView of views) {
@@ -375,7 +402,7 @@ describe("velocity labels at Heliocentric", () => {
     }
     expect(problems).toEqual([]);
     // The rule mustn't pass by drawing nothing.
-    expect(drawn).toBeGreaterThan(0);
+    expect(drawn > 0, `${drawn} drawn`).toBe(!NONE_DRAWN.has(`${sky}, ${shown}`));
   });
 
   // The rule hides only what it must: with nothing but Earth to get in the way, an arrow long enough to label stays.
@@ -420,8 +447,8 @@ describe("velocity labels at Heliocentric", () => {
     expect(localGroup.arrow.drawn).toBe(outsideSun(localGroup.arrow, at) >= MIN_DRAWN_ARROW_PX);
   });
 
-  it("labels the Nearby stars arrow in the LSR sky, with the inner planets and the Moon, in every view where it's drawn", () => {
-    const view = heliocentric("lsr", { showInnerPlanets: true, showMoon: true });
+  it("labels the Nearby stars arrow in the LSR sky, with the inner planets, in every view where it's drawn", () => {
+    const view = heliocentric("lsr", { showInnerPlanets: true });
     for (const cameraView of views) {
       fit(view, cameraView);
       const at = sceneAt(view, 0);
@@ -432,7 +459,7 @@ describe("velocity labels at Heliocentric", () => {
 
   // Face-on it points well out of the ecliptic, so it's drawn only once zoomed in, and then labelled.
   it.each([0.5, 0.35, 0.25])("labels the Nearby stars arrow Face-on, zoomed in to %s of the fit", (share) => {
-    const view = heliocentric("lsr", { showInnerPlanets: true, showMoon: true });
+    const view = heliocentric("lsr", { showInnerPlanets: true });
     fit(view, "faceOn");
     controls.place({ ...controls.placement(), radius: controls.placement().radius * share });
     camera.updateMatrixWorld();
@@ -471,8 +498,12 @@ describe("velocity labels at Heliocentric", () => {
     ["the galactic sky's Angled view with the inner planets", heliocentric("galactic", { showInnerPlanets: true }), "angled"],
     ["the galactic sky's Side view with the inner planets", heliocentric("galactic", { showInnerPlanets: true }), "side"],
     ["the LSR sky's Side view with the inner planets", heliocentric("lsr", { showInnerPlanets: true }), "side"],
-    ["the LSR sky's Angled view with everything", heliocentric("lsr", { showInnerPlanets: true, showOuterPlanets: true, showMoon: true }), "angled"],
-    ["the LSR sky's Side view with the Moon", heliocentric("lsr", { showMoon: true }), "side"],
+    ["the LSR sky's Angled view with everything", heliocentric("lsr", { showInnerPlanets: true, showOuterPlanets: true }), "angled"],
+    ["the LSR sky's Side view with the outer planets", heliocentric("lsr", { showOuterPlanets: true }), "side"],
+    // In True Sizes: views where a body label crosses a velocity label's spot, so the look-ahead is put to work.
+    ["the galactic sky's Face-on view with the inner planets at their true sizes", heliocentric("galactic", { showInnerPlanets: true, trueSize: true }), "faceOn"],
+    ["the LSR sky's Angled view with Earth at its true size", heliocentric("lsr", { trueSize: true }), "angled"],
+    ["the LSR sky's Angled view with the inner planets at their true sizes", heliocentric("lsr", { showInnerPlanets: true, trueSize: true }), "angled"],
     [`the LSR sky's Side view with the inner planets at ${quarter}×`, heliocentric("lsr", { showInnerPlanets: true, playbackSpeed: quarter }), "side"],
     [`the LSR sky's Angled view with the inner planets at ${fastest}×`, heliocentric("lsr", { showInnerPlanets: true, playbackSpeed: fastest }), "angled"],
   ] as const;
@@ -520,6 +551,8 @@ describe("velocity labels at Heliocentric", () => {
     expect(problems).toEqual([]);
     // It mustn't pass by showing nothing.
     expect(showings.size).toBeGreaterThan(0);
+    // The True Sizes cases are chosen so a body label crosses a velocity label's spot: some label is hidden, or shown again, along the way.
+    if (view.trueSize) expect([...showings.values()].flat().some(([start, length]) => start > 0 || start + length < SECONDS)).toBe(true);
   });
 
   // Paused at moments through a lap of Mercury's and then played: a label shown while paused either stays

@@ -349,11 +349,8 @@ export class OrbitCameraController {
    * Whether any of `points` lands on screen inside any of `rects`, in CSS
    * pixels from the top-left corner of a `width` × `height` view: a point with
    * the circle its pad's sphere makes on screen, and a label's anchor with a
-   * label `labelSize` across centred on it. A label's pad is left out: only the
-   * Moon's has one, and growing its box by it, all round Earth, would push fits
-   * below the panels that the Moon's label never comes near. A velocity
-   * arrow's label is placed off the panels anyway, so its box only errs toward
-   * keeping clear.
+   * label `labelSize` across centred on it. A velocity arrow's label is placed
+   * off the panels anyway, so its box only errs toward keeping clear.
    */
   covers(
     points: readonly FitPoint[],

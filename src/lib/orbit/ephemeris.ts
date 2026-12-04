@@ -191,17 +191,16 @@ export function moonLongitude(dateMs: number): number {
 
 export interface Orbits {
   earth: Ellipse;
-  moon: MoonOrbit;
   planets: Readonly<Record<PlanetId, Ellipse>>;
 }
 
-/** Every body's orbit as it is at the date `epochMs`, which is t = 0. */
+/** Earth's and every planet's orbit as it is at the date `epochMs`, which is t = 0. */
 export function orbitsAt(epochMs: number): Orbits {
   const planets = {} as Record<PlanetId, Ellipse>;
   for (const id of Object.keys(ELEMENTS) as (PlanetId | "earth")[]) {
     if (id !== "earth") planets[id] = orbitAt(id, epochMs);
   }
-  return { earth: orbitAt("earth", epochMs), moon: moonOrbitAt(epochMs), planets };
+  return { earth: orbitAt("earth", epochMs), planets };
 }
 
 function wrapRadians(a: number): number {

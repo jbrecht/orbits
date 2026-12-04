@@ -30,7 +30,7 @@ const orbitGlyphs = localFont({
   // all the text ahead of Inter.
   adjustFontFallback: false,
   declarations: [
-    { prop: "unicode-range", value: "U+2190-2193, U+2212, U+2295, U+2609, U+263D, U+263F-2640, U+2642-2646" },
+    { prop: "unicode-range", value: "U+2190-2193, U+2212, U+2295, U+2609, U+263F-2640, U+2642-2646" },
   ],
 });
 

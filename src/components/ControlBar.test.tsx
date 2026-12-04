@@ -50,21 +50,46 @@ describe("ControlBar sliders", () => {
   });
 });
 
+describe("ControlBar Show", () => {
+  it("offers the inner and outer planets, and nothing else", () => {
+    renderBar();
+    expect([...screen.getByRole("group", { name: "Show" }).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Inner Planets", "Outer Planets"]);
+  });
+});
+
 describe("ControlBar Settings", () => {
   const settings = () => screen.getByRole("button", { name: "Settings" });
   const dialog = () => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="settings-title"]')!;
 
-  it("keeps Symbols, Names and the velocity arrows in a dialog the gear opens, off the bar", () => {
+  it("keeps Symbols, Names, True Sizes and the velocity arrows in a dialog the gear opens, off the bar", () => {
     renderBar();
     expect(settings().getAttribute("aria-haspopup")).toBe("dialog");
     expect(dialog().open).toBe(false);
-    for (const name of ["Symbols", "Names", "Sun’s Velocity Arrows"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["Symbols", "Names", "True Sizes", "Sun’s Velocity Arrows"]) expect(screen.queryByRole("button", { name })).toBeNull();
     fireEvent.click(settings());
     expect(dialog().open).toBe(true);
-    expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["✕", "Symbols", "Names", "Sun’s Velocity Arrows"]);
+    expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["✕", "Symbols", "Names", "True Sizes", "Sun’s Velocity Arrows"]);
+    expect(within(dialog()).getByRole("group", { name: "Bodies" }).firstElementChild!.textContent).toBe("Bodies:");
     expect(within(dialog()).getByRole("group", { name: "Heliocentric" }).firstElementChild!.textContent).toBe("Heliocentric:");
     fireEvent.click(within(dialog()).getByRole("button", { name: "Close Settings" }));
     expect(dialog().open).toBe(false);
+  });
+
+  it.each([
+    [false, INITIAL_VIEW.pitchAU, "false"],
+    [true, INITIAL_VIEW.pitchAU, "true"],
+    [false, 0, "false"],
+    [true, 0, "true"],
+  ])("offers True Sizes, pressed when on (%s), whether the Sun moves or not (%s AU/yr), described by what it shows", (trueSize, pitchAU, pressed) => {
+    const props = renderBar({ view: { trueSize, pitchAU } });
+    fireEvent.click(settings());
+    const button = within(dialog()).getByRole("button", { name: "True Sizes" }) as HTMLButtonElement;
+    expect(button.getAttribute("aria-pressed")).toBe(pressed);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).not.toBe("true");
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toMatch(/real sizes next to their orbits.*at least 2 pixels wide/);
+    fireEvent.click(button);
+    expect(props.onToggle).toHaveBeenCalledExactlyOnceWith("trueSize");
   });
 
   const arrowsButton = () => within(dialog()).getByRole("button", { name: "Sun’s Velocity Arrows" }) as HTMLButtonElement;
@@ -222,13 +247,13 @@ describe("ControlBar play button", () => {
   });
 
   it("says which body playback is slowed for, and describes the button with it", () => {
-    renderBar({ view: { spanYears: 20, showMoon: true } });
-    expect(screen.getByText("Slowed for the Moon").id).toBe(playButton().getAttribute("aria-describedby"));
+    renderBar({ view: { spanYears: 20, showInnerPlanets: true } });
+    expect(screen.getByText("Slowed for Mercury").id).toBe(playButton().getAttribute("aria-describedby"));
   });
 
   it.each([
     ["at the default span", {}, true],
-    ["without a scene", { spanYears: 20, showMoon: true }, false],
+    ["without a scene", { spanYears: 20, showInnerPlanets: true }, false],
   ])("shows no note %s", (_, view, sceneAvailable) => {
     renderBar({ view, sceneAvailable });
     expect(screen.queryByText(/^Slowed for/)).toBeNull();
@@ -265,8 +290,8 @@ describe("ControlBar playback speed button", () => {
   });
 
   it("is described by the note when a faster speed is held at the cap", () => {
-    renderBar({ view: { showMoon: true, playbackSpeed: 4 } });
-    expect(screen.getByText("Slowed for the Moon").id).toBe(speedButton().getAttribute("aria-describedby"));
+    renderBar({ view: { showInnerPlanets: true, playbackSpeed: 4 } });
+    expect(screen.getByText("Slowed for Mercury").id).toBe(speedButton().getAttribute("aria-describedby"));
   });
 
   it("is disabled without a scene", () => {

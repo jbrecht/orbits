@@ -73,7 +73,7 @@ const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", 
  * anything inside the open help dialog or a text field, the keys that move a
  * slider, and Space or Enter on a button reached by keyboard. A button that
  * only has focus because it was clicked keeps neither, so Space still pauses
- * after clicking Moon.
+ * after clicking a preset.
  */
 export function keyBelongsToTarget(key: string, target: EventTarget | null, focusedByKeyboard = true): boolean {
   if (!(target instanceof Element)) return false;

@@ -106,10 +106,10 @@ export interface VelocityArrow {
 
 /**
  * The Sun's velocity arrows for the sky turned to `frame`, with the Sun at rest
- * at the origin. Each starts at the Sun's edge, since the slowest
+ * at the origin. Each starts at the Sun's edge, `sunRadius` out, since the slowest
  * would otherwise lie inside the Sun, and its length past there is in proportion to its speed.
  */
-export function velocityArrows(frame: Sky): VelocityArrow[] {
+export function velocityArrows(frame: Sky, sunRadius = SUN_SPHERE_RADIUS): VelocityArrow[] {
   return SUN_VELOCITIES.map((v) => {
     const dir = toScene(frame, galactic(v.l, v.b));
     const length = (v.kms / FASTEST_KMS) * LONGEST_ARROW_UNITS;
@@ -117,8 +117,8 @@ export function velocityArrows(frame: Sky): VelocityArrow[] {
     return {
       id: v.id,
       dir,
-      start: at(SUN_SPHERE_RADIUS),
-      tip: at(SUN_SPHERE_RADIUS + length),
+      start: at(sunRadius),
+      tip: at(sunRadius + length),
       length,
       headLength: Math.min(VELOCITY_HEAD_LENGTH, MAX_HEAD_SHARE * length),
       color: v.color,

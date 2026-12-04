@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { ARROWHEAD_RADIUS } from "../bodies";
+import { ARROWHEAD_RADIUS, dotColor, TRUE_SIZE_DOT_RADIUS_PX } from "../bodies";
 
 /** A curve defined by a function of t in [0, 1]. */
 export class ParametricCurve extends THREE.Curve<THREE.Vector3> {
@@ -222,6 +222,30 @@ export function roundStarTexture(): THREE.CanvasTexture {
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
   return texture;
+}
+
+/** How wide the dark ring round a body's dot is, in CSS pixels. */
+export const DOT_RING_PX = 1;
+
+/**
+ * A body's dot in True Sizes: a point at its centre, the same size on screen
+ * however far away, unlit and lighter than the body's `color`, in a ring of
+ * `ringColor` (the background's) that breaks the body's own path, which is as
+ * wide as the dot and ends on it. Both are drawn over everything; hidden until
+ * the scene shows it.
+ */
+export function makeBodyDot(color: number, ringColor: number): THREE.Points {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3));
+  const point = (color: number, size: number, renderOrder: number) => {
+    const p = new THREE.Points(geometry, new THREE.PointsMaterial({ color, size, sizeAttenuation: false, fog: false, depthTest: false, transparent: true }));
+    p.renderOrder = renderOrder;
+    return p;
+  };
+  const dot = point(dotColor(color), 2 * TRUE_SIZE_DOT_RADIUS_PX, 3);
+  dot.add(point(ringColor, 2 * (TRUE_SIZE_DOT_RADIUS_PX + DOT_RING_PX), 2));
+  dot.visible = false;
+  return dot;
 }
 
 /** Frees the GPU resources of an object and everything under it. */
