@@ -36,6 +36,9 @@ import {
   type IntroFades,
   type SubtitleId,
 } from "../intro";
+import { CameraSettle } from "../cameraSettle";
+import { SteadyCount } from "../steadyCount";
+import { LabelsAhead, type AheadScene } from "../labelsAhead";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
@@ -73,7 +76,9 @@ import {
   grownBox,
   newHold,
   fadeToward,
+  PlaybackWatch,
   placeVelocityLabels,
+  recheckHolds,
   velocityArrowOnScreen,
   velocityArrowShown,
   type VelocityArrowOnScreen,
@@ -301,6 +306,15 @@ export class OrbitScene {
   private velocityHolds: VelocityLabelHold[] = [];
   /** The bodies have jumped on screen (a fit, or a new Sun speed, sky or date), so the velocity labels start afresh. */
   private velocityLabelsJumped = true;
+  /** Where the body labels will be over the playback to come, which a velocity label must stay clear of to show. */
+  private readonly labelsAhead = new LabelsAhead();
+  private readonly aheadScene: AheadScene;
+  /** Whether the camera has held still: the look-ahead holds only while it does. */
+  private readonly cameraSettle = new CameraSettle();
+  /** Tells when playback starts or changes speed, when each velocity label shown is checked against what's ahead. */
+  private readonly playbackWatch = new PlaybackWatch();
+  /** How many velocity arrows are drawn, as the page is told: steadied during playback, so its note doesn't flicker. */
+  private readonly drawnCount = new SteadyCount();
 
   private readonly helixGroup = new THREE.Group();
   private readonly sunGroup = new THREE.Group();
@@ -385,6 +399,24 @@ export class OrbitScene {
     this.plane = orbitalPlane(initialView.skyFrame);
     this.epochOrbits = orbitsAt(initialView.epoch);
     this.orbits = sceneOrbits(this.plane, this.epochOrbits);
+    this.aheadScene = {
+      view: this.view,
+      orbits: this.orbits,
+      phase: 0,
+      sunX: 0,
+      labelOf: (id) => this.labelSlotById[id],
+      sunDisc: this.sunDisc,
+      earthPriority: EARTH_LABEL_PRIORITY,
+      projector: {
+        point: (x, y, z, out) => {
+          const p = this.tempVec.set(x, y, z).project(this.camera);
+          out.x = (p.x * 0.5 + 0.5) * this.width;
+          out.y = (-p.y * 0.5 + 0.5) * this.height;
+          out.z = p.z;
+        },
+        disc: (x, y, z, radius, out) => this.discOnScreen(out, x, y, z, radius),
+      },
+    };
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1044,7 +1076,7 @@ export class OrbitScene {
     this.capArrowHead();
     this.placeApexLabel();
     this.projectVelocityArrows();
-    this.placeVelocityLabels(dt);
+    this.placeVelocityLabels(dt, x);
     this.applyLabels(dt);
 
     this.render();
@@ -1154,10 +1186,12 @@ export class OrbitScene {
     }
     // A label whose arrow isn't among those drawn now (the arrows were turned off) goes at once.
     if (this.velocities.length === 0) for (const slot of this.velocitySlotSet) slot.ease = 0;
-    if (drawn !== this.velocitiesDrawn || this.velocities.length !== this.velocitiesOf) {
-      this.velocitiesDrawn = drawn;
+    // While playing, a new count is told only once it has stood a moment: two arrows changing close together would flicker.
+    const told = this.drawnCount.update(drawn, dt, snap || !this.view.isPlaying || this.velocities.length !== this.velocitiesOf);
+    if (told !== this.velocitiesDrawn || this.velocities.length !== this.velocitiesOf) {
+      this.velocitiesDrawn = told;
       this.velocitiesOf = this.velocities.length;
-      this.overlays.onVelocitiesDrawn?.(drawn, this.velocities.length);
+      this.overlays.onVelocitiesDrawn?.(told, this.velocities.length);
     }
   }
 
@@ -1166,14 +1200,19 @@ export class OrbitScene {
    * clear of the panels, the body labels shown, the Sun's and Earth's spheres and
    * the other arrows, holding a spot during playback. A label
    * with no clear spot is hidden rather than faded. After a fit, or a new Sun
-   * speed, sky or date, each starts afresh.
+   * speed, sky or date, each starts afresh. During playback a hidden one shows only
+   * where `labelsAhead` says it will stay clear, which it can say only once the camera
+   * has held still (`cameraSettle`); and as playback starts or changes speed, each stays only if it will (`recheckHolds`). The Sun is at `sunX`.
    */
-  private placeVelocityLabels(dt: number) {
+  private placeVelocityLabels(dt: number, sunX: number) {
     const labels = this.velocities.map((a) => this.velocitySlots[a.id]);
     const shown = new Set<LabelSlot | undefined>(labels);
     for (const slot of Object.values(this.velocitySlots)) if (!shown.has(slot)) slot.shown = false;
     const jumped = this.velocityLabelsJumped;
     this.velocityLabelsJumped = false;
+    const playing = this.view.isPlaying;
+    // Watched even while no arrow is drawn, so playback starting isn't missed for arrows turned on while paused.
+    if (this.playbackWatch.update(playing, this.view.playbackSpeed)) recheckHolds(this.velocityHolds);
     if (labels.length === 0) return;
     if (jumped) {
       for (const hold of this.velocityHolds) Object.assign(hold, newHold());
@@ -1184,17 +1223,30 @@ export class OrbitScene {
     for (const slot of Object.values(this.labelSlotById)) {
       if (!slot.shown) continue;
       obstacles.push(grownBox(slot, VELOCITY_CLEARANCE_PX));
-      covering.push(grownBox(slot, 0));
+      // Faded, as of the last frame, it lets the head under it show through.
+      if (!slot.faded) covering.push(grownBox(slot, 0));
+    }
+    // After a jump (a fit, or a new Sun speed, sky or date) the camera is where it's staying, so what's ahead can be told at once.
+    const settled = this.cameraSettle.update(this.camera.matrixWorld.elements, this.camera.projectionMatrix.elements, this.width, this.height, dt, jumped);
+    const lookAhead = playing && labelsVisible(this.view);
+    let ahead: ReturnType<LabelsAhead["fill"]> | undefined;
+    if (lookAhead && settled) {
+      const scene = this.aheadScene;
+      scene.view = this.view;
+      scene.orbits = this.orbits;
+      scene.phase = this.phase;
+      scene.sunX = sunX;
+      ahead = this.labelsAhead.fill(scene);
     }
     placeVelocityLabels(
       this.velocitiesOnScreen,
       labels,
       this.longestFirst,
-      { area: this.labelArea, obstacles, discs: this.fadingDiscs, covering, coveringDiscs: [this.earthDisc] },
+      { area: this.labelArea, obstacles, discs: this.fadingDiscs, covering, coveringDiscs: [this.earthDisc], ahead, unsettled: lookAhead && !settled },
       labelsVisible(this.view),
       this.velocityHolds,
       jumped ? 0 : dt,
-      this.view.isPlaying,
+      playing,
     );
   }
 

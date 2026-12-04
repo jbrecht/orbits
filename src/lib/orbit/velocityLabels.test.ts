@@ -4,12 +4,15 @@ import type { VelocityArrow } from "./velocities";
 import {
   ARROW_FADE_IN_SECONDS,
   ARROW_FADE_OUT_SECONDS,
-  HOLD_SECONDS,
+  MIN_HIDDEN_SECONDS,
   boxToHead,
+  type VelocityLabelAhead,
   fadeToward,
   headCorners,
   newHold,
+  PlaybackWatch,
   placeVelocityLabels,
+  recheckHolds,
   velocityArrowOnScreen,
   velocityArrowShown,
   velocityLabelCentre,
@@ -61,19 +64,16 @@ describe("velocityLabelCentre", () => {
     expect(gap).toBeGreaterThanOrEqual(sun.r);
   });
 
-  it("holds its spot while it's clear, and goes back to a nearer one only once that has stayed clear", () => {
+  it("during playback, holds its spot while it's clear, whatever nearer one opens", () => {
     const arrows = [arrow([100, 400], [300, 400])];
     const pastTip = { left: 300, top: 380, right: 420, bottom: 420 };
     const hold = newHold();
     const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
-    // Fresh, it takes the spot beside the head at once.
     const aside = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [pastTip] }, hold, 0)!;
     expect(aside).not.toBeNull();
     expect(aside).not.toEqual(home);
-    // The spot past the tip clears: the label stays aside until that has been clear HOLD_SECONDS.
-    const step = HOLD_SECONDS / 4;
-    for (let k = 1; k < 4; k++) expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).toEqual(aside);
-    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).toEqual(home);
+    // The spot past the tip clears, and will stay clear: the label stays aside all the same.
+    for (let k = 0; k < 40; k++) expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, 0.1)).toEqual(aside);
   });
 
   it("goes straight to the nearest spot while paused", () => {
@@ -88,25 +88,82 @@ describe("velocityLabelCentre", () => {
     expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [pastTip] }, hold, 0.01, false)).toEqual(aside);
   });
 
-  it("waits to show, once it has had no room since the view jumped, until a spot has stayed clear", () => {
+  // The playback to come, in two stretches: nothing moves in the first, and `box` arrives in the second.
+  const arriving = (box: { left: number; top: number; right: number; bottom: number }): VelocityLabelAhead[] => [
+    { obstacles: [], covering: [], discs: [] },
+    { obstacles: [box], covering: [], discs: [] },
+  ];
+  const pastTip = { left: 300, top: 380, right: 420, bottom: 420 };
+  const everything = { left: 150, top: 250, right: 500, bottom: 550 };
+
+  it("during playback, takes no spot that's clear now and will be covered", () => {
     const arrows = [arrow([100, 400], [300, 400])];
-    const everything = { left: 150, top: 250, right: 500, bottom: 550 };
-    const hold = newHold();
-    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [everything] }, hold, 0)).toBeNull();
-    const step = HOLD_SECONDS / 4;
-    for (let k = 1; k < 4; k++) expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).toBeNull();
-    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).not.toBeNull();
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
+    // The spot past the tip will be covered: it goes beside the head, where it will stay clear.
+    const aside = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead: arriving(pastTip) }, newHold(), 0)!;
+    expect(aside).not.toBeNull();
+    expect(aside).not.toEqual(home);
+    // Every spot will be covered: it stays hidden, though every spot is clear now.
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead: arriving(everything) }, newHold(), 0)).toBeNull();
   });
 
-  it("hides when its spot is covered, and comes back only once a spot has stayed clear", () => {
+  it("during playback, takes a spot that will stay clear at once", () => {
     const arrows = [arrow([100, 400], [300, 400])];
-    const everything = { left: 150, top: 250, right: 500, bottom: 550 };
+    const hold = newHold();
+    const elsewhere = { left: 600, top: 100, right: 700, bottom: 130 };
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [everything] }, hold, 0)).toBeNull();
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead: arriving(elsewhere) }, hold, 1 / 60);
+    expect(home).toEqual(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }));
+  });
+
+  it("keeps clear of Earth's sphere to come as of a label's", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
+    const ahead = [{ obstacles: [], covering: [], discs: [{ x: home.x, y: home.y, r: 10 }] }];
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead }, newHold(), 0)).not.toEqual(home);
+  });
+
+  it("ignores the playback to come while paused, and with no hold", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
+    const avoid = { obstacles: [], ahead: arriving(everything), unsettled: true, reserved: [everything] };
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, avoid, newHold(), 0, false)).toEqual(home);
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, avoid)).toEqual(home);
+  });
+
+  it("keeps the spot it holds while that's clear, whatever is coming, and is hidden once it's covered, though another is clear", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
+    const hold = newHold();
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, 0)!;
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead: arriving(pastTip) }, hold, 0.1)).toEqual(home);
+    // Covered, with a spot beside the head clear: it doesn't jump there.
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [pastTip] }, hold, 0.1)).toBeNull();
+  });
+
+  it("once covered, stays hidden MIN_HIDDEN_SECONDS at the least, however clear things are", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
     const hold = newHold();
     const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, 0)!;
     expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [everything] }, hold, 0.1)).toBeNull();
-    const step = HOLD_SECONDS / 4;
+    const step = MIN_HIDDEN_SECONDS / 4;
     for (let k = 1; k < 4; k++) expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).toBeNull();
     expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, step)).toEqual(home);
+  });
+
+  it("takes no spot while the camera moves, and keeps the one it holds", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], unsettled: true }, newHold(), 0)).toBeNull();
+    const hold = newHold();
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }, hold, 0)!;
+    expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], unsettled: true }, hold, 0.1)).toEqual(home);
+  });
+
+  it("takes no spot over one another label holds", () => {
+    const arrows = [arrow([100, 400], [300, 400])];
+    const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
+    const at = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], reserved: [pastTip] }, newHold(), 0)!;
+    expect(at).not.toBeNull();
+    expect(at).not.toEqual(home);
   });
 
   it("keeps a held spot on its side as the arrow turns through upright", () => {
@@ -178,21 +235,152 @@ describe("placeVelocityLabels", () => {
     expect(l.shown).toBe(false);
   });
 
-  it("during playback, keeps the label of an arrow whose head was covered hidden until a spot has stayed clear", () => {
+  const head = { left: 270, top: 390, right: 320, bottom: 410 };
+  const nothing: VelocityLabelAhead = { obstacles: [], covering: [], discs: [] };
+
+  it("during playback, keeps a hidden label hidden while its arrow's head will be covered, by a label or by Earth", () => {
+    for (const coming of [{ ...nothing, covering: [head] }, { ...nothing, discs: [{ x: 292, y: 400, r: 15 }] }]) {
+      const l = label();
+      const hold = newHold();
+      placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, coming] }, true, [hold], 0);
+      expect(l.shown).toBe(false);
+      // Paused, it shows: nothing covers the head now.
+      placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, coming] }, true, [hold], 0, false);
+      expect(l.shown).toBe(true);
+    }
+  });
+
+  it("during playback, hides a label when its arrow's head is covered, not before, and shows it again once the head will stay clear", () => {
     const l = label();
     const hold = newHold();
-    const head = { left: 270, top: 390, right: 320, bottom: 410 };
-    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], 0);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, [hold], 0);
     expect(l.shown).toBe(true);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, { ...nothing, covering: [head] }] }, true, [hold], 0.1);
+    expect(l.shown).toBe(true);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], covering: [head], ahead: [nothing] }, true, [hold], 0.1);
+    expect(l.shown).toBe(false);
+    // The time it waits with its head still covered, or about to be again, counts toward MIN_HIDDEN_SECONDS.
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], covering: [head], ahead: [nothing] }, true, [hold], MIN_HIDDEN_SECONDS / 2);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [{ ...nothing, covering: [head] }] }, true, [hold], MIN_HIDDEN_SECONDS);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, [hold], 0.01);
+    expect(l.shown).toBe(true);
+  });
+
+  it("during playback, once its arrow's head has been covered, keeps a label hidden MIN_HIDDEN_SECONDS at the least", () => {
+    const l = label();
+    const hold = newHold();
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], 0);
     placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], covering: [head] }, true, [hold], 0.1);
     expect(l.shown).toBe(false);
-    const step = HOLD_SECONDS / 4;
-    for (let k = 1; k < 4; k++) {
-      placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], step);
-      expect(l.shown).toBe(false);
-    }
-    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], step);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], MIN_HIDDEN_SECONDS * 0.9);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], MIN_HIDDEN_SECONDS * 0.2);
     expect(l.shown).toBe(true);
+  });
+
+  it("during playback, shows no hidden label while the camera moves, and keeps one that's shown", () => {
+    const l = label();
+    const hold = newHold();
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], unsettled: true }, true, [hold], 0);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, [hold], 0.1);
+    expect(l.shown).toBe(true);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], unsettled: true }, true, [hold], 0.1);
+    expect(l.shown).toBe(true);
+  });
+
+  it("as playback starts, hides a label shown while paused whose arrow's head will be covered, for MIN_HIDDEN_SECONDS at the least", () => {
+    const l = label();
+    const holds = [newHold()];
+    const scene = { area: AREA, obstacles: [], ahead: [nothing, { ...nothing, covering: [head] }] };
+    placeVelocityLabels(arrows, [l], [0], scene, true, holds, 0, false);
+    expect(l.shown).toBe(true);
+    // Left alone, it would hold on until the head is covered.
+    placeVelocityLabels(arrows, [l], [0], scene, true, holds, 0.1);
+    expect(l.shown).toBe(true);
+    recheckHolds(holds);
+    placeVelocityLabels(arrows, [l], [0], scene, true, holds, 0.1);
+    expect(l.shown).toBe(false);
+    // Though everything is clear from then on.
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, holds, MIN_HIDDEN_SECONDS * 0.9);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, holds, MIN_HIDDEN_SECONDS * 0.2);
+    expect(l.shown).toBe(true);
+  });
+
+  it("as playback starts, hides a label whose spot will be covered rather than move it, and keeps one that will stay clear where it is", () => {
+    const l = label();
+    const holds = [newHold()];
+    // Paused beside the head, the spot past the tip being taken.
+    const pastTip = { left: 300, top: 380, right: 420, bottom: 420 };
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [pastTip] }, true, holds, 0, false);
+    const paused = { x: l.x, y: l.y };
+    // Playback starts with the spot past the tip clear, and nothing coming: it stays where it was, not the nearer spot.
+    recheckHolds(holds);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, holds, 0.1);
+    expect(l.shown).toBe(true);
+    expect({ x: l.x, y: l.y }).toEqual(paused);
+    // Checked again (a new speed) with a label coming over its spot: hidden, though the spot past the tip will stay clear.
+    recheckHolds(holds);
+    const over = { left: paused.x - 10, top: paused.y - 5, right: paused.x + 10, bottom: paused.y + 5 };
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, { ...nothing, obstacles: [over] }] }, true, holds, 0.1);
+    expect(l.shown).toBe(false);
+    // And it stays hidden, as one covered does, though all is clear a moment later.
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, holds, 0.1);
+    expect(l.shown).toBe(false);
+  });
+
+  it("as playback starts with the camera moving, keeps each label until what's ahead can be told, and checks it then", () => {
+    const l = label();
+    const holds = [newHold()];
+    const coming = [nothing, { ...nothing, covering: [head] }];
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, holds, 0, false);
+    recheckHolds(holds);
+    // Unsettled: nothing is known of what's coming, and it isn't hidden for that.
+    for (let k = 0; k < 3; k++) {
+      placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], unsettled: true }, true, holds, 0.1);
+      expect(l.shown).toBe(true);
+    }
+    // Settled, with its head about to be covered: now it goes.
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: coming }, true, holds, 0.1);
+    expect(l.shown).toBe(false);
+  });
+
+  it("checks a label only once: afterwards it holds its spot until that's covered", () => {
+    const l = label();
+    const holds = [newHold()];
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, holds, 0, false);
+    recheckHolds(holds);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing] }, true, holds, 0.1);
+    expect(l.shown).toBe(true);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, { ...nothing, covering: [head] }] }, true, holds, 0.1);
+    expect(l.shown).toBe(true);
+  });
+
+  it("paused, shows a label again as soon as its arrow's head is uncovered", () => {
+    const l = label();
+    const holds = [newHold()];
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, holds, 0, false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], covering: [head] }, true, holds, 0.1, false);
+    expect(l.shown).toBe(false);
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [] }, true, holds, 0.1, false);
+    expect(l.shown).toBe(true);
+  });
+
+  it("during playback, doesn't bring a longer arrow's label back over the spot a shorter one's holds", () => {
+    // Two arrows pointing at each other, so the spot past each tip overlaps the other's.
+    const pair = [arrow([100, 400], [300, 400]), arrow([600, 400], [430, 400])];
+    const labels = [label(), label()];
+    const holds = [newHold(), newHold()];
+    // The longer's head is covered, so only the shorter's label shows, past its tip.
+    placeVelocityLabels(pair, labels, [0, 1], { area: AREA, obstacles: [], covering: [{ left: 285, top: 395, right: 295, bottom: 405 }] }, true, holds, 0);
+    expect(labels.map((l) => l.shown)).toEqual([false, true]);
+    const short = { x: labels[1].x, y: labels[1].y };
+    placeVelocityLabels(pair, labels, [0, 1], { area: AREA, obstacles: [] }, true, holds, 0.1);
+    expect(labels.map((l) => l.shown)).toEqual([true, true]);
+    expect({ x: labels[1].x, y: labels[1].y }).toEqual(short);
   });
 
   it("hides the label of an arrow whose head is behind Earth", () => {
@@ -262,5 +450,21 @@ describe("fadeToward", () => {
   it("is partway there before then", () => {
     expect(fadeToward(0, true, ARROW_FADE_IN_SECONDS / 2)).toBeCloseTo(0.5);
     expect(fadeToward(1, false, ARROW_FADE_OUT_SECONDS / 2)).toBeCloseTo(0.5);
+  });
+});
+
+describe("PlaybackWatch", () => {
+  it("tells when playback starts, and when its speed changes while playing", () => {
+    const watch = new PlaybackWatch();
+    expect(watch.update(false, 1)).toBe(false);
+    expect(watch.update(true, 1)).toBe(true);
+    expect(watch.update(true, 1)).toBe(false);
+    expect(watch.update(true, 2)).toBe(true);
+    expect(watch.update(true, 2)).toBe(false);
+    expect(watch.update(false, 2)).toBe(false);
+    // A speed changed while paused is the speed playback starts at.
+    expect(watch.update(false, 4)).toBe(false);
+    expect(watch.update(true, 4)).toBe(true);
+    expect(watch.update(true, 4)).toBe(false);
   });
 });

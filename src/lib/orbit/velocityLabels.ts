@@ -24,8 +24,10 @@ const SHAFT_HALF_PX = 1;
 const RINGS = 5;
 /** Spots on each ring, either side of straight past the tip, in steps of 11.25°, all the way round. */
 const STEPS = 16;
-/** How long a nearer spot must stay clear before a label leaves the spot it holds for it. */
-export const HOLD_SECONDS = 0.4;
+/** How long a spot, and the arrow's head, must be going to stay clear for a hidden label to show during playback. */
+export const LOOK_AHEAD_SECONDS = 2;
+/** How long a label hidden during playback, when something covered it or its arrow's head, stays hidden at the least, so it never blinks. */
+export const MIN_HIDDEN_SECONDS = 1;
 
 /**
  * Whether a label `own` px from its own head and `other` px from the nearest
@@ -222,29 +224,67 @@ export function boxToHead(x: number, y: number, hw: number, hh: number, corners:
   );
 }
 
-/** What a velocity label carries from one frame to the next during playback: the spot it holds, if any, and how long other spots have been clear. */
+/** What a velocity label carries from one frame to the next during playback: the spot it holds, if any, or how long it has been hidden. */
 export interface VelocityLabelHold {
   /** The spot's ring, or -1 when it holds none. */
   ring: number;
   step: number;
   /** Which side of the arrow, against its direction on screen turned a quarter-turn anticlockwise, so it holds as the arrow turns. */
   side: number;
-  /** How long a nearer spot has been clear. */
-  betterFor: number;
-  /** While it holds no spot, how long some spot has been clear. */
-  clearFor: number;
-  /** Not tried since the view jumped (`newHold`), so a spot clear now may be taken at once. */
-  fresh: boolean;
+  /** While it holds no spot, how long since it lost the one it held (`cover`), in seconds of playback; Infinity when it hasn't. */
+  hiddenFor: number;
+  /** The spot it holds is to be checked against what's ahead (`recheckHolds`). */
+  recheck: boolean;
 }
 
-export const newHold = (): VelocityLabelHold => ({ ring: -1, step: 0, side: 1, betterFor: 0, clearFor: 0, fresh: true });
+export const newHold = (): VelocityLabelHold => ({ ring: -1, step: 0, side: 1, hiddenFor: Infinity, recheck: false });
 
-/** Hides a label until, during playback, a spot has been clear `HOLD_SECONDS`. */
-function giveUp(hold: VelocityLabelHold) {
+/** Takes the label's spot away, as something covers it or its arrow's head, or a check finds they won't stay clear, for `MIN_HIDDEN_SECONDS` at the least. */
+function cover(hold: VelocityLabelHold) {
   hold.ring = -1;
-  hold.betterFor = 0;
-  hold.clearFor = 0;
-  hold.fresh = false;
+  hold.hiddenFor = 0;
+  hold.recheck = false;
+}
+
+/**
+ * Has every label shown checked against what's ahead when next placed, as
+ * playback starts or its speed changes: it keeps its spot, where it is, only
+ * if that and its arrow's head will stay clear, like one hidden, and is
+ * otherwise hidden as one covered is. So what's drawn while playing doesn't
+ * depend on what was drawn while paused, or at another speed, and no label
+ * moves as Play is pressed. While nothing ahead can be told (the camera is
+ * moving), the check waits, and the label keeps its spot.
+ */
+export function recheckHolds(holds: readonly VelocityLabelHold[]): void {
+  for (const hold of holds) hold.recheck = hold.ring >= 0;
+}
+
+/** Tells when playback starts or its speed changes: the moments `recheckHolds` is for. */
+export class PlaybackWatch {
+  private playing = false;
+  private speed = NaN;
+
+  /** Whether playback, now `playing` at `speed`, has just started or changed speed. */
+  update(playing: boolean, speed: number): boolean {
+    const changed = playing && (!this.playing || speed !== this.speed);
+    this.playing = playing;
+    this.speed = speed;
+    return changed;
+  }
+}
+
+/**
+ * What moves over a stretch of the playback to come: everywhere each body
+ * label and Earth's sphere will be during it. A box with its left past its
+ * right, or a disc of radius 0 or less, stands for nothing.
+ */
+export interface VelocityLabelAhead {
+  /** The body labels, already grown by the clearance a velocity label keeps from them. */
+  obstacles: readonly ScreenRect[];
+  /** The body labels that won't be faded, as drawn: an arrowhead under one can't be seen. */
+  covering: readonly ScreenRect[];
+  /** Earth's sphere. */
+  discs: readonly ScreenDisc[];
 }
 
 /** What a velocity label keeps clear of, besides the edges of its area and the arrows. */
@@ -253,6 +293,12 @@ export interface VelocityLabelAvoid {
   obstacles: readonly ScreenRect[];
   /** The Sun's and Earth's spheres on screen; a radius of 0 or less means it's not on screen. */
   discs?: readonly ScreenDisc[];
+  /** The playback to come, stretch by stretch, out to `LOOK_AHEAD_SECONDS`: during playback a label takes a spot only if it's clear through them all. */
+  ahead?: readonly VelocityLabelAhead[];
+  /** Nothing ahead can be told (the camera is moving), so during playback a label takes no spot. */
+  unsettled?: boolean;
+  /** Spots other labels hold, grown by the clearance: a label takes no spot over one, so one coming back never pushes another out. */
+  reserved?: readonly ScreenRect[];
 }
 
 /**
@@ -262,12 +308,14 @@ export interface VelocityLabelAvoid {
  * null when there's none. Spots go round the head in rings, each farther out,
  * starting straight past the tip and stepping round either side toward the Sun,
  * on the side away from the nearest other head first (the upper side when that's
- * a tie), out to `labelReach`. With `hold`, while `playing`, the label keeps the
- * spot it held while that's still clear, and moves to a nearer one only once
- * that has stayed clear `HOLD_SECONDS`, counting `dt` seconds a frame; when its
- * spot is covered it's hidden, and it shows again, as one that found no spot when
- * first tried after a jump does, only once a spot has stayed clear `HOLD_SECONDS`. Paused, it
- * goes straight to the nearest spot, so it follows the camera as that turns.
+ * a tie), out to `labelReach`. With `hold`, while `playing`, the label never
+ * moves: it keeps the spot it holds for as long as that's clear, whatever nearer
+ * one opens, and is hidden once it's covered (or, when `hold.recheck` asks, once
+ * it won't stay clear), for `MIN_HIDDEN_SECONDS` at the
+ * least, counting `dt` seconds a frame. Hidden, it takes the nearest spot only
+ * if `avoid.ahead` says that will stay clear, so it never shows for a moment
+ * between two bodies passing. Paused, it goes straight to the nearest spot, so
+ * it follows the camera as that turns.
  */
 export function velocityLabelCentre(
   arrows: readonly VelocityArrowOnScreen[],
@@ -307,18 +355,29 @@ export function velocityLabelCentre(
     if (j !== i && arrows[j].labelled) otherHeads.push(headCorners(arrows[j]));
   }
   const { obstacles, discs = [] } = avoid;
+  const lookAhead = playing && hold !== undefined;
+  const ahead = lookAhead ? (avoid.ahead ?? []) : [];
+  const reserved = lookAhead ? (avoid.reserved ?? []) : [];
+  const unsettled = lookAhead && avoid.unsettled === true;
   const nearestOther = (x: number, y: number) => {
     let best = Infinity;
     for (const h of otherHeads) best = Math.min(best, boxToHead(x, y, hw, hh, h));
     return best;
   };
+  const offBoxes = (boxes: readonly ScreenRect[], x: number, y: number) =>
+    boxes.every((r) => x + hw <= r.left || x - hw >= r.right || y + hh <= r.top || y - hh >= r.bottom);
+  const offDiscs = (ds: readonly ScreenDisc[], x: number, y: number) =>
+    ds.every((d) => !(d.r > 0) || pointToBox(d.x, d.y, x, y, hw, hh) >= d.r + VELOCITY_CLEARANCE_PX);
+  /** Whether a spot that fits now may be taken: during playback, only one that will stay clear and that no other label holds. */
+  const stays = (x: number, y: number) =>
+    !unsettled && offBoxes(reserved, x, y) && ahead.every((m) => offBoxes(m.obstacles, x, y) && offDiscs(m.discs, x, y));
   const fits = (x: number, y: number) =>
     x - hw >= area.left &&
     x + hw <= area.right &&
     y - hh >= area.top &&
     y + hh <= area.bottom &&
-    obstacles.every((r) => x + hw <= r.left || x - hw >= r.right || y + hh <= r.top || y - hh >= r.bottom) &&
-    discs.every((d) => !(d.r > 0) || pointToBox(d.x, d.y, x, y, hw, hh) >= d.r + VELOCITY_CLEARANCE_PX) &&
+    offBoxes(obstacles, x, y) &&
+    offDiscs(discs, x, y) &&
     shafts.every((s) => !segmentTouches(s, x, y, width, height, VELOCITY_CLEARANCE_PX)) &&
     clearlyNearer(boxToHead(x, y, hw, hh, own), nearestOther(x, y));
   const spot = { x: 0, y: 0 };
@@ -339,14 +398,33 @@ export function velocityLabelCentre(
     return spot;
   };
 
-  // The nearest spot that fits.
+  if (hold && playing) {
+    if (hold.ring >= 0) {
+      const held = spotAt(hold.ring, hold.step, hold.side * flip);
+      if (!fits(held.x, held.y)) {
+        cover(hold);
+        return null;
+      }
+      // What's ahead can't be told yet: the check waits, and the label with it.
+      if (hold.recheck && unsettled) return { x: held.x, y: held.y };
+      const kept = !hold.recheck || stays(held.x, held.y);
+      hold.recheck = false;
+      if (kept) return { x: held.x, y: held.y };
+      cover(hold);
+      return null;
+    }
+    hold.hiddenFor += dt;
+    if (hold.hiddenFor < MIN_HIDDEN_SECONDS) return null;
+  }
+
+  // The nearest spot that fits and, during playback, will stay clear.
   let best: { ring: number; step: number; side: number; x: number; y: number } | null = null;
   for (let ring = 0; ring < RINGS && !best; ring++) {
     for (let step = 0; step <= STEPS && !best; step++) {
       let foundFrom = -Infinity;
       for (const side of step === 0 || step === STEPS ? [1] : [1, -1]) {
         const { x, y } = spotAt(ring, step, side);
-        if (!fits(x, y)) continue;
+        if (!fits(x, y) || !stays(x, y)) continue;
         const from = nearestOther(x, y);
         if (from > foundFrom + 0.5) {
           best = { ring, step, side, x, y };
@@ -357,22 +435,7 @@ export function velocityLabelCentre(
   }
   if (!hold) return best && { x: best.x, y: best.y };
 
-  if (playing && hold.ring >= 0) {
-    const held = spotAt(hold.ring, hold.step, hold.side * flip);
-    if (!fits(held.x, held.y)) {
-      giveUp(hold);
-      return null;
-    }
-    const nearer = best !== null && best.ring * (STEPS + 1) + best.step < hold.ring * (STEPS + 1) + hold.step;
-    hold.betterFor = nearer ? hold.betterFor + dt : 0;
-    if (!nearer || hold.betterFor < HOLD_SECONDS) return { x: held.x, y: held.y };
-  } else if (playing && !hold.fresh) {
-    hold.clearFor = best ? hold.clearFor + dt : 0;
-    if (hold.clearFor < HOLD_SECONDS) return null;
-  }
-  hold.betterFor = 0;
-  hold.clearFor = 0;
-  hold.fresh = false;
+  hold.recheck = false;
   hold.ring = best ? best.ring : -1;
   if (!best) return null;
   hold.step = best.step;
@@ -388,22 +451,32 @@ export interface VelocityLabelScene {
   obstacles: readonly ScreenRect[];
   /** The Sun's and Earth's spheres on screen. */
   discs?: readonly ScreenDisc[];
-  /** The body labels shown, as drawn over the canvas: an arrowhead under one can't be seen, so its arrow goes unlabelled. */
+  /** The body labels shown and not faded, as drawn over the canvas: an arrowhead under one can't be seen, so its arrow goes unlabelled. */
   covering?: readonly ScreenRect[];
   /** Bodies' discs on screen that hide an arrowhead behind them, or that it would be taken for part of. */
   coveringDiscs?: readonly ScreenDisc[];
+  /** The playback to come (see `VelocityLabelAvoid.ahead`): a hidden label shows only if its arrow's head, too, will stay uncovered through it. */
+  ahead?: readonly VelocityLabelAhead[];
+  /** Nothing ahead can be told (see `VelocityLabelAvoid.unsettled`). */
+  unsettled?: boolean;
 }
+
+const under = (boxes: readonly ScreenRect[], x: number, y: number) => boxes.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom);
+const behind = (discs: readonly ScreenDisc[], x: number, y: number) => discs.some((d) => d.r > 0 && Math.hypot(x - d.x, y - d.y) < d.r);
 
 /**
  * Places each velocity arrow's label by its own head (see `velocityLabelCentre`),
  * longest arrow first, each keeping clear of those already placed, so neighbours
  * stack rather than fade. A label with no clear spot is hidden, as is one whose
- * arrow isn't drawn, points behind the camera, or has its head under a body label or disc.
+ * arrow isn't drawn, points behind the camera, or has its head under a body label that isn't faded or behind a disc.
  * An arrow whose label has no clear spot, or whose head is covered, goes with its label
  * (`velocityArrowShown`), though it still counts as an obstacle here, so hiding one arrow
  * never brings another back.
- * `labels[i]` is arrow `i`'s, and `holds[i]`, when given, what it carries between frames
- * (see `velocityLabelCentre`).
+ * `labels[i]` is arrow `i`'s, as it was left last frame, and `holds[i]`, when given, what
+ * it carries between frames (see `velocityLabelCentre`). With holds, while `playing`, a
+ * hidden label shows only where `scene.ahead` says its spot and its arrow's head will
+ * stay clear, never over a spot another label holds, and no sooner than `MIN_HIDDEN_SECONDS`
+ * after it or its head was covered; and one `recheckHolds` marked stays only if they will.
  */
 export function placeVelocityLabels(
   arrows: readonly VelocityArrowOnScreen[],
@@ -415,32 +488,47 @@ export function placeVelocityLabels(
   dt = 0,
   playing = true,
 ): void {
-  const avoid = { obstacles: [...scene.obstacles], discs: scene.discs };
+  const obstacles = [...scene.obstacles];
+  const ahead = scene.ahead ?? [];
+  // Where each label still holding a spot was left: placed, it joins the obstacles instead.
+  const held = new Map<number, ScreenRect>();
+  if (playing && holds) {
+    for (const i of longestFirst) {
+      const label = labels[i];
+      if (label?.shown && (holds[i]?.ring ?? -1) >= 0) held.set(i, grownBox(label, VELOCITY_CLEARANCE_PX));
+    }
+  }
   for (const i of longestFirst) {
     const label = labels[i];
     if (!label) continue;
     const arrow = arrows[i];
     const hold = holds?.[i];
+    held.delete(i);
     label.depth = arrow.depth;
     const hx = (arrow.tip.x + arrow.base.x) / 2;
     const hy = (arrow.tip.y + arrow.base.y) / 2;
-    const covered =
-      (scene.covering ?? []).some((r) => hx > r.left && hx < r.right && hy > r.top && hy < r.bottom) ||
-      (scene.coveringDiscs ?? []).some((d) => d.r > 0 && Math.hypot(hx - d.x, hy - d.y) < d.r);
+    const covered = under(scene.covering ?? [], hx, hy) || behind(scene.coveringDiscs ?? [], hx, hy);
+    // Hidden during playback, it waits for a head that will stay uncovered, as for a spot that will stay clear;
+    // and one being checked as playback starts is hidden unless its head will.
+    const waiting = playing && hold !== undefined && hold.ring < 0;
+    const checked = waiting || (playing && hold !== undefined && hold.recheck && !scene.unsettled);
+    const soonCovered = checked && ahead.some((m) => under(m.covering, hx, hy) || behind(m.discs, hx, hy));
     let at: ScreenPoint | null = null;
     if (!show || !arrow.labelled) {
       if (hold) Object.assign(hold, newHold());
-    } else if (covered) {
-      // Something passing over its head, like a spot being covered.
-      if (hold) giveUp(hold);
+    } else if (covered || soonCovered) {
+      // Something passing over its head, like its spot being covered.
+      if (hold && waiting) hold.hiddenFor += dt;
+      else if (hold) cover(hold);
     } else {
+      const avoid = { obstacles, discs: scene.discs, ahead, unsettled: scene.unsettled, reserved: [...held.values()] };
       at = velocityLabelCentre(arrows, i, label.width, label.height, scene.area, avoid, hold, dt, playing);
     }
     label.shown = at !== null;
     if (!at) continue;
     label.x = at.x;
     label.y = at.y;
-    avoid.obstacles.push(grownBox(label, VELOCITY_CLEARANCE_PX));
+    obstacles.push(grownBox(label, VELOCITY_CLEARANCE_PX));
   }
 }
 

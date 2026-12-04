@@ -285,9 +285,10 @@ export function HelpDialog({
                       Velocity Arrows in Settings (the gear button). Their lengths, from the Sun’s edge, are in
                       proportion. An arrow whose head is in view is drawn only with its name beside it. One too short on
                       screen to show its direction, as when seen end-on or from far out, is hidden until you turn or zoom in.
-                      So is one with no room for its name by its head, as under the Sun’s or a planet’s label, until you turn,
-                      zoom in, or the planet moves on. With Symbols and Names both off the arrows are drawn unnamed: tell them
-                      apart by the colors below.
+                      So is one with no room for its name by its head, as under the Sun’s or a planet’s label, until you turn
+                      or zoom in. While playing, one that a label is about to pass over stays hidden as well: pause
+                      to see it. With Symbols and Names both off the arrows are drawn unnamed: tell them apart by the colors
+                      below.
                     </p>
                     <ul className="mt-1.5 space-y-1.5 text-slate-400">
                       {SUN_VELOCITIES.map((v) => {
