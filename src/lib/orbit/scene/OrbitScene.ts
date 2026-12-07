@@ -41,16 +41,17 @@ import {
 import { CameraSettle } from "../cameraSettle";
 import { SteadyCount } from "../steadyCount";
 import { LabelsAhead, type AheadScene } from "../labelsAhead";
+import { PlaybackStep } from "../playbackStep";
 import { apexLabelCentre, fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "../labelLayout";
 import { topPanels, viewBand, viewInsets, type ViewBand, type ViewInsets } from "../viewBand";
 import {
-  advancePlayback,
   axisExtension,
   bodyOffset,
   bodyPosition,
   carryPhase,
   playbackRate,
   sceneOrbits,
+  type Drawn,
   type SceneOrbits,
   eclipticDiscRadius,
   helixFrame,
@@ -100,7 +101,7 @@ import { fitFlipped, introGoal, type IntroGoal } from "./introCamera";
 import { SkyField } from "./SkyField";
 import { clampSegments, makePlanetPath } from "./paths";
 import { cutTrail, newTrailCut, type TrailCut } from "./trails";
-import { drawEnlarged, drawTrueSize } from "./trueSize";
+import { drawEnlarged, drawTrueSize, radiusOnScreen } from "./trueSize";
 import {
   ParametricCurve,
   disposeTree,
@@ -150,6 +151,8 @@ export interface SceneOverlays {
   obstacles?: readonly (HTMLElement | null)[];
   /** Called when how many velocity arrows are drawn changes: `drawn` of the `shown` turned on (0 while they're off). */
   onVelocitiesDrawn?: (drawn: number, shown: number) => void;
+  /** Called when the body playback is slowed for changes, as the camera or the Sun moves: null when it runs at the speed chosen. */
+  onPlaybackSlowedFor?: (body: string | null) => void;
   /** Called when the user turns the camera away from the view a fit last set. */
   onOrbit?: () => void;
   /** Called as the intro moves to a new subtitle, shows the choice, or turns the sky to another frame. */
@@ -321,6 +324,9 @@ export class OrbitScene {
   private readonly cameraSettle = new CameraSettle();
   /** Tells when playback starts or changes speed, when each velocity label shown is checked against what's ahead. */
   private readonly playbackWatch = new PlaybackWatch();
+  /** How large the scene is drawn at the Sun, where the bodies are, as of this frame. */
+  private readonly drawn: Drawn = { unitShare: 0, viewHeight: 0 };
+  private readonly playback = new PlaybackStep((body) => this.overlays.onPlaybackSlowedFor?.(body));
   /** How many velocity arrows are drawn, as the page is told: steadied during playback, so its note doesn't flicker. */
   private readonly drawnCount = new SteadyCount();
 
@@ -1003,7 +1009,11 @@ export class OrbitScene {
     this.sky.followCamera(this.camera);
 
     const view = this.view;
-    if (view.isPlaying && !this.intro) this.phase = advancePlayback(this.phase, dt, view);
+    const frame = helixFrame(view.pitchAU, view.spanYears);
+    // How wide the orbits are drawn where the bodies are, which sets how fast they may turn.
+    this.drawn.unitShare = radiusOnScreen(this.camera, 1, this.tempVec.set(sunX(frame, this.phase), 0, 0), 1);
+    this.drawn.viewHeight = this.height;
+    this.phase = this.playback.advance(this.phase, dt, view, this.drawn, this.intro !== null);
     this.drawTrails();
     const drawnDate = formatDrawnDate(view.epoch, this.phase);
     if (drawnDate !== this.drawnDateText && this.overlays.drawnDate) {
@@ -1011,7 +1021,6 @@ export class OrbitScene {
       this.drawnDateText = drawnDate;
     }
 
-    const frame = helixFrame(view.pitchAU, view.spanYears);
     const x = sunX(frame, this.phase);
     const orbits = this.orbits;
     const [ex, ey, ez] = bodyOffset(orbits, "earth", this.phase, this.earthOffset);
@@ -1119,8 +1128,7 @@ export class OrbitScene {
 
   /** CSS pixels on screen per world unit across the view, at the point `x` along the axis; 0 when it's behind the camera. */
   private pxPerUnitOnAxis(x: number): number {
-    const depth = -this.tempVec.set(x, 0, 0).applyMatrix4(this.camera.matrixWorldInverse).z;
-    return depth > 0 ? (this.camera.projectionMatrix.elements[5] * this.height) / 2 / depth : 0;
+    return radiusOnScreen(this.camera, this.height, this.tempVec.set(x, 0, 0), 1);
   }
 
   /** Writes where a sphere of `radius` centred on (x, y, z) lands on screen to `out`, at least `minPx` in radius; its radius is 0 when it's behind the camera. */
@@ -1230,7 +1238,7 @@ export class OrbitScene {
       scene.phase = this.phase;
       scene.sunX = sunX;
       scene.panels = this.topPanels;
-      ahead = this.labelsAhead.fill(scene);
+      ahead = this.labelsAhead.fill(scene, this.playback.rate);
     }
     placeVelocityLabels(
       this.velocitiesOnScreen,

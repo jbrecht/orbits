@@ -6,6 +6,8 @@ import { HORIZONS } from "./horizons.testing";
 import {
   CIRCUMFERENCE_AU,
   MAX_ORBITS_PER_SECOND,
+  EARTH_ORBIT_SEEN_PX,
+  ORBIT_SEEN_SHARE,
   ORBIT_RADIUS_AU,
   RADIUS_UNITS,
   REST_YEARS_PER_SECOND,
@@ -21,9 +23,10 @@ import {
   axisExtension,
   bodyOffset,
   carryPhase,
-  fastestBody,
+  cappingBody,
   playbackRate,
   playbackSlowedFor,
+  turnsAllowed,
   restAxisReach,
   eclipticDiscRadius,
   helixFrame,
@@ -304,7 +307,7 @@ describe("playback", () => {
     ["Earth", earthOnly, 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1])],
     ["Mercury", { ...earthOnly, showInnerPlanets: true }, mercuryTurnYr],
   ])("slows a 100-year span so %s turns at most MAX_ORBITS_PER_SECOND, even at its fastest", (name, view, turnYr) => {
-    expect(fastestBody(view)).toMatchObject({ name, turnYr });
+    expect(cappingBody(view)).toMatchObject({ name, turnYr });
     const rate = playbackRate({ ...view, spanYears: 100 });
     expect(rate).toBeLessThan(100 / SWEEP_SECONDS);
     expect(rate / turnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
@@ -339,7 +342,7 @@ describe("playback", () => {
   });
 
   it("isn't slowed by the outer planets, which all turn slower than Earth", () => {
-    expect(fastestBody({ ...earthOnly, showOuterPlanets: true }).name).toBe("Earth");
+    expect(cappingBody({ ...earthOnly, showOuterPlanets: true }).name).toBe("Earth");
   });
 
   it.each([1, 2, 100])("with the Sun at rest, runs at a year every 5 s past the end of a %s-year span", (spanYears) => {
@@ -379,6 +382,117 @@ describe("playback", () => {
     expect(rate).toBeLessThan(playbackRate(view) * 4);
     expect(rate / mercuryTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
     expect(playbackSlowedFor({ ...view, playbackSpeed: 4 })).toBe("Mercury");
+  });
+
+  describe("with how wide the orbits are drawn", () => {
+    const inner = { ...earthOnly, showInnerPlanets: true, spanYears: 100 };
+    const long100 = { ...earthOnly, spanYears: 100 };
+    const mercuryUnits = 2 * auToUnits(ELEMENTS.mercury.at2000[0]);
+    // Widths in pixels as in a view 800 px tall, where the planets' threshold is 32 px.
+    const HEIGHT = 800;
+    const ORBIT_SEEN_PX = ORBIT_SEEN_SHARE * HEIGHT;
+    /** A view `viewHeight` tall in which a world unit covers `px` pixels. */
+    const unitPx = (px: number, viewHeight = HEIGHT) => ({ unitShare: px / viewHeight, viewHeight });
+    /** The scale that draws Mercury's orbit `px` wide in the 800 px view. */
+    const drawn = (px: number) => unitPx(px / mercuryUnits);
+
+    it.each([ORBIT_SEEN_PX, ORBIT_SEEN_PX * 10])("holds Mercury to MAX_ORBITS_PER_SECOND where its orbit is %s px wide, as with no width given", (px) => {
+      expect(playbackRate(inner, drawn(px))).toBeCloseTo(playbackRate(inner), 12);
+      expect(playbackSlowedFor(inner, drawn(px))).toBe("Mercury");
+    });
+
+    it("lets a body on a narrower orbit turn faster in proportion, so it crosses the screen no faster", () => {
+      expect(turnsAllowed(ORBIT_SEEN_SHARE, ORBIT_SEEN_SHARE)).toBe(MAX_ORBITS_PER_SECOND);
+      expect(turnsAllowed(ORBIT_SEEN_SHARE / 4, ORBIT_SEEN_SHARE)).toBeCloseTo(MAX_ORBITS_PER_SECOND * 4);
+      for (const share of [0.001, 0.005, ORBIT_SEEN_SHARE / 2]) expect(turnsAllowed(share, ORBIT_SEEN_SHARE) * share).toBeCloseTo(MAX_ORBITS_PER_SECOND * ORBIT_SEEN_SHARE);
+      expect(playbackRate({ ...inner, spanYears: 30 }, drawn(ORBIT_SEEN_PX / 4)) / mercuryTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND * 4);
+    });
+
+    it("plays at the speed chosen once every orbit is too narrow to hold it back, and says so", () => {
+      expect(playbackRate(inner, drawn(0.1))).toBeCloseTo(100 / SWEEP_SECONDS);
+      expect(playbackSlowedFor(inner, drawn(0.1))).toBeNull();
+      expect(playbackRate({ ...inner, playbackSpeed: 4 }, drawn(0.02))).toBeCloseTo(400 / SWEEP_SECONDS);
+    });
+
+    it("never holds playback back for bodies that aren't on screen (a scale of 0)", () => {
+      expect(turnsAllowed(0, ORBIT_SEEN_SHARE)).toBe(Infinity);
+      expect(playbackRate(inner, unitPx(0))).toBeCloseTo(100 / SWEEP_SECONDS);
+      expect(playbackSlowedFor(inner, unitPx(0))).toBeNull();
+    });
+
+    it("holds Earth, for its label, to MAX_ORBITS_PER_SECOND down to EARTH_ORBIT_SEEN_PX, well below the planets' width", () => {
+      const earthUnits = 2 * auToUnits(ELEMENTS.earth.at2000[0]);
+      const earthTurnYr = 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1]);
+      const long = { ...earthOnly, spanYears: 100 };
+      for (const px of [EARTH_ORBIT_SEEN_PX, 6, 12, ORBIT_SEEN_PX, 300]) {
+        expect(playbackRate(long, unitPx(px / earthUnits)) / earthTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+        expect(playbackSlowedFor(long, unitPx(px / earthUnits))).toBe("Earth");
+      }
+      expect(playbackRate(long, unitPx(EARTH_ORBIT_SEEN_PX / 2 / earthUnits)) / earthTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND * 2);
+      expect(playbackSlowedFor(long, unitPx(1 / earthUnits))).toBeNull();
+    });
+
+    it("goes by pixels for Earth and by the share of the view's height for a planet, whatever the view's size", () => {
+      const earthUnits = 2 * auToUnits(ELEMENTS.earth.at2000[0]);
+      const long = { ...earthOnly, spanYears: 100 };
+      // Earth's orbit 3 px wide, under its 4 px, in a small view and a large one: the same rate.
+      expect(playbackRate(long, unitPx(3 / earthUnits, 600))).toBe(playbackRate(long, unitPx(3 / earthUnits, 2400)));
+      expect(playbackRate(long, unitPx(3 / earthUnits, 600))).toBeGreaterThan(playbackRate(long));
+      // Mercury's orbit a hundredth of the view's height, in both: the same rate, though it's 6 px wide in one and 24 in the other.
+      const mercuryOnly = (viewHeight: number) => cappingBody(inner, { unitShare: 0.01 / mercuryUnits, viewHeight });
+      expect(mercuryOnly(600).name).toBe("Mercury");
+      expect(mercuryOnly(2400).maxRate).toBe(mercuryOnly(600).maxRate);
+      expect(mercuryOnly(600).maxRate / mercuryTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND * 4);
+    });
+
+    it("is slowed for Mercury where its orbit is drawn wide, and for Earth once Mercury's is narrow enough to turn faster", () => {
+      expect(cappingBody(inner, drawn(200)).name).toBe("Mercury");
+      expect(cappingBody(inner, drawn(ORBIT_SEEN_PX)).name).toBe("Mercury");
+      // Mercury's orbit 4 px wide: it may turn 24 times a second, and Earth, on a 10 px loop, still only 3.
+      expect(cappingBody(inner, drawn(4)).name).toBe("Earth");
+      expect(playbackSlowedFor(inner, drawn(4))).toBe("Earth");
+      for (const px of [0.5, 5, 20, 200]) expect(cappingBody(earthOnly, drawn(px)).name).toBe("Earth");
+    });
+
+    it("isn't slowed for an outer planet, even where its orbit is drawn wide and Earth's narrow", () => {
+      const jupiterUnits = 2 * auToUnits(ELEMENTS.jupiter.at2000[0]);
+      const outer = { ...earthOnly, showOuterPlanets: true, spanYears: 100 };
+      for (const px of [ORBIT_SEEN_PX / 2, ORBIT_SEEN_PX, ORBIT_SEEN_PX * 4]) {
+        expect(cappingBody(outer, unitPx(px / jupiterUnits)).name).toBe("Earth");
+        expect(playbackRate(outer, unitPx(px / jupiterUnits))).toBe(playbackRate(long100, unitPx(px / jupiterUnits)));
+      }
+    });
+
+    it("says playback is slowed at a slower speed too, wherever 1× is held at the cap", () => {
+      // A 10-year span: 1 year a second at 1×, over Mercury's cap; a quarter of that is under it, but ¼× plays a quarter of the capped rate.
+      const view = { ...earthOnly, showInnerPlanets: true, spanYears: 10 };
+      for (const scale of [undefined, drawn(ORBIT_SEEN_PX), drawn(ORBIT_SEEN_PX * 0.9)]) {
+        expect(playbackSlowedFor(view, scale)).toBe("Mercury");
+        for (const playbackSpeed of [0.25, 0.5]) {
+          expect(playbackRate({ ...view, playbackSpeed }, scale)).toBeLessThan((10 / SWEEP_SECONDS) * playbackSpeed);
+          expect(playbackSlowedFor({ ...view, playbackSpeed }, scale)).toBe("Mercury");
+        }
+      }
+      // Where the orbits are narrow enough that 1× runs free, so does ¼×, and there's no note.
+      expect(playbackSlowedFor({ ...view, playbackSpeed: 0.25 }, drawn(1))).toBeNull();
+    });
+
+    it("never plays slower for a width than without one, nor faster as the orbits widen", () => {
+      let last = Infinity;
+      for (let px = 0.25; px < 500; px *= 1.3) {
+        const rate = playbackRate(inner, drawn(px));
+        expect(rate).toBeGreaterThanOrEqual(playbackRate(inner));
+        expect(rate).toBeLessThanOrEqual(last);
+        last = rate;
+      }
+    });
+
+    it("with the Sun at rest, lets 4× run past Mercury's full cap only where its orbit is drawn narrow", () => {
+      const rest = { ...earthOnly, pitchAU: 0, showInnerPlanets: true, playbackSpeed: 4 };
+      expect(playbackRate(rest, drawn(ORBIT_SEEN_PX)) / mercuryTurnYr).toBeCloseTo(MAX_ORBITS_PER_SECOND);
+      expect(playbackRate(rest, drawn(ORBIT_SEEN_PX / 4))).toBeCloseTo(REST_YEARS_PER_SECOND * 4);
+      expect(advancePlayback(1, 1, rest, drawn(ORBIT_SEEN_PX / 4))).toBeCloseTo(1 + REST_YEARS_PER_SECOND * 4);
+    });
   });
 
   it("doesn't rebuild the paths or move the phase when only the playback speed changes", () => {

@@ -505,10 +505,11 @@ export function HelpDialog({
                         time runs on screen, from {formatPlaybackSpeed(PLAYBACK_SPEEDS[0])} to{" "}
                         {formatPlaybackSpeed(PLAYBACK_SPEEDS.at(-1)!)}; click it for faster and Shift‑click for slower,
                         going round at the ends. It changes only how fast you watch, not the Sun’s speed or the shape of
-                        the paths. At 1×, playback crosses the span in {SWEEP_SECONDS} s. It never spins a body shown
-                        more than {MAX_ORBITS_PER_SECOND} times a second, which would make it jump rather than move. So at
-                        longer spans or higher speeds, sooner with the inner planets shown, it plays slower
-                        than chosen, and a note after the button says which body.
+                        the paths. At 1×, playback crosses the span in {SWEEP_SECONDS} s. Where a body’s orbit is drawn
+                        wide on screen, playback never spins it more than {MAX_ORBITS_PER_SECOND} times a second, which
+                        would make it jump rather than move; where the orbit is drawn small, it may spin faster. So at
+                        longer spans or higher speeds, sooner with the inner planets shown and the closer you zoom in
+                        on them, it plays slower than chosen, and a note after the button says which body.
                       </li>
                       <li>
                         <span className="font-semibold text-slate-200">View:</span> while the Sun moves, Angled, Along

@@ -11,7 +11,7 @@ import {
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
 import { fadeOverlappingLabels, type LabelBox, type RankedDisc, type ScreenDisc, type ScreenRect } from "./labelLayout";
-import { bodyOffset, playbackRate, type SceneOrbits } from "./physics";
+import { bodyOffset, type SceneOrbits } from "./physics";
 import { LOOK_AHEAD_SECONDS, VELOCITY_CLEARANCE_PX, type VelocityLabelAhead } from "./velocityLabels";
 import { isPlanetVisible, type ViewState } from "./view";
 
@@ -29,7 +29,7 @@ export interface Projector {
 
 /** What the look-ahead needs of the scene as it is now, with the Sun at rest. */
 export interface AheadScene {
-  /** What's shown, and how fast playback runs. */
+  /** What's shown. */
   view: ViewState;
   orbits: SceneOrbits;
   /** Playback's phase now, in years. */
@@ -93,10 +93,14 @@ export class LabelsAhead {
     }
   }
 
-  /** The playback to come from `scene`, stretch by stretch. The result is this object's own, overwritten by the next call. */
-  fill(scene: AheadScene): readonly VelocityLabelAhead[] {
+  /**
+   * The playback to come from `scene`, stretch by stretch, at `yearsPerSecond`: the rate playback runs at now
+   * (`PlaybackStep.rate`), which goes by how wide the camera shows the orbits. The result is this object's own,
+   * overwritten by the next call.
+   */
+  fill(scene: AheadScene, yearsPerSecond: number): readonly VelocityLabelAhead[] {
     // With the Sun at rest playback never starts over, so its phase just runs on at its rate.
-    const yearsPerStep = playbackRate(scene.view) * LOOK_AHEAD_STEP_SECONDS;
+    const yearsPerStep = yearsPerSecond * LOOK_AHEAD_STEP_SECONDS;
     for (let k = 0; k <= STRETCHES; k++) this.place(this.moments[k], scene, scene.phase + k * yearsPerStep);
     for (let k = 0; k < STRETCHES; k++) {
       const from = this.moments[k];

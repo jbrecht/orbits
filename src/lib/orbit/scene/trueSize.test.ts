@@ -34,6 +34,14 @@ function body(at: [number, number, number] = [0, 0, 0]) {
 }
 
 describe("radiusOnScreen", () => {
+  it("in a view 1 tall gives the share of the view's height a radius covers, the same whatever the view's height: what playback's cap goes by", () => {
+    const at = new THREE.Vector3(3, -2, 0);
+    const share = radiusOnScreen(cameraAt(20), 1, at, 1);
+    expect(share).toBeCloseTo(1 / (40 * Math.tan((45 * Math.PI) / 360)), 12);
+    for (const height of [600, 1440]) expect(radiusOnScreen(cameraAt(20), height, at, 1) / height).toBeCloseTo(share, 12);
+    expect(radiusOnScreen(cameraAt(20), 1, new THREE.Vector3(0, 0, 25), 1)).toBe(0);
+  });
+
   it("is the sphere's radius in pixels at its depth, and 0 behind the camera", () => {
     expect(radiusOnScreen(cameraAt(20), HEIGHT, new THREE.Vector3(), 0.4)).toBeCloseTo(0.4 * pxPerUnit(20), 9);
     expect(radiusOnScreen(cameraAt(20), HEIGHT, new THREE.Vector3(3, -2, 0), 0.4)).toBeCloseTo(0.4 * pxPerUnit(20), 9);

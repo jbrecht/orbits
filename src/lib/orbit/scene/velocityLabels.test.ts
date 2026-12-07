@@ -226,7 +226,7 @@ function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt 
     sunDisc: { ...at.discs[0], priority: 1 },
     earthPriority: 2,
     projector,
-  });
+  }, playbackRate(view));
   placeVelocityLabels(
     arrows,
     labels,
