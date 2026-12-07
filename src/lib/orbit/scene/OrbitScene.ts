@@ -38,6 +38,7 @@ import {
   type IntroFades,
   type SubtitleId,
 } from "../intro";
+import type { NarrationLineId } from "../narrationManifest";
 import { CameraSettle } from "../cameraSettle";
 import { SteadyCount } from "../steadyCount";
 import { LabelsAhead, type AheadScene } from "../labelsAhead";
@@ -164,6 +165,8 @@ export interface SceneOverlays {
 /** What the page shows over the intro. */
 export interface IntroCue {
   subtitle: SubtitleId | null;
+  /** The line to be spoken now, if any: none in the outro. */
+  voice: NarrationLineId | null;
   choice: boolean;
   /** The frame the arrow's label names. */
   skyFrame: SkyFrameId;
@@ -576,15 +579,16 @@ export class OrbitScene {
    * Plays the intro from its start (see `intro.ts`): the scene draws it by
    * itself, and the camera can't be moved, until `endIntro`, or until the outro
    * `exploreIntro` starts ends it. Views `update` is given meanwhile wait until then.
+   * With `paused`, it waits on its first frame for `setIntroPaused(false)`.
    */
-  playIntro() {
+  playIntro({ paused = false }: { paused?: boolean } = {}) {
     const restore = this.intro?.restore ?? {
       camera: this.controls.saveState(),
       belowPanels: this.belowPanels,
       fog: this.fog.density,
       phase: this.phase,
     };
-    this.intro = { t: 0, paused: false, base: this.pageView, outro: null, restore, cue: "", goal: null };
+    this.intro = { t: 0, paused, base: this.pageView, outro: null, restore, cue: "", goal: null };
     this.controls.setInputEnabled(false);
     this.stepIntro(0, true);
     this.render();
@@ -674,20 +678,20 @@ export class OrbitScene {
       ({ sky, look, phase, zoom } = o);
       track = false;
       this.fades = outroFades(o);
-      cue = { subtitle: null, choice: false, skyFrame: o.skyFrame, showControls: o.showControls };
+      cue = { subtitle: null, voice: null, choice: false, skyFrame: o.skyFrame, showControls: o.showControls };
     } else {
       intro.t += step;
       const f = introAt(intro.t);
       view = introView(intro.base, f);
       ({ sky, look, zoom, track, phase } = f);
       this.fades = introFades(f);
-      cue = { subtitle: f.subtitle, choice: f.choice, skyFrame: f.skyFrame, showControls: false };
+      cue = { subtitle: f.subtitle, voice: f.voice, choice: f.choice, skyFrame: f.skyFrame, showControls: false };
     }
     this.applyView(view, sky);
     this.phase = phase;
     this.applyFades();
     this.frameIntro(anglesFrom(look), zoom, track, step, snap, cameraMove(wasAtRest, sunAtRest(view.pitchAU), lastPhase, phase));
-    const key = `${cue.subtitle}|${cue.choice}|${cue.skyFrame}|${cue.showControls}`;
+    const key = `${cue.subtitle}|${cue.voice}|${cue.choice}|${cue.skyFrame}|${cue.showControls}`;
     if (key !== intro.cue) {
       intro.cue = key;
       this.overlays.onIntroCue?.(cue);

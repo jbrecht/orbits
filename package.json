@@ -8,7 +8,8 @@
     "start": "next start -p 3300",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "narration": "jiti scripts/build-narration.mts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -29,6 +30,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "happy-dom": "^21.0.4",
+    "jiti": "^2.7.0",
     "opentype.js": "^2.0.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",

@@ -307,7 +307,7 @@ function Slider({
 }
 
 /** Shows what pressing does: bars while playing, a triangle while paused. */
-function PlayPauseIcon({ playing }: { playing: boolean }) {
+export function PlayPauseIcon({ playing }: { playing: boolean }) {
   return (
     <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
       {playing ? (

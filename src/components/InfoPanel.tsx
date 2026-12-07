@@ -4,12 +4,19 @@ import { Kbd } from "./Kbd";
 
 export function InfoPanel({
   webglAvailable,
-  introKeys = "playing",
+  introKeys = "waiting",
+  muted = false,
   ref,
 }: {
   webglAvailable: boolean;
-  /** Where the intro is, for the keys that work there: Space and Esc while it plays, Esc at its closing choice, neither once its outro runs. */
-  introKeys?: "playing" | "choice" | "ending";
+  /**
+   * Where the intro is, for the keys that work there: Space to play and Esc while it waits to be started, Space and Esc
+   * while it plays, Esc at its closing choice, and M throughout; none once its outro runs. A first visit's page
+   * shows these before it's hydrated, so it starts waiting.
+   */
+  introKeys?: "waiting" | "playing" | "choice" | "ending";
+  /** Whether the narration is muted, which M toggles. */
+  muted?: boolean;
   ref?: Ref<HTMLElement>;
 }) {
   return (
@@ -26,6 +33,12 @@ export function InfoPanel({
             Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help and keyboard shortcuts
           </p>
           <p data-intro-show className="[grid-area:1/1]">
+            {introKeys === "waiting" && (
+              <>
+                Press <Kbd>Space</Kbd> to play • <Kbd>Esc</Kbd> to skip
+                <br />
+              </>
+            )}
             {introKeys === "playing" && (
               <>
                 Press <Kbd>Space</Kbd> to pause • <Kbd>Esc</Kbd> to skip
@@ -38,7 +51,15 @@ export function InfoPanel({
                 <br />
               </>
             )}
-            Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
+            {introKeys === "ending" ? (
+              <>
+                Press <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
+              </>
+            ) : (
+              <>
+                Press <Kbd>M</Kbd> to {muted ? "unmute" : "mute"} • <Kbd>{SHORTCUT_KEYS.help}</Kbd> for help
+              </>
+            )}
           </p>
         </div>
       ) : (

@@ -3,6 +3,7 @@ import type { Vec3 } from "./cameraFit";
 import { sunSpeedKms } from "./physics";
 import { DEFAULT_ANGLES, type CameraAngles } from "./scene/OrbitCameraController";
 import { angleBetween, blendedVelocity, blendForPitch, fromScene, orbitalPlane, slerp, toScene, turnShare, type Sky } from "./sky";
+import { narrationClipSeconds, type NarrationLineId } from "./narrationManifest";
 import { formatKms, PRESETS, type SkyFrameId, type ViewState } from "./view";
 
 /**
@@ -13,17 +14,18 @@ import { formatKms, PRESETS, type SkyFrameId, type ViewState } from "./view";
  * the tab is hidden.
  *
  * It's built in acts that each start where the Sun's path starts, so playback
- * goes back to the start of the span only as one subtitle gives way to the next:
- * - Opening (0–21 s): the Sun at rest and every planet, seen Face-on, paused
+ * goes back to the start of the span only as one subtitle gives way to the next
+ * (their times as written, before the narration holds any part):
+ * - Opening (0–24.5 s): the Sun at rest and every planet, seen Face-on, paused
  *   for a moment and then going round as the camera closes in on the inner
  *   planets, until it swings round to the Angled view; the outer planets fade
  *   out as it does.
- * - Nearby stars (21–41 s): the Sun speeds up to its speed against nearby
+ * - Nearby stars (24.5–44.5 s): the Sun speeds up to its speed against nearby
  *   stars, taking the planets along, and their trajectories, seen from rest, are
  *   helices, traced as they go.
- * - Outer planets (41–65 s): the outer planets come back, the span grows from 2
+ * - Outer planets (44.5–68.5 s): the outer planets come back, the span grows from 2
  *   to 50 years, and the camera pulls back to take in their helices.
- * - The galaxy (65–84 s): the Sun speeds up to its speed round the galaxy,
+ * - The galaxy (68.5–87.5 s): the Sun speeds up to its speed round the galaxy,
  *   turning from Hercules toward Cygnus as it does, and the helices stretch
  *   out; the camera frames what's been traced so far, so the screen stays full.
  * - Then it stops there, behind the choice to watch again or explore, until
@@ -46,48 +48,99 @@ const REST_RATE = 0.1;
 export const INTRO_SPAN_YEARS = 2;
 export const INTRO_END_SPAN_YEARS = 50;
 
-/** When each thing happens, in seconds from the start. */
-export const INTRO_TIMES = {
+/** When each thing happens, in seconds from the start, before the narration holds any part (`introTimeline`). */
+const BASE_TIMES = {
   /** Playback starts. */
   play: 3,
-  /** The camera closes in on the inner planets, still Face-on, once the first shot's labels have faded. */
-  closeIn: [3, 11],
-  /** The camera swings from Face-on to Angled. */
-  turn: [11, 19],
+  /** The camera closes in on the inner planets, still Face-on, once the first shot's labels have faded, slowly enough that Jupiter stays in view while the sizes line names it. */
+  closeIn: [3, 14.5],
+  /** The camera swings from Face-on to Angled, once the sizes line is done. */
+  turn: [14.5, 22.5],
   /** The outer planets fade out as the swing begins; the ecliptic's disc and its circle on the sky too, which only explain Face-on. */
-  outerFadeOut: [11, 14],
-  discFade: [11, 15],
+  outerFadeOut: [14.5, 17.5],
+  discFade: [14.5, 18.5],
   /** The Sun starts moving, on today's date, at the start of its path. */
-  move: 21,
+  move: 24.5,
   /** It reaches its speed against nearby stars. */
-  lsrRamp: [21, 29],
+  lsrRamp: [24.5, 32.5],
   /** The axis and arrowhead fade in as it starts. */
-  axisFade: [21, 22.6],
+  axisFade: [24.5, 26.1],
   /** The outer planets' act: playback starts the span over, and they fade back in. */
-  outer: 41,
-  outerFadeIn: [41, 45],
+  outer: 44.5,
+  outerFadeIn: [44.5, 48.5],
   /** Mercury, Venus and Mars fade out meanwhile, leaving Earth's helix among the outer planets'. */
-  innerFadeOut: [41, 45],
+  innerFadeOut: [44.5, 48.5],
   /** The span grows to `INTRO_END_SPAN_YEARS`. */
-  spanGrowth: [42, 61],
+  spanGrowth: [45.5, 64.5],
   /** The camera pulls back from the inner planets to take in every planet. */
-  zoomOut: [41, 62],
+  zoomOut: [44.5, 65.5],
   /** Playback starts the span over for the galaxy's act. */
-  galaxy: 65,
+  galaxy: 68.5,
   /** The Sun speeds up to its speed round the galaxy, turning as it does. */
-  galacticRamp: [66, 78],
+  galacticRamp: [69.5, 81.5],
   /** The choice between watching again and exploring appears, and everything stops. */
-  choice: 84,
+  choice: 87.5,
 } as const;
 
-const SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
-  ["picture", 0.8, 12],
-  ["sizes", 12.5, 17.5],
-  ["notStill", 18, 22.2],
-  ["nearbyStars", 23, 39.2],
-  ["outerPlanets", 42, 63.2],
-  ["galaxy", 66, 83.4],
+/** Each subtitle, and when it shows, before the narration holds any part. */
+const BASE_SUBTITLES: readonly (readonly [SubtitleId, number, number])[] = [
+  ["picture", 0.8, 6.5],
+  ["sizes", 7, 14.5],
+  ["notStill", 21.5, 25.7],
+  ["nearbyStars", 26.5, 42.7],
+  ["outerPlanets", 45.5, 66.7],
+  ["galaxy", 69.5, 86.9],
 ];
+
+/** How long after its subtitle appears a line is spoken, where it shouldn't start with it: the outer planets' once they're partway back in. */
+const VOICE_DELAY: Partial<Record<SubtitleId, number>> = { outerPlanets: 1 };
+
+/** How long a part runs on after its line has been spoken, so its subtitle doesn't go with the last syllable. */
+export const VOICE_TAIL = 0.3;
+
+type Times = { -readonly [K in keyof typeof BASE_TIMES]: (typeof BASE_TIMES)[K] extends number ? number : readonly [number, number] };
+
+/** When everything in the intro happens, with each part held as long as its spoken line needs. */
+export interface IntroTimeline {
+  times: Times;
+  subtitles: readonly (readonly [SubtitleId, number, number])[];
+  /** When each line starts to be spoken: its subtitle's start, or later by `VOICE_DELAY`; the choice's as it appears. */
+  voice: Record<NarrationLineId, number>;
+  /** How long each part is held past its subtitle's end, so its line ends `VOICE_TAIL` before the subtitle does. */
+  holds: Record<SubtitleId, number>;
+}
+
+/**
+ * The timeline for spoken lines `clipSeconds` long. A part whose line runs
+ * longer than its subtitle's window is held at the window's end: everything
+ * from there on happens later by as much, and anything under way there (the
+ * swing to Angled, say) is stretched to cover it, running slower rather than
+ * stopping. A part with a shorter line, or none, keeps its length, so without
+ * clips this is the timeline as written.
+ */
+export function introTimeline(clipSeconds: Partial<Record<NarrationLineId, number>> = {}): IntroTimeline {
+  const holds = {} as Record<SubtitleId, number>;
+  const points: (readonly [number, number])[] = [];
+  for (const [id, from, to] of BASE_SUBTITLES) {
+    const clip = clipSeconds[id];
+    holds[id] = clip === undefined ? 0 : Math.max(0, (VOICE_DELAY[id] ?? 0) + clip + VOICE_TAIL - (to - from));
+    if (holds[id] > 0) points.push([to, holds[id]]);
+  }
+  const shift = (t: number) => points.reduce((at, [point, hold]) => (point <= t ? at + hold : at), t);
+  const times = Object.fromEntries(
+    Object.entries(BASE_TIMES).map(([key, value]) => [key, typeof value === "number" ? shift(value) : [shift(value[0]), shift(value[1])]]),
+  ) as unknown as Times;
+  const subtitles = BASE_SUBTITLES.map(([id, from, to]) => [id, shift(from), shift(to)] as const);
+  const voice = Object.fromEntries(subtitles.map(([id, from]) => [id, from + (VOICE_DELAY[id] ?? 0)])) as Record<NarrationLineId, number>;
+  voice.choice = times.choice;
+  return { times, subtitles, voice, holds };
+}
+
+/** The intro as it plays: held for the narration's clips as they were last generated. */
+export const INTRO_TIMELINE = introTimeline(narrationClipSeconds());
+
+/** When each thing happens, in seconds from the start. */
+export const INTRO_TIMES = INTRO_TIMELINE.times;
 
 /** How long the outro takes to bring the Sun back to nearby stars. */
 export const OUTRO_SECONDS = 6;
@@ -100,7 +153,7 @@ const LABEL_FADE_SECONDS = 1;
  * second before it ends, so they're readable for a while before the Sun moves. None after: they'd get in
  * the way of the helices.
  */
-const LABEL_SHOTS = [0, INTRO_TIMES.turn[1] - 1];
+const labelShots = (T: Times) => [0, T.turn[1] - 1];
 /** The outro's share of the way to fading the outer planets out: the hand-over has only the inner planets. */
 const OUTRO_OUTER_FADE = [0, 3] as const;
 /** And to fading Mercury, Venus and Mars back in, as the hand-over has them. */
@@ -139,16 +192,18 @@ export interface IntroFrame {
   /** How much the body labels show, from 0 to 1. */
   labels: number;
   subtitle: SubtitleId | null;
+  /** The line being spoken: from its voice's start (`IntroTimeline.voice`) to its subtitle's end, or the choice's from its start. */
+  voice: NarrationLineId | null;
   choice: boolean;
 }
 
 /** The intro at `t` seconds from its start; from the choice on, it stays as it was then. */
-export function introAt(time: number): IntroFrame {
-  const T = INTRO_TIMES;
+export function introAt(time: number, timeline: IntroTimeline = INTRO_TIMELINE): IntroFrame {
+  const T = timeline.times;
   const t = Math.min(time, T.choice);
-  const { pitchAU, sky, skyFrame } = sunAt(t);
+  const { pitchAU, sky, skyFrame } = sunAt(t, T);
   const moving = t >= T.move;
-  const spanYears = t < T.outer ? INTRO_SPAN_YEARS : spanAt(t);
+  const spanYears = t < T.outer ? INTRO_SPAN_YEARS : spanAt(t, T);
   const outerFade = t < T.outer ? 1 - ease(between(t, T.outerFadeOut)) : ease(between(t, T.outerFadeIn));
   const innerFade = 1 - ease(between(t, T.innerFadeOut));
   return {
@@ -161,23 +216,23 @@ export function introAt(time: number): IntroFrame {
     isPlaying: t >= T.play && t < T.choice,
     sky,
     skyFrame,
-    phase: phaseAt(t, spanYears),
-    look: lookAt(t, sky),
+    phase: phaseAt(t, spanYears, T),
+    look: lookAt(t, sky, T),
     // Every planet Face-on, closing in on the inner planets, most of the way before the swing and the rest through it, then pulling back out.
     zoom: t < T.outer ? (1 - CLOSE_IN * ease(between(t, T.closeIn))) * (1 - ease(between(t, T.turn))) : ease(between(t, T.zoomOut)),
     track: t >= T.galaxy,
     discFade: moving ? 0 : 1 - ease(between(t, T.discFade)),
     axisFade: moving ? ease(between(t, T.axisFade)) : 0,
     // The second shot's labels are gone by the time the Sun moves, however short that leaves them.
-    labels: shotLabels(t, LABEL_SHOTS) * (1 - ease(between(t, [T.move - LABEL_FADE_SECONDS, T.move]))),
-    subtitle: SUBTITLES.find(([, from, to]) => t >= from && t < to)?.[0] ?? null,
+    labels: shotLabels(t, labelShots(T)) * (1 - ease(between(t, [T.move - LABEL_FADE_SECONDS, T.move]))),
+    subtitle: timeline.subtitles.find(([, from, to]) => t >= from && t < to)?.[0] ?? null,
+    voice: t >= T.choice ? "choice" : (timeline.subtitles.find(([id, , to]) => t >= timeline.voice[id] && t < to)?.[0] ?? null),
     choice: t >= T.choice,
   };
 }
 
 /** The Sun's speed, and the way it heads: at rest, then nearby stars' speed, then turning to the galaxy's. */
-function sunAt(t: number): { pitchAU: number; sky: Sky; skyFrame: SkyFrameId } {
-  const T = INTRO_TIMES;
+function sunAt(t: number, T: Times): { pitchAU: number; sky: Sky; skyFrame: SkyFrameId } {
   if (t < T.galacticRamp[0]) return { pitchAU: t < T.move ? 0 : LSR_PITCH * ease(between(t, T.lsrRamp)), sky: "lsr", skyFrame: "lsr" };
   if (t >= T.galacticRamp[1]) return { pitchAU: GALACTIC_PITCH, sky: "galactic", skyFrame: "galactic" };
   return { ...turningSun(LSR_PITCH, GALACTIC_PITCH, ease(between(t, T.galacticRamp))), skyFrame: "lsr" };
@@ -200,8 +255,8 @@ function turningSun(from: number, to: number, u: number): { pitchAU: number; sky
 /** How far the camera closes in on the inner planets before the swing, as a share of the zoom. */
 const CLOSE_IN = 0.7;
 
-function spanAt(t: number): number {
-  return INTRO_SPAN_YEARS + (INTRO_END_SPAN_YEARS - INTRO_SPAN_YEARS) * ease(between(t, INTRO_TIMES.spanGrowth));
+function spanAt(t: number, T: Times): number {
+  return INTRO_SPAN_YEARS + (INTRO_END_SPAN_YEARS - INTRO_SPAN_YEARS) * ease(between(t, T.spanGrowth));
 }
 
 /** How much a label shows at `t`: fully for `LABEL_SECONDS` from the start of the latest of `shots`, fading in quickly and out slowly. */
@@ -216,19 +271,20 @@ function shotLabels(t: number, shots: readonly number[]): number {
 /**
  * Where every body is, in Earth years from the epoch. At rest it runs at half
  * the app's rate, starting far enough before today to reach it as the Sun
- * starts moving; each act after that starts the span over and sweeps it once.
+ * starts moving; each act after that starts the span over and sweeps it once,
+ * a held act a little slower.
  */
-function phaseAt(t: number, spanYears: number): number {
-  const T = INTRO_TIMES;
+function phaseAt(t: number, spanYears: number, T: Times): number {
   if (t < T.move) return -REST_RATE * (T.move - Math.max(t, T.play));
-  if (t < T.outer) return REST_RATE * (t - T.move);
-  // The share of the act gone, times the span as it grows: always short of the span's end until the act's.
+  // The share of the act gone, times the span: always short of the span's end until the act's.
+  if (t < T.outer) return INTRO_SPAN_YEARS * ((t - T.move) / (T.outer - T.move));
   if (t < T.galaxy) return spanYears * ((t - T.outer) / (T.galaxy - T.outer));
-  return INTRO_END_SPAN_YEARS * ((t - T.galaxy) / GALAXY_ACT_SECONDS);
+  // The galaxy's act ends just short of the span's end, as the choice stops everything.
+  return INTRO_END_SPAN_YEARS * ((t - T.galaxy) / (T.choice - T.galaxy + GALAXY_ACT_OVERRUN));
 }
 
-/** The galaxy's act sweeps the span once over this long, ending just short of the span's end as the choice stops everything. */
-const GALAXY_ACT_SECONDS = 20;
+/** How far past the choice the galaxy's act would end, in seconds, so the trail is nearly full when everything stops. */
+const GALAXY_ACT_OVERRUN = 1;
 
 /** From the camera's target toward the camera, for angles round it. */
 export function lookFrom({ theta, phi }: CameraAngles): Vec3 {
@@ -251,8 +307,8 @@ const ANGLED_ON_SKY = { lsr: fromScene("lsr", ANGLED_LSR), galactic: fromScene("
  * the Sun turns, from the direction among the stars the same share of the way
  * from one frame's Angled view to the other's, so it ends on the galaxy's.
  */
-function lookAt(t: number, sky: Sky): Vec3 {
-  if (t < INTRO_TIMES.galacticRamp[0]) return slerp(FACE_ON, ANGLED_LSR, swing(between(t, INTRO_TIMES.turn)));
+function lookAt(t: number, sky: Sky, T: Times): Vec3 {
+  if (t < T.galacticRamp[0]) return slerp(FACE_ON, ANGLED_LSR, swing(between(t, T.turn)));
   return angledFor(sky);
 }
 
