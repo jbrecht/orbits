@@ -34,10 +34,17 @@ const orbitGlyphs = localFont({
   ],
 });
 
+const title = "Helical Trajectories — Planetary Orbits as the Sun Moves";
+const description =
+  "An interactive 3D view of the planets' orbits drawn as helices, traced as the Sun moves through the galaxy.";
+
+// The shared image is opengraph-image.png beside this file. On Vercel, Next.js makes its
+// URL absolute with the deployment's own domain, so no metadataBase is set.
 export const metadata: Metadata = {
-  title: "Helical Trajectories — Planetary Orbits as the Sun Moves",
-  description:
-    "An interactive 3D view of the planets' orbits drawn as helices, traced as the Sun moves through the galaxy.",
+  title,
+  description,
+  openGraph: { title, description, type: "website", siteName: "Helical Trajectories" },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export const viewport: Viewport = {
