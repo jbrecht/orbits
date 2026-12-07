@@ -2,8 +2,10 @@ import { PLANETS, type PlanetConfig, type PlanetId } from "./bodies";
 import {
   AU_PER_YR_PER_KMS,
   auToUnits,
+  EARTH_ORBIT_SEEN_PX,
   GALACTIC_PITCH_AU,
   MAX_ORBITS_PER_SECOND,
+  ORBIT_SEEN_SHARE,
   REST_YEARS_PER_SECOND,
   SWEEP_SECONDS,
 } from "./constants";
@@ -159,55 +161,119 @@ export function aphelionUnits(id: PlanetId | "earth", epochMs: number): number {
 }
 
 type PhaseInputs = Pick<ViewState, "pitchAU" | "spanYears">;
-type PlaybackInputs = PhaseInputs & Pick<ViewState, "playbackSpeed" | "showInnerPlanets" | "showOuterPlanets">;
+export type PlaybackInputs = PhaseInputs & Pick<ViewState, "playbackSpeed" | "showInnerPlanets" | "showOuterPlanets">;
 
 /**
- * The body drawn that turns fastest, and how long it would take to go round at
- * its fastest, at perihelion, in Earth years: Earth, unless a faster planet
- * is shown.
+ * How many times a second a body may go round when its orbit is drawn `width`
+ * wide: `MAX_ORBITS_PER_SECOND` from `seen` up (in the same measure), and more
+ * in proportion below it, without limit where it isn't drawn at all.
  */
-export function fastestBody(view: PlaybackInputs): { name: string; turnYr: number } {
-  let body = { name: "Earth", turnYr: 1 / perihelionSpeedUp(ELEMENTS.earth.at2000[1]) };
-  for (const p of PLANETS) {
-    const turnYr = p.periodYr / perihelionSpeedUp(ELEMENTS[p.id].at2000[1]);
-    if (isPlanetVisible(view, p) && turnYr < body.turnYr) body = { name: p.name, turnYr };
+export function turnsAllowed(width: number, seen: number): number {
+  return MAX_ORBITS_PER_SECOND * Math.max(1, seen / Math.max(width, 0));
+}
+
+/** How large the scene is drawn where the bodies are. */
+export interface Drawn {
+  /** The share of the view's height a world unit covers on screen. */
+  unitShare: number;
+  /** The view's height, in CSS pixels. */
+  viewHeight: number;
+}
+
+/** Each body that can hold playback back: how long a turn takes at its fastest, at perihelion, in Earth years, and how wide its orbit is, in world units. */
+const TURNING_BODIES = [{ name: "Earth", id: "earth" as PlanetId | "earth", periodYr: 1 }, ...PLANETS.map((p) => ({ name: p.name, id: p.id, periodYr: p.periodYr }))].map(({ name, id, periodYr }) => {
+  const [a, e] = ELEMENTS[id].at2000;
+  return { name, planet: PLANETS.find((p) => p.id === id), turnYr: periodYr / perihelionSpeedUp(e), orbitUnits: 2 * auToUnits(a) };
+});
+
+/**
+ * The most Earth years a second `body` lets playback run, the scene drawn as
+ * `drawn`: a planet by its orbit's share of the view's height
+ * (`ORBIT_SEEN_SHARE`), Earth by its orbit's width in pixels
+ * (`EARTH_ORBIT_SEEN_PX`), for its label.
+ */
+function maxRate(body: (typeof TURNING_BODIES)[number], drawn: Drawn | undefined): number {
+  if (!drawn) return MAX_ORBITS_PER_SECOND * body.turnYr;
+  const share = body.orbitUnits * drawn.unitShare;
+  return (body.planet ? turnsAllowed(share, ORBIT_SEEN_SHARE) : turnsAllowed(share * drawn.viewHeight, EARTH_ORBIT_SEEN_PX)) * body.turnYr;
+}
+
+/** The one of `TURNING_BODIES` drawn that holds playback back the most. */
+function capping(view: PlaybackInputs, drawn: Drawn | undefined): (typeof TURNING_BODIES)[number] {
+  let body = TURNING_BODIES[0];
+  let rate = maxRate(body, drawn);
+  for (let i = 1; i < TURNING_BODIES.length; i++) {
+    const other = TURNING_BODIES[i];
+    if (!isPlanetVisible(view, other.planet!)) continue;
+    const otherRate = maxRate(other, drawn);
+    if (otherRate < rate) {
+      body = other;
+      rate = otherRate;
+    }
   }
   return body;
+}
+
+/**
+ * The body drawn that holds playback back the most: how long it would take to
+ * go round at its fastest, at perihelion, in Earth years, and the most years a
+ * second it lets playback run (`turnsAllowed`). Without `drawn` every orbit
+ * counts as drawn wide, and the body is the one that turns fastest: Earth,
+ * unless a faster planet is shown.
+ */
+export function cappingBody(view: PlaybackInputs, drawn?: Drawn): { name: string; turnYr: number; maxRate: number } {
+  const body = capping(view, drawn);
+  return { name: body.name, turnYr: body.turnYr, maxRate: maxRate(body, drawn) };
 }
 
 function uncappedRate(view: PlaybackInputs): number {
   return sunAtRest(view.pitchAU) ? REST_YEARS_PER_SECOND : view.spanYears / SWEEP_SECONDS;
 }
 
-function rateCap(view: PlaybackInputs): number {
-  return MAX_ORBITS_PER_SECOND * fastestBody(view).turnYr;
+/** How playback runs: Earth years a second, and the name of the body it's slowed for, or null when it runs at the speed chosen. */
+export interface Playback {
+  rate: number;
+  slowedFor: string | null;
 }
 
 /**
- * Earth years played a second. At 1× one sweep of the span takes
- * `SWEEP_SECONDS` (with the Sun at rest, a year takes 1 / `REST_YEARS_PER_SECOND` s),
- * slowed so the fastest body drawn never turns faster than `MAX_ORBITS_PER_SECOND`,
- * even at perihelion.
- * Other speeds scale that, so a slower one always slows what 1× plays, and a
- * faster one stops at the cap.
+ * How playback runs for `view` with the scene drawn as `drawn`, written
+ * to `out` when given, so `frame()` asks without allocating. At 1× one sweep
+ * of the span takes `SWEEP_SECONDS` (with the Sun at rest, a year takes
+ * 1 / `REST_YEARS_PER_SECOND` s), slowed so no body drawn turns faster than
+ * it's allowed (`cappingBody`), even at perihelion. Other speeds scale that,
+ * so a slower one always slows what 1× plays, and a faster one stops at the cap.
  */
-export function playbackRate(view: PlaybackInputs): number {
-  const cap = rateCap(view);
-  return Math.min(Math.min(uncappedRate(view), cap) * view.playbackSpeed, cap);
+export function playbackAt(view: PlaybackInputs, drawn: Drawn | undefined, out: Playback = { rate: 0, slowedFor: null }): Playback {
+  const body = capping(view, drawn);
+  const cap = maxRate(body, drawn);
+  const chosen = uncappedRate(view) * view.playbackSpeed;
+  out.rate = Math.min(Math.min(uncappedRate(view), cap) * view.playbackSpeed, cap);
+  out.slowedFor = chosen > out.rate ? body.name : null;
+  return out;
 }
 
-/** The name of the body playback is slowed for, or null when it runs at the speed chosen. */
-export function playbackSlowedFor(view: PlaybackInputs): string | null {
-  return uncappedRate(view) * view.playbackSpeed > playbackRate(view) ? fastestBody(view).name : null;
+/** Earth years played a second (`playbackAt`). */
+export function playbackRate(view: PlaybackInputs, drawn?: Drawn): number {
+  return playbackAt(view, drawn).rate;
+}
+
+/** The name of the body playback is slowed for, or null when it runs at the speed chosen (`playbackAt`). */
+export function playbackSlowedFor(view: PlaybackInputs, drawn?: Drawn): string | null {
+  return playbackAt(view, drawn).slowedFor;
 }
 
 /**
  * Moves playback on by `dtSeconds`, starting the span over at its end. With
  * the Sun at rest the span plays no part, and playback never starts over.
  */
-export function advancePlayback(phase: number, dtSeconds: number, view: PlaybackInputs): number {
-  const next = phase + dtSeconds * playbackRate(view);
-  return sunAtRest(view.pitchAU) ? next : next % view.spanYears;
+export function advancePlayback(phase: number, dtSeconds: number, view: PlaybackInputs, drawn?: Drawn): number {
+  return phaseAfter(phase, dtSeconds * playbackRate(view, drawn), view);
+}
+
+/** The phase `years` on from `phase`: past the span's end it starts over, unless the Sun is at rest. */
+export function phaseAfter(phase: number, years: number, view: PhaseInputs): number {
+  return sunAtRest(view.pitchAU) ? phase + years : (phase + years) % view.spanYears;
 }
 
 /**

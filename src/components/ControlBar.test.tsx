@@ -14,10 +14,12 @@ function renderBar({
   cameraView = "angled" as CameraView | null,
   view = {} as Partial<ViewState>,
   velocitiesDrawn = undefined as { drawn: number; shown: number } | undefined,
+  slowedFor = null as string | null,
 } = {}) {
   const props = {
     view: { ...INITIAL_VIEW, isPlaying, ...view },
     velocitiesDrawn,
+    slowedFor,
     sceneAvailable,
     onPreset: vi.fn(),
     onPitch: vi.fn(),
@@ -247,15 +249,15 @@ describe("ControlBar play button", () => {
   });
 
   it("says which body playback is slowed for, and describes the button with it", () => {
-    renderBar({ view: { spanYears: 20, showInnerPlanets: true } });
+    renderBar({ slowedFor: "Mercury" });
     expect(screen.getByText("Slowed for Mercury").id).toBe(playButton().getAttribute("aria-describedby"));
   });
 
   it.each([
-    ["at the default span", {}, true],
-    ["without a scene", { spanYears: 20, showInnerPlanets: true }, false],
-  ])("shows no note %s", (_, view, sceneAvailable) => {
-    renderBar({ view, sceneAvailable });
+    ["while the scene says playback isn't slowed", null, true],
+    ["without a scene", "Mercury", false],
+  ])("shows no note %s", (_, slowedFor, sceneAvailable) => {
+    renderBar({ slowedFor, sceneAvailable });
     expect(screen.queryByText(/^Slowed for/)).toBeNull();
     expect(playButton().hasAttribute("aria-describedby")).toBe(false);
   });
@@ -290,7 +292,7 @@ describe("ControlBar playback speed button", () => {
   });
 
   it("is described by the note when a faster speed is held at the cap", () => {
-    renderBar({ view: { showInnerPlanets: true, playbackSpeed: 4 } });
+    renderBar({ slowedFor: "Mercury" });
     expect(screen.getByText("Slowed for Mercury").id).toBe(speedButton().getAttribute("aria-describedby"));
   });
 

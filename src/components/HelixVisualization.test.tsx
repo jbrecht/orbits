@@ -387,6 +387,17 @@ describe("the Sun's velocity arrows", () => {
   });
 });
 
+describe("the playback note", () => {
+  it("shows the body playback is slowed for as the scene reports it, and takes it away again", async () => {
+    await renderPage();
+    expect(screen.queryByText(/^Slowed for/)).toBeNull();
+    act(() => scene.overlays.onPlaybackSlowedFor!("Mercury"));
+    expect(screen.getByText("Slowed for Mercury")).toBeTruthy();
+    act(() => scene.overlays.onPlaybackSlowedFor!(null));
+    expect(screen.queryByText(/^Slowed for/)).toBeNull();
+  });
+});
+
 describe("Sun Speed slider", () => {
   it("selects Heliocentric at 0 and goes back to a custom speed off it, never turning the sky", async () => {
     await renderPage();

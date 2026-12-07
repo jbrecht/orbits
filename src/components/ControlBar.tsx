@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from "react";
 import { PITCH_RANGE, SPAN_RANGE } from "@/lib/orbit/constants";
 import { SHORTCUT_KEYS } from "@/lib/orbit/keyboard";
-import { axialScale, playbackSlowedFor, sunSpeedKms } from "@/lib/orbit/physics";
+import { axialScale, sunSpeedKms } from "@/lib/orbit/physics";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { SettingsDialog, type VelocitiesDrawn } from "./SettingsDialog";
 import { ACTIVE, BUTTON, GROUP_LABEL, IDLE, Toggle } from "./Toggle";
@@ -32,6 +32,8 @@ interface ControlBarProps {
   drawnDateRef?: Ref<HTMLSpanElement>;
   /** How many of the Sun's velocity arrows are drawn, for Settings to say when some are hidden. */
   velocitiesDrawn?: VelocitiesDrawn;
+  /** The body playback is slowed for, as the scene tells it, or null when it runs at the speed chosen. */
+  slowedFor?: string | null;
   view: ViewState;
   /** False when there is no 3D scene for playback and camera controls to act on. */
   sceneAvailable: boolean;
@@ -57,6 +59,7 @@ export function ControlBar({
   ref,
   drawnDateRef,
   velocitiesDrawn,
+  slowedFor: slowedForInScene = null,
   view,
   sceneAvailable,
   onPreset,
@@ -73,7 +76,7 @@ export function ControlBar({
   const kms = sunSpeedKms(view.pitchAU);
   // Without a scene nothing moves, so the disabled button mustn't claim it's playing.
   const playing = sceneAvailable && view.isPlaying;
-  const slowedFor = sceneAvailable ? playbackSlowedFor(view) : null;
+  const slowedFor = sceneAvailable ? slowedForInScene : null;
   const atRest = sunAtRest(view.pitchAU);
   const gearRef = useRef<HTMLButtonElement>(null);
   // How Settings was opened, or null while it's closed.

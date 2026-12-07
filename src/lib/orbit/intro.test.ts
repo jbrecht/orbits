@@ -23,7 +23,7 @@ import {
 import { formatKms, helixInputsChanged, INITIAL_VIEW, PRESETS, sunAtRest } from "./view";
 import { DEFAULT_ANGLES } from "./scene/OrbitCameraController";
 import { apexOf, blendedVelocity, blendForPitch, orbitalPlane, SOLAR_APEX, turnShare } from "./sky";
-import { carryPhase, playbackRate, sunSpeedKms } from "./physics";
+import { carryPhase, playbackRate, playbackSlowedFor, sunSpeedKms } from "./physics";
 
 const LSR = PRESETS.find((p) => p.id === "lsr")!.pitchAU;
 const GALACTIC = PRESETS.find((p) => p.id === "galactic")!.pitchAU;
@@ -233,6 +233,12 @@ describe("what the intro fades", () => {
 
 describe("the outro", () => {
   const endRate = playbackRate(introEndView(INITIAL_VIEW));
+
+  it("hands over a view playback isn't slowed for, so its rate is the app's however wide the scene then draws the orbits", () => {
+    const end = introEndView(INITIAL_VIEW);
+    expect(playbackSlowedFor(end)).toBeNull();
+    for (const unitShare of [0, 0.00001, 0.001, 0.1, 10]) for (const viewHeight of [600, 2400]) expect(playbackRate(end, { unitShare, viewHeight })).toBe(endRate);
+  });
 
   it("brings the Sun back to nearby stars, turning with it, tracing the span afresh at the app's rate", () => {
     const start = outroAt(0, endRate);

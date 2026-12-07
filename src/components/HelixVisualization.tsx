@@ -132,6 +132,8 @@ export function HelixVisualization() {
   // The scene fading out to start the intro again, or in once it has.
   const [covered, setCovered] = useState(false);
   const [velocitiesDrawn, setVelocitiesDrawn] = useState<VelocitiesDrawn>({ drawn: 0, shown: 0 });
+  // The body playback is slowed for, which the scene tells: it depends on how wide the camera shows the orbits.
+  const [slowedFor, setSlowedFor] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Partial<Record<BodyId, HTMLElement | null>>>({});
@@ -162,6 +164,7 @@ export function HelixVisualization() {
       velocityLabels: velocityLabelsRef.current,
       obstacles: [infoRef.current, helpButtonRef.current, introCornerRef.current],
       onVelocitiesDrawn: (drawn, shown) => setVelocitiesDrawn({ drawn, shown }),
+      onPlaybackSlowedFor: setSlowedFor,
       onOrbit: () => setCameraView(null),
       onIntroCue: setCue,
       onIntroEnd: () => setIntro(null),
@@ -393,6 +396,7 @@ export function HelixVisualization() {
         ref={barRef}
         drawnDateRef={drawnDateRef}
         velocitiesDrawn={velocitiesDrawn}
+        slowedFor={slowedFor}
         view={view}
         sceneAvailable={webglAvailable}
         onPreset={selectPreset}
