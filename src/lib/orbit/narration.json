@@ -1,0 +1,53 @@
+{
+  "voice": {
+    "voiceId": "ImnfuV8oxhB7ya99oJfc",
+    "modelId": "eleven_turbo_v2_5",
+    "stability": 0.5,
+    "similarityBoost": 0.75,
+    "outputFormat": "mp3_44100_128"
+  },
+  "lines": {
+    "picture": {
+      "text": "This is how we usually picture the planets: going round a Sun that stands still.",
+      "key": "8e74937b3746b8ebc51ddc793798902de1ac8e195d2abe9e831b4b80b2601958",
+      "file": "/narration/picture.8e74937b3746.mp3",
+      "seconds": 4.737
+    },
+    "sizes": {
+      "text": "The planets are drawn far larger than they are: next to their orbits, even Jupiter would be too small to see.",
+      "key": "032ebedb862626880dd11c40bdedd4e7ad258657ddacdc744dde563df07da41a",
+      "file": "/narration/sizes.032ebedb8626.mp3",
+      "seconds": 6.873
+    },
+    "notStill": {
+      "text": "But the Sun isn’t still.",
+      "key": "55e935c853f184f7f8382e33df8722f6c9ca789d025d1c60aeac2d0090b2e0d2",
+      "file": "/narration/notStill.55e935c853f1.mp3",
+      "seconds": 1.858
+    },
+    "nearbyStars": {
+      "text": "Measured against the stars around it, the Sun moves at 19.5 kilometers per second toward Hercules, taking the planets along. From the point of view of an observer at rest, their trajectories would appear to be helices.",
+      "key": "3876bb63cac7326bcb809d4ff7c45163c0cc22c774bcdd8ff785c5a5c639c26f",
+      "file": "/narration/nearbyStars.3876bb63cac7.mp3",
+      "seconds": 14.025
+    },
+    "outerPlanets": {
+      "text": "The farther out a planet, the longer its year, and the farther apart its coils: one turn of Neptune’s, the violet line, takes 165 years.",
+      "key": "e63853e51004062401f25b7fc65761dc7e2d99c7c0ca747ecaf00e10e4c968e9",
+      "file": "/narration/outerPlanets.e63853e51004.mp3",
+      "seconds": 10.96
+    },
+    "galaxy": {
+      "text": "Measured against the center of the Milky Way, the Sun moves at 251 kilometers per second, toward Cygnus rather than Hercules. The helices stretch out almost straight.",
+      "key": "bcea23ea4150ff07e2462c9ba74f86bfb86c5a4ba7c1831cca09a754bd006f3e",
+      "file": "/narration/galaxy.bcea23ea4150.mp3",
+      "seconds": 11.842
+    },
+    "choice": {
+      "text": "Now try it yourself: change the Sun’s speed, the time span and the view.",
+      "key": "1fd715aa4f40b002f852b2c7fbeaf679e36f06cc556e4442a54d82fe8f9309cc",
+      "file": "/narration/choice.1fd715aa4f40.mp3",
+      "seconds": 4.458
+    }
+  }
+}

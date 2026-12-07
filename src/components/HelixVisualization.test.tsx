@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { SUBTITLE_TEXT } from "@/lib/orbit/intro";
-import { INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
+import { INTRO_MUTED_KEY, INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
 import type { IntroCue, SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
 import type { ViewState } from "@/lib/orbit/view";
 
@@ -20,6 +20,28 @@ const scene = vi.hoisted(() => ({
   setIntroPaused: vi.fn<(paused: boolean) => void>(),
   exploreIntro: vi.fn(),
   endIntro: vi.fn<(options?: { restoreCamera?: boolean }) => void>(),
+}));
+
+const narrator = vi.hoisted(() => ({
+  preload: vi.fn(),
+  unlock: vi.fn(),
+  cue: vi.fn<(id: string) => void>(),
+  setPaused: vi.fn<(paused: boolean) => void>(),
+  setMuted: vi.fn<(muted: boolean) => void>(),
+  stop: vi.fn(),
+  dispose: vi.fn(),
+}));
+
+vi.mock("@/lib/orbit/narrator", () => ({
+  Narrator: class {
+    preload = narrator.preload;
+    unlock = narrator.unlock;
+    cue = narrator.cue;
+    setPaused = narrator.setPaused;
+    setMuted = narrator.setMuted;
+    stop = narrator.stop;
+    dispose = narrator.dispose;
+  },
 }));
 
 vi.mock("@/lib/orbit/scene/OrbitScene", () => ({
@@ -548,8 +570,15 @@ describe("the intro", () => {
     await renderPage(options);
   }
   const cueScene = (cue: Partial<IntroCue>) =>
-    act(() => scene.overlays.onIntroCue!({ subtitle: null, choice: false, skyFrame: "lsr", showControls: false, ...cue }));
+    act(() => scene.overlays.onIntroCue!({ subtitle: null, voice: null, choice: false, skyFrame: "lsr", showControls: false, ...cue }));
   const skipButton = () => screen.queryByRole("button", { name: /Skip intro/ });
+  const gateButton = () => screen.queryByRole("button", { name: /^Play intro/ });
+  const muteButton = () => screen.queryByRole("button", { name: "Mute narration" });
+  /** A first visit, started from the button it waits on. */
+  async function firstVisitStarted() {
+    await firstVisit();
+    fireEvent.click(gateButton()!);
+  }
 
   afterEach(() => {
     document.documentElement.removeAttribute("data-intro");
@@ -559,7 +588,7 @@ describe("the intro", () => {
 
   it("plays on a first visit, with the controls out of reach, and says what it is", async () => {
     await firstVisit();
-    expect(scene.playIntro).toHaveBeenCalledOnce();
+    expect(scene.playIntro).toHaveBeenCalledExactlyOnceWith({ paused: true });
     expect(skipButton()).not.toBeNull();
     expect(document.querySelector("footer")!.inert).toBe(true);
     expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/introduction/);
@@ -579,12 +608,16 @@ describe("the intro", () => {
     expect(document.documentElement.hasAttribute("data-intro")).toBe(false);
   });
 
-  it("shows the scene's subtitles, read out as they change", async () => {
+  it("shows the scene's subtitles, read out as they change only while the narration, which says them, is muted", async () => {
     await firstVisit();
+    const liveRegion = () => document.querySelector("[aria-live=polite]")!.textContent;
     cueScene({ subtitle: "notStill" });
-    expect(document.querySelector("[aria-live=polite]")!.textContent).toBe(SUBTITLE_TEXT.notStill);
+    expect(screen.getByText(SUBTITLE_TEXT.notStill)).toBeTruthy();
+    expect(liveRegion()).toBe("");
+    fireEvent.click(muteButton()!);
+    expect(liveRegion()).toBe(SUBTITLE_TEXT.notStill);
     cueScene({ subtitle: null });
-    expect(document.querySelector("[aria-live=polite]")!.textContent).toBe("");
+    expect(liveRegion()).toBe("");
   });
 
   it("skips with Escape to Earth and the inner planets over 2 years at nearby stars, Angled, and remembers it was seen", async () => {
@@ -634,9 +667,10 @@ describe("the intro", () => {
   });
 
   it("at the choice, ignores Space and says Esc starts exploring", async () => {
-    await firstVisit();
+    await firstVisitStarted();
     expect(screen.getByText(/to skip/)).toBeTruthy();
     cueScene({ choice: true });
+    scene.setIntroPaused.mockClear();
     (document.activeElement as HTMLElement | null)?.blur();
     press(" ");
     expect(scene.setIntroPaused).not.toHaveBeenCalledWith(true);
@@ -683,7 +717,8 @@ describe("the intro", () => {
     await renderPage();
     const hidden = [...document.querySelectorAll("[data-intro-hide]")];
     expect(hidden).toEqual([screen.getByText(/Drag to orbit/), screen.getByRole("button", { name: "Help" }), document.querySelector("footer")]);
-    expect([...document.querySelectorAll("[data-intro-show]")]).toEqual([screen.getByText(/to pause/)]);
+    // Before it's hydrated, a first visit's page shows the keys for the intro waiting to be started.
+    expect([...document.querySelectorAll("[data-intro-show]")]).toEqual([screen.getByText(/to play/)]);
   });
 
   it("still offers Watch the intro with reduced motion, which only stops it starting by itself", async () => {
@@ -696,7 +731,8 @@ describe("the intro", () => {
   });
 
   it("pauses with Space and while Help is open, and ignores the other shortcuts", async () => {
-    await firstVisit();
+    await firstVisitStarted();
+    (document.activeElement as HTMLElement | null)?.blur();
     press(" ");
     expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
     expect(screen.getByText(/to resume/)).toBeTruthy();
@@ -708,6 +744,7 @@ describe("the intro", () => {
     press("?");
     expect(helpDialog().open).toBe(true);
     expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+    expect(narrator.setPaused).toHaveBeenLastCalledWith(true);
   });
 
   /** Plays the intro again from Help, past the fade before it starts, with the user at Galactic and Side pressed. */
@@ -757,5 +794,176 @@ describe("the intro", () => {
     act(() => vi.advanceTimersByTime(300));
     expect(scene.playIntro).toHaveBeenCalledTimes(2);
     expect(scene.exploreIntro).not.toHaveBeenCalled();
+  });
+
+  describe("its narration", () => {
+    it("waits on a first visit for a click, which lets it be heard, with Skip and mute in the corner meanwhile", async () => {
+      await firstVisit();
+      expect(document.activeElement).toBe(gateButton());
+      expect(gateButton()!.textContent).toBe("Play intro with sound");
+      expect(screen.getByText(/^About \d.* minutes?, narrated, with subtitles$/)).toBeTruthy();
+      expect(skipButton()).not.toBeNull();
+      expect(muteButton()).not.toBeNull();
+      expect(screen.getByText(/to play/)).toBeTruthy();
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+      expect(narrator.preload).toHaveBeenCalled();
+      expect(narrator.unlock).not.toHaveBeenCalled();
+      fireEvent.click(gateButton()!, { detail: 1 });
+      expect(narrator.unlock).toHaveBeenCalledOnce();
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(false);
+      expect(narrator.setPaused).toHaveBeenLastCalledWith(false);
+      expect(gateButton()).toBeNull();
+      expect(screen.getByText(/to pause/)).toBeTruthy();
+      // Skip takes focus, its ring quiet after a click until Tab is pressed: not the intro's own keys.
+      expect(document.activeElement).toBe(skipButton());
+      expect(skipButton()!.hasAttribute("data-quiet-ring")).toBe(true);
+      press(" ");
+      press("m");
+      expect(skipButton()!.hasAttribute("data-quiet-ring")).toBe(true);
+      press("Tab");
+      expect(skipButton()!.hasAttribute("data-quiet-ring")).toBe(false);
+    });
+
+    it("rings Skip as it takes focus when the intro is started from the keyboard", async () => {
+      await firstVisit();
+      press("Enter");
+      expect(document.activeElement).toBe(skipButton());
+      expect(skipButton()!.hasAttribute("data-quiet-ring")).toBe(false);
+    });
+
+    it("never runs the scene before it's started, through hydration", async () => {
+      document.documentElement.setAttribute("data-intro", "");
+      vi.resetModules();
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ getExtension: () => null } as unknown as RenderingContext);
+      const { HelixVisualization } = await import("./HelixVisualization");
+      const { renderToString } = await import("react-dom/server");
+      const { hydrateRoot } = await import("react-dom/client");
+      const container = document.createElement("div");
+      container.innerHTML = renderToString(<HelixVisualization />);
+      document.body.append(container);
+      const root = await act(async () => hydrateRoot(container, <HelixVisualization />));
+      expect(scene.playIntro).toHaveBeenCalledExactlyOnceWith({ paused: true });
+      expect(scene.setIntroPaused).toHaveBeenCalled();
+      expect(scene.setIntroPaused).not.toHaveBeenCalledWith(false);
+      expect(gateButton()).not.toBeNull();
+      act(() => root.unmount());
+      container.remove();
+    });
+
+    it.each(["Enter", " "])("starts from the button it waits on with %j", async (key) => {
+      await firstVisit();
+      press(key);
+      expect(narrator.unlock).toHaveBeenCalledOnce();
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(false);
+      expect(gateButton()).toBeNull();
+    });
+
+    it("pauses with Space on Skip intro once focus moves there as it starts, even after Tab before it started", async () => {
+      await firstVisit();
+      press("Tab");
+      press("Enter");
+      const skip = skipButton()!;
+      expect(document.activeElement).toBe(skip);
+      expect(fireEvent.keyDown(skip, { key: " " })).toBe(false);
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+      expect(scene.endIntro).not.toHaveBeenCalled();
+      // Enter, which isn't one of the intro's keys, doesn't press it either.
+      expect(fireEvent.keyDown(skip, { key: "Enter" })).toBe(false);
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(true);
+      // Reached with Tab once it's playing, Space and Enter are the button's own.
+      press(" ");
+      press("Tab");
+      skip.focus();
+      expect(fireEvent.keyDown(skip, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(skip, { key: "Enter" })).toBe(true);
+    });
+
+    it("leaves Enter to a button reached with Tab while it waits", async () => {
+      await firstVisit();
+      press("Tab");
+      skipButton()!.focus();
+      fireEvent.keyDown(skipButton()!, { key: "Enter" });
+      expect(narrator.unlock).not.toHaveBeenCalled();
+      expect(gateButton()).not.toBeNull();
+    });
+
+    it("skips with Escape while it waits, saying nothing", async () => {
+      await firstVisit();
+      press("Escape");
+      expect(scene.endIntro).toHaveBeenCalledOnce();
+      expect(narrator.stop).toHaveBeenCalled();
+      expect(narrator.unlock).not.toHaveBeenCalled();
+    });
+
+    it("says each line the scene cues", async () => {
+      await firstVisitStarted();
+      cueScene({ subtitle: "outerPlanets", voice: null });
+      expect(narrator.cue).not.toHaveBeenCalled();
+      cueScene({ subtitle: "outerPlanets", voice: "outerPlanets" });
+      expect(narrator.cue).toHaveBeenCalledExactlyOnceWith("outerPlanets");
+      cueScene({ choice: true, voice: "choice" });
+      expect(narrator.cue).toHaveBeenLastCalledWith("choice");
+    });
+
+    it("mutes with its button or M, remembering it, and says so on the button it waits on", async () => {
+      await firstVisit();
+      expect(muteButton()!.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(muteButton()!);
+      expect(muteButton()!.getAttribute("aria-pressed")).toBe("true");
+      expect(narrator.setMuted).toHaveBeenLastCalledWith(true);
+      expect(localStorage.getItem(INTRO_MUTED_KEY)).toBe("1");
+      expect(gateButton()!.textContent).toBe("Play intro without sound");
+      expect(screen.getByText(/^About \d.* minutes?, with subtitles$/)).toBeTruthy();
+      expect(screen.getByText(/to unmute/)).toBeTruthy();
+      press("m");
+      expect(muteButton()!.getAttribute("aria-pressed")).toBe("false");
+      expect(narrator.setMuted).toHaveBeenLastCalledWith(false);
+      expect(localStorage.getItem(INTRO_MUTED_KEY)).toBeNull();
+    });
+
+    it("keeps mute at the choice, and takes it away in the outro", async () => {
+      await firstVisitStarted();
+      cueScene({ choice: true });
+      expect(muteButton()).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Start exploring" }));
+      expect(muteButton()).toBeNull();
+      expect(narrator.stop).toHaveBeenCalled();
+      press("m");
+      expect(narrator.setMuted).not.toHaveBeenCalledWith(true);
+    });
+
+    it("loads the clips once Help is open, and plays a replay at once, as muted as it was left", async () => {
+      localStorage.setItem(INTRO_MUTED_KEY, "1");
+      vi.useFakeTimers();
+      await renderPage();
+      expect(narrator.preload).not.toHaveBeenCalled();
+      press("?");
+      expect(narrator.preload).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Watch the intro" }));
+      expect(narrator.unlock).toHaveBeenCalledOnce();
+      act(() => vi.advanceTimersByTime(300));
+      expect(scene.playIntro).toHaveBeenCalledExactlyOnceWith();
+      expect(gateButton()).toBeNull();
+      expect(scene.setIntroPaused).toHaveBeenLastCalledWith(false);
+      expect(muteButton()!.getAttribute("aria-pressed")).toBe("true");
+      expect(narrator.setMuted).toHaveBeenLastCalledWith(true);
+    });
+
+    it("stops what's being said on Skip and on Watch again, which starts it over with sound", async () => {
+      vi.useFakeTimers();
+      await firstVisitStarted();
+      cueScene({ choice: true, voice: "choice" });
+      narrator.stop.mockClear();
+      narrator.unlock.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Watch again" }));
+      expect(narrator.stop).toHaveBeenCalledOnce();
+      expect(narrator.unlock).toHaveBeenCalledOnce();
+      act(() => vi.advanceTimersByTime(300));
+      // The scene starts over, its first frame cueing no line yet.
+      cueScene({});
+      narrator.stop.mockClear();
+      fireEvent.click(skipButton()!);
+      expect(narrator.stop).toHaveBeenCalledOnce();
+    });
   });
 });

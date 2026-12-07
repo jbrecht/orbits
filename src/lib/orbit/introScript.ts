@@ -7,6 +7,9 @@
 /** Whether the intro has been seen, kept in localStorage under this key. */
 export const INTRO_SEEN_KEY = "orbits.introSeen";
 
+/** Whether the intro's narration was muted, kept in localStorage under this key ("1" when muted), so a replay starts as it was left. */
+export const INTRO_MUTED_KEY = "orbits.introMuted";
+
 /** Set on <html> while the intro plays, which hides everything marked `data-intro-hide` and shows what's marked `data-intro-show`. */
 export const INTRO_ATTRIBUTE = "data-intro";
 

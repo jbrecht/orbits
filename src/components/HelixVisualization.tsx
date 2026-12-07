@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { BodyId } from "@/lib/orbit/bodies";
-import { introEndView } from "@/lib/orbit/intro";
-import { INTRO_ATTRIBUTE, INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
+import { introEndView, INTRO_TIMES } from "@/lib/orbit/intro";
+import { INTRO_ATTRIBUTE, INTRO_MUTED_KEY, INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
 import { appShortcut, keyBelongsToTarget, SHORTCUT_KEYS, trackFocusOrigin, type AppShortcut } from "@/lib/orbit/keyboard";
+import { Narrator } from "@/lib/orbit/narrator";
 import type { CameraView } from "@/lib/orbit/scene/OrbitCameraController";
 import { OrbitScene, type IntroCue } from "@/lib/orbit/scene/OrbitScene";
 import type { VelocityId } from "@/lib/orbit/velocities";
@@ -23,7 +24,7 @@ import { BodyLabels } from "./BodyLabels";
 import { ControlBar, type ToggleKey } from "./ControlBar";
 import { HelpDialog } from "./HelpDialog";
 import { InfoPanel } from "./InfoPanel";
-import { IntroCorner, IntroOverlay } from "./IntroOverlay";
+import { IntroCorner, IntroGate, IntroOverlay } from "./IntroOverlay";
 import type { VelocitiesDrawn } from "./SettingsDialog";
 
 let webgl2Support: boolean | undefined;
@@ -89,13 +90,45 @@ function rememberIntroSeen() {
   }
 }
 
-/** The intro, while it plays: started from Help (a replay, which gives back the user's own view at the end) or on a first visit; `ending` once the outro has started. */
+let mutedNow: boolean | undefined;
+const mutedListeners = new Set<() => void>();
+/** Whether the narration is muted: as it was left, kept in localStorage, or as set since where storage is blocked. */
+function isMuted(): boolean {
+  if (mutedNow === undefined) {
+    try {
+      mutedNow = localStorage.getItem(INTRO_MUTED_KEY) === "1";
+    } catch {
+      mutedNow = false;
+    }
+  }
+  return mutedNow;
+}
+function setMuted(muted: boolean) {
+  mutedNow = muted;
+  try {
+    if (muted) localStorage.setItem(INTRO_MUTED_KEY, "1");
+    else localStorage.removeItem(INTRO_MUTED_KEY);
+  } catch {
+    // Without storage it's kept for this visit only.
+  }
+  mutedListeners.forEach((onChange) => onChange());
+}
+function subscribeMuted(onChange: () => void) {
+  mutedListeners.add(onChange);
+  return () => mutedListeners.delete(onChange);
+}
+
+/**
+ * The intro, while it plays: started from Help (a replay, which gives back the user's own view at the end) or on a first
+ * visit; `waiting` on its first frame until it's started with sound, as a first visit's does; `ending` once the outro has started.
+ */
 interface IntroState {
   replay: boolean;
   ending: boolean;
+  waiting: boolean;
 }
 
-const FIRST_VISIT: IntroState = { replay: false, ending: false };
+const FIRST_VISIT: IntroState = { replay: false, ending: false, waiting: true };
 
 /** How long the scene takes to fade to the background colour before the intro starts again. */
 const COVER_MS = 250;
@@ -126,7 +159,8 @@ export function HelixVisualization() {
   // Unset until the first visit's intro ends or the user starts one from Help.
   const [introChoice, setIntro] = useState<IntroState | null | undefined>(undefined);
   const intro = introChoice === undefined ? (firstLoad && webglAvailable ? FIRST_VISIT : null) : introChoice;
-  const [cue, setCue] = useState<IntroCue>({ subtitle: null, choice: false, skyFrame: "lsr", showControls: false });
+  const [cue, setCue] = useState<IntroCue>({ subtitle: null, voice: null, choice: false, skyFrame: "lsr", showControls: false });
+  const muted = useSyncExternalStore(subscribeMuted, isMuted, () => false);
   // Paused with Space; Help open pauses it too.
   const [introPaused, setIntroPaused] = useState(false);
   // The scene fading out to start the intro again, or in once it has.
@@ -138,6 +172,7 @@ export function HelixVisualization() {
   const containerRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Partial<Record<BodyId, HTMLElement | null>>>({});
   const sceneRef = useRef<OrbitScene | null>(null);
+  const narratorRef = useRef<Narrator | null>(null);
   const barRef = useRef<HTMLElement>(null);
   const drawnDateRef = useRef<HTMLSpanElement>(null);
   const apexRef = useRef<HTMLDivElement>(null);
@@ -145,10 +180,14 @@ export function HelixVisualization() {
   const infoRef = useRef<HTMLElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const appliedFit = useRef<FitRequest | null>(null);
-  // Where Skip intro sits, measured as an obstacle like the Help button it stands in for; the paused note hangs off its left, unmeasured.
+  // The intro's corner: mute where the Help button sits and Skip intro to its left, measured as an obstacle like the Help
+  // button; the paused note hangs off its left, unmeasured.
   const introCornerRef = useRef<HTMLDivElement>(null);
   // The fade before the intro starts again, so ending it meanwhile can call the start off.
   const startTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Whether Tab has been pressed since the intro started: until then Space pauses it, even on the button focus was
+  // moved to (Skip intro), which Tab before it started would otherwise make that button's own.
+  const tabbedInIntro = useRef(false);
   // Where focus goes once the intro has ended and its buttons are gone.
   const focusAfterIntro = useRef<"play" | "help" | null>(null);
 
@@ -170,12 +209,21 @@ export function HelixVisualization() {
       onIntroEnd: () => setIntro(null),
     });
     sceneRef.current = scene;
-    // The script in layout.tsx decided before the page painted: a first visit, without reduced motion.
-    if (isFirstVisit()) scene.playIntro();
+    const narrator = new Narrator();
+    narrator.setMuted(isMuted());
+    narratorRef.current = narrator;
+    // The script in layout.tsx decided before the page painted: a first visit, without reduced motion. It waits on
+    // its first frame to be started with a click or a key, which lets the narration be heard.
+    if (isFirstVisit()) {
+      scene.playIntro({ paused: true });
+      narrator.preload();
+    }
     return () => {
       if (startTimer.current) clearTimeout(startTimer.current);
       scene.dispose();
       sceneRef.current = null;
+      narrator.dispose();
+      narratorRef.current = null;
     };
   }, []);
 
@@ -190,10 +238,27 @@ export function HelixVisualization() {
     }
   }, [view, fitRequest]);
 
-  // Re-sent when an intro starts, since starting one plays it.
+  // Re-sent when an intro starts, since starting one plays it; not before, since a first visit's starts paused.
   useEffect(() => {
-    sceneRef.current?.setIntroPaused(introPaused || helpOpenedBy !== null);
+    if (!intro) return;
+    const paused = intro.waiting || introPaused || helpOpenedBy !== null;
+    sceneRef.current?.setIntroPaused(paused);
+    narratorRef.current?.setPaused(paused);
   }, [introPaused, helpOpenedBy, intro]);
+
+  // Each line is said as the intro reaches it; the scene cues none in the outro.
+  useEffect(() => {
+    if (cue.voice) narratorRef.current?.cue(cue.voice);
+  }, [cue.voice]);
+
+  useEffect(() => {
+    narratorRef.current?.setMuted(muted);
+  }, [muted]);
+
+  // Help offers to watch the intro: the clips start loading, so its first line is there in time.
+  useEffect(() => {
+    if (helpOpenedBy !== null) narratorRef.current?.preload();
+  }, [helpOpenedBy]);
 
   // The controls come back in the outro's last second, as the scene reaches what they describe.
   useEffect(() => {
@@ -233,15 +298,18 @@ export function HelixVisualization() {
     if (key === "showVelocities" && sunAtRest(chosenView.pitchAU) && (!chosenView.showVelocities || cameraView !== null)) refit();
   };
 
-  /** Fades the scene out, starts the intro from the top, and fades it back in. */
+  /** Fades the scene out, starts the intro from the top, and fades it back in. Called from a click, which lets sound play. */
   const startIntro = (replay: boolean) => {
+    narratorRef.current?.stop();
+    narratorRef.current?.unlock();
     setCovered(true);
     if (startTimer.current) clearTimeout(startTimer.current);
     startTimer.current = setTimeout(() => {
       startTimer.current = null;
       setIntroAttribute(true);
+      tabbedInIntro.current = false;
       sceneRef.current?.playIntro();
-      setIntro({ replay, ending: false });
+      setIntro({ replay, ending: false, waiting: false });
       setIntroPaused(false);
       setCovered(false);
     }, COVER_MS);
@@ -260,6 +328,7 @@ export function HelixVisualization() {
       startTimer.current = null;
       setCovered(false);
     }
+    narratorRef.current?.stop();
     rememberIntroSeen();
     setIntroPaused(false);
     focusAfterIntro.current = intro.replay ? "help" : "play";
@@ -273,7 +342,7 @@ export function HelixVisualization() {
     setCameraView("angled");
     if (outro) {
       scene?.exploreIntro();
-      setIntro({ replay: false, ending: true });
+      setIntro({ replay: false, ending: true, waiting: false });
     } else {
       setIntroAttribute(false);
       scene?.endIntro();
@@ -282,23 +351,50 @@ export function HelixVisualization() {
     }
   };
 
+  /** Starts a first visit's intro from its first frame, from the click (`byPointer`) or key that lets the narration be heard. */
+  const startWaitingIntro = (byPointer: boolean) => {
+    if (!intro?.waiting) return;
+    narratorRef.current?.unlock();
+    tabbedInIntro.current = false;
+    setIntro({ ...intro, waiting: false });
+    // The button goes, and focus with it: Skip intro takes it, as it does for a replay. After a click its ring stays
+    // off until Tab is pressed: browsers carry the button's autofocus ring over.
+    const skip = introCornerRef.current?.querySelector<HTMLButtonElement>("button");
+    if (!skip) return;
+    if (byPointer) skip.dataset.quietRing = "";
+    skip.focus();
+  };
+
   const togglePlay = () => setPlayChoice(!isPlaying);
   const stepSpeed = (by: 1 | -1, wrap = false) =>
     setView((v) => ({ ...v, playbackSpeed: stepPlaybackSpeed(v.playbackSpeed, by, wrap) }));
 
-  /** Keys while the intro plays: Escape skips it (or, at the end, explores), Space pauses it, ? opens Help; the rest do nothing. Returns whether it took the key. */
+  /**
+   * Keys while the intro plays: Escape skips it (or, at the end, explores), Space starts it while it waits and then
+   * pauses it, M mutes it, ? opens Help; the rest do nothing. Returns whether it took the key.
+   */
   const introKey = useEffectEvent((e: KeyboardEvent, focusedByKeyboard: boolean): boolean => {
     if (!intro || helpOpenedBy !== null) return false;
     if (appShortcut(e) === "help") return false;
     if (e.key === "Escape") {
       e.preventDefault();
       if (!intro.ending) finishIntro(cue.choice);
+    } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat && !intro.ending) setMuted(!muted);
+    } else if (intro.waiting) {
+      // A button reached with Tab (Skip, mute) keeps its own Space and Enter.
+      if ((e.key === " " || e.key === "Enter") && !keyBelongsToTarget(e.key, e.target, focusedByKeyboard)) {
+        e.preventDefault();
+        if (!e.repeat) startWaitingIntro(false);
+      }
     } else if (cue.choice) {
       // Everything has stopped: Space only presses the choice's button that has focus.
       if (e.key === " " && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
-    } else if (e.key === " " && !keyBelongsToTarget(e.key, e.target, focusedByKeyboard)) {
+    } else if ((e.key === " " || e.key === "Enter") && !keyBelongsToTarget(e.key, e.target, focusedByKeyboard && tabbedInIntro.current)) {
+      // Space pauses. Enter does nothing until Tab has shown where focus is: on Skip intro, which takes focus as the
+      // intro starts, it would end the intro, which only Esc is said to do.
       e.preventDefault();
-      if (!e.repeat && !intro.ending) setIntroPaused((p) => !p);
+      if (e.key === " " && !e.repeat && !intro.ending) setIntroPaused((p) => !p);
     }
     return true;
   });
@@ -314,6 +410,11 @@ export function HelixVisualization() {
   useEffect(() => {
     const focus = trackFocusOrigin();
     const onKeyDown = (e: KeyboardEvent) => {
+      // Tab, not the intro's own keys (Space, M), is what brings back the ring a click start quieted.
+      if (e.key === "Tab") {
+        tabbedInIntro.current = true;
+        delete introCornerRef.current?.querySelector<HTMLButtonElement>("button[data-quiet-ring]")?.dataset.quietRing;
+      }
       if (introKey(e, focus.focusedByKeyboard())) return;
       const shortcut = appShortcut(e);
       if (!shortcut || keyBelongsToTarget(e.key, e.target, focus.focusedByKeyboard())) return;
@@ -351,17 +452,27 @@ export function HelixVisualization() {
         apexRef={apexRef}
         velocityRefs={velocityLabelsRef}
       />
-      <InfoPanel ref={infoRef} webglAvailable={webglAvailable} introKeys={intro?.ending ? "ending" : intro && cue.choice ? "choice" : "playing"} />
+      <InfoPanel
+        ref={infoRef}
+        webglAvailable={webglAvailable}
+        muted={muted}
+        // Before hydration a first visit's intro is waiting, and the page has no intro yet.
+        introKeys={!intro || intro.waiting ? "waiting" : intro.ending ? "ending" : cue.choice ? "choice" : "playing"}
+      />
       {intro && (
-        <IntroOverlay cue={cue} ending={intro.ending} onWatchAgain={() => startIntro(intro.replay)} onExplore={() => finishIntro(true)} />
+        <IntroOverlay cue={cue} ending={intro.ending} muted={muted} onWatchAgain={() => startIntro(intro.replay)} onExplore={() => finishIntro(true)} />
       )}
+      {intro?.waiting && <IntroGate muted={muted} seconds={INTRO_TIMES.choice} onStart={startWaitingIntro} />}
       <div ref={introCornerRef} className="fixed top-3 right-3 z-20 flex items-center gap-2 sm:top-5 sm:right-5">
         {intro && (
           <IntroCorner
             showSkip={!cue.choice && !intro.ending}
+            showMute={!intro.ending}
             paused={introPaused && !intro.ending}
+            muted={muted}
             focusSkip={intro.replay}
             onSkip={() => finishIntro(false)}
+            onMute={() => setMuted(!muted)}
           />
         )}
       </div>

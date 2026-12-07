@@ -1,10 +1,26 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tracedBounds, type FitPoint } from "../cameraFit";
-import { anglesFrom, cameraMove, introAt, introEndView, introView, INTRO_TIMES, outroAt, outroView, OUTRO_SECONDS, TRACK_MIN_YEARS, type IntroFrame } from "../intro";
+import {
+  anglesFrom,
+  cameraMove,
+  introAt,
+  introEndView,
+  introTimeline,
+  introView,
+  INTRO_TIMELINE,
+  outroAt,
+  outroView,
+  OUTRO_SECONDS,
+  TRACK_MIN_YEARS,
+  VOICE_TAIL,
+  type IntroFrame,
+  type IntroTimeline,
+} from "../intro";
 import { bodyPosition, helixFrame, playbackRate, sceneOrbits, sunX } from "../physics";
 import { EARTH_SPHERE_RADIUS, PLANETS, SUN_SPHERE_RADIUS, planetReach } from "../bodies";
 import { orbitsAt } from "../ephemeris";
+import { NARRATION } from "../narrationManifest";
 import { orbitalPlane, type Sky } from "../sky";
 import { INITIAL_VIEW, sunAtRest, type ViewState } from "../view";
 import { topPanels, viewBand, viewInsets } from "../viewBand";
@@ -14,8 +30,9 @@ import { OrbitCameraController, viewAngles, viewBounds, type FitWindow, type Pla
 // The intro's camera goal, stepped through its timeline as OrbitScene.stepIntro does, on the pages
 // arrowheadsClear.test.ts fits: the info panel and the Help button at the top, grown by OrbitScene's 12 px margin
 // before a fit, and the control bar's top 189 px above the bottom (hidden while the intro plays, but still
-// measured, so fits leave its room). Until the choice, Skip intro sits where the Help button does, reaching
-// further left: about 140 px wide by its styles, not measured in a browser. The label sizes are those
+// measured, so fits leave its room). Until the choice, the intro's corner, mute at the Help button's place and Skip
+// intro to its left, reaches further left: 176 px wide, measured in headless Chrome at 1440×900. At the choice only mute
+// is left there, the Help button's size. The label sizes are those
 // arrowheadsClear tries: labels off, the size used before they're measured, and one wider than any measured.
 //
 // It's the goal that's checked, with the camera placed on it. After a jump the scene's camera glides to the
@@ -39,7 +56,7 @@ const PAGES = [
     { left: 20, top: 20, right: 379, bottom: 147 },
     { left: width - 56, top: 20, right: width - 20, bottom: 56 },
   ],
-  skipIntro: { left: width - 160, top: 20, right: width - 20, bottom: 56 },
+  skipIntro: { left: width - 196, top: 20, right: width - 20, bottom: 56 },
 }));
 type Page = (typeof PAGES)[number];
 // J2000, as INITIAL_VIEW has it, and a load date: the page's view as a first visit starts the intro from it.
@@ -90,7 +107,7 @@ interface Frame {
 }
 
 /** Every frame of the intro to the choice and then of the outro, `STEP` apart, from the page's view `base` on `page`. */
-function* frames(base: ViewState, page: Page, labelSize: LabelSize): Generator<Frame> {
+function* frames(base: ViewState, page: Page, labelSize: LabelSize, timeline: IntroTimeline = INTRO_TIMELINE): Generator<Frame> {
   let last: Frame | null = null;
   const frame = (at: string, view: ViewState, timeline: Pick<IntroFrame, "sky" | "look" | "zoom" | "track" | "phase" | "labels">, outro: boolean, skipIntro: boolean): Frame => {
     const { sky, look, zoom, track, phase, labels } = timeline;
@@ -107,8 +124,8 @@ function* frames(base: ViewState, page: Page, labelSize: LabelSize): Generator<F
     last = { at, view, sky, zoom, track, phase, labels, outro, skipIntro, goal, jump, camera: controls.placement() };
     return last;
   };
-  for (let i = 0; i <= Math.round(INTRO_TIMES.choice / STEP); i++) {
-    const f = introAt(i * STEP);
+  for (let i = 0; i <= Math.round(timeline.times.choice / STEP); i++) {
+    const f = introAt(i * STEP, timeline);
     yield frame(`intro ${(i * STEP).toFixed(1)} s`, introView(base, f), f, false, !f.choice);
   }
   // By the outro the page's view is the one it hands over, whose rate the scene traces at.
@@ -156,50 +173,77 @@ const CASES = BASES.flatMap((base) =>
  */
 const MAX_STEP = 0.09;
 
+/** Steps the camera's goal through the intro on `timeline` and the outro, checking that what it frames stays in view and clear of the panels, and that it moves smoothly except where it cuts or glides. */
+function checkIntroCamera(base: ViewState, page: Page, labelSize: LabelSize, timeline: IntroTimeline = INTRO_TIMELINE) {
+  // The insets are the same with the intro's corner and without: it's no taller than the Help button.
+  const { insets } = fitWindow(page, labelSize, false);
+  const aboveBar = viewBand(page.height, insets, false);
+  const leaps: string[] = [];
+  const outOfView: string[] = [];
+  const underPanel: string[] = [];
+  let last: Frame | null = null;
+  for (const f of frames(base, page, labelSize, timeline)) {
+    if (last && !f.jump) {
+      const step = moved(last.goal.placement, f.goal.placement, page.height);
+      if (step > MAX_STEP) leaps.push(`${f.at}: ${step.toFixed(3)}`);
+    }
+    controls.place(f.goal.placement);
+    const visible = (points: FitPoint[]) => points.filter((q) => q.on !== "label" || f.labels > 0);
+    const panels = panelsOn(page, f.skipIntro);
+    const covered = (points: FitPoint[]) => controls.covers(visible(points), panels, page.width, page.height, labelSize);
+    const inner = framed(f, { showInnerPlanets: true, showOuterPlanets: false });
+    if (f.zoom === 0 || f.zoom === 1) {
+      // The goal is one fit: everything it frames is inside the band that fit filled.
+      const points = f.zoom === 1 ? framed(f, { showInnerPlanets: true, showOuterPlanets: true }) : inner;
+      const band = viewBand(page.height, insets, f.goal.belowPanels);
+      if (!controls.shows(points, band.visibleFraction, band.topFraction)) outOfView.push(`${f.at}: the fit's points`);
+      if (covered(points)) underPanel.push(`${f.at}: the fit's points`);
+    } else {
+      // Between the two fits, what the inner planets' fit frames stays above the bar.
+      if (!controls.shows(inner, aboveBar.visibleFraction)) outOfView.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
+      // And clear of the panels.
+      if (covered(inner)) underPanel.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
+    }
+    const bodies = bodiesNow(f);
+    if (!controls.shows(bodies, aboveBar.visibleFraction)) outOfView.push(`${f.at}: a body`);
+    if (controls.covers(bodies, panels, page.width, page.height)) underPanel.push(`${f.at}: a body`);
+    last = f;
+  }
+  expect(leaps).toEqual([]);
+  expect(outOfView).toEqual([]);
+  expect(underPanel).toEqual([]);
+}
+
+/** A timeline with every part held 4 s, longer than any clip is likely to need. */
+function everyPartHeld(): IntroTimeline {
+  const written = introTimeline();
+  return introTimeline(Object.fromEntries(written.subtitles.map(([id, , to]) => [id, to - written.voice[id] - VOICE_TAIL + 4])));
+}
+
 describe("the intro's camera", () => {
   it.each(CASES)(
     "keeps what it frames in view and clear of the panels, and moves smoothly except where it cuts or glides, at %s with %i px labels from %s",
-    (_, __, ___, base, page, labelSize) => {
-      // The insets are the same with Skip intro and without: it's no taller than the Help button.
-      const { insets } = fitWindow(page, labelSize, false);
-      const aboveBar = viewBand(page.height, insets, false);
-      const leaps: string[] = [];
-      const outOfView: string[] = [];
-      const underPanel: string[] = [];
-      let last: Frame | null = null;
-      for (const f of frames(base, page, labelSize)) {
-        if (last && !f.jump) {
-          const step = moved(last.goal.placement, f.goal.placement, page.height);
-          if (step > MAX_STEP) leaps.push(`${f.at}: ${step.toFixed(3)}`);
-        }
-        controls.place(f.goal.placement);
-        const visible = (points: FitPoint[]) => points.filter((q) => q.on !== "label" || f.labels > 0);
-        const panels = panelsOn(page, f.skipIntro);
-        const covered = (points: FitPoint[]) => controls.covers(visible(points), panels, page.width, page.height, labelSize);
-        const inner = framed(f, { showInnerPlanets: true, showOuterPlanets: false });
-        if (f.zoom === 0 || f.zoom === 1) {
-          // The goal is one fit: everything it frames is inside the band that fit filled.
-          const points = f.zoom === 1 ? framed(f, { showInnerPlanets: true, showOuterPlanets: true }) : inner;
-          const band = viewBand(page.height, insets, f.goal.belowPanels);
-          if (!controls.shows(points, band.visibleFraction, band.topFraction)) outOfView.push(`${f.at}: the fit's points`);
-          if (covered(points)) underPanel.push(`${f.at}: the fit's points`);
-        } else {
-          // Between the two fits, what the inner planets' fit frames stays above the bar.
-          if (!controls.shows(inner, aboveBar.visibleFraction)) outOfView.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
-          // And clear of the panels.
-          if (covered(inner)) underPanel.push(`${f.at}: the inner planets' paths, zoom ${f.zoom.toFixed(2)}`);
-        }
-        const bodies = bodiesNow(f);
-        if (!controls.shows(bodies, aboveBar.visibleFraction)) outOfView.push(`${f.at}: a body`);
-        if (controls.covers(bodies, panels, page.width, page.height)) underPanel.push(`${f.at}: a body`);
-        last = f;
-      }
-      expect(leaps).toEqual([]);
-      expect(outOfView).toEqual([]);
-      expect(underPanel).toEqual([]);
-    },
+    (_, __, ___, base, page, labelSize) => checkIntroCamera(base, page, labelSize),
     60000,
   );
+
+  it("does the same with every part held for a long line", () => checkIntroCamera(BASES[1], PAGES[2], LABEL_SIZES[1], everyPartHeld()), 60000);
+
+  it.each(CASES)("keeps Jupiter drawn and in view while the sizes line names it, at %s with %i px labels from %s", (_, __, ___, base, page, labelSize) => {
+    const jupiter = PLANETS.find((p) => p.id === "jupiter")!;
+    const from = INTRO_TIMELINE.voice.sizes;
+    const missing: string[] = [];
+    for (let t = from; t <= from + NARRATION.lines.sizes!.seconds; t += STEP) {
+      const f = introAt(t);
+      const view = introView(base, f);
+      const goal = introGoal(controls, view, f.sky, anglesFrom(f.look), f.zoom, f.track, f.phase, fitWindow(page, labelSize, true));
+      controls.place(goal.placement);
+      const p = bodyPosition(sceneOrbits(orbitalPlane(f.sky), orbitsAt(view.epoch)), helixFrame(view.pitchAU, view.spanYears), jupiter, f.phase);
+      const band = viewBand(page.height, fitWindow(page, labelSize, true).insets, goal.belowPanels);
+      if (f.outerFade < 1 || !controls.shows([{ p, pad: planetReach(jupiter) }], band.visibleFraction, band.topFraction)) missing.push(t.toFixed(1));
+    }
+    expect(missing).toEqual([]);
+  });
 
   it.each(CASES)("ends the outro on the Angled fit of the view it hands over, at %s with %i px labels from %s", (_, __, ___, base, page, labelSize) => {
     const area = fitWindow(page, labelSize, false);
