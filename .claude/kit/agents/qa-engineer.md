@@ -1,0 +1,2 @@
+## Repo context
+Two test tiers. Vitest (`npm test`): unit tests beside the code in `src/lib/orbit/` and component tests in `src/components/` on happy-dom, which lays nothing out. Playwright (`npm run test:e2e`, in `e2e/`): the production build in Chromium at 1440×900 and 1280×800, for what lands where on screen. A gap in placement, overlap in pixels, focus order across the real dialog or a fit's effect on screen belongs in `e2e/`; a gap in the model belongs in Vitest.

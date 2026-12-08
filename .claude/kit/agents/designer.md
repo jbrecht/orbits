@@ -1,0 +1,6 @@
+## What to check
+- The browser suite (`npm run test:e2e`, in `e2e/`) owns these checks: don't re-measure them by driving a browser yourself, and don't report them unless the suite fails or doesn't cover the case. Run it when the diff could move them, and say it ran.
+  - The Settings dialog: opens just above the gear and stays anchored to it as the window is resized; Escape (focus back on the gear), ✕ and a backdrop click close it; Tab goes close, Symbols, Names, True Sizes, then the velocity-arrows toggle, which while the Sun moves is `aria-disabled`, still reached, described by its note, and does nothing.
+  - Labels: after each View fit (Nearby Stars, Galactic and Heliocentric; with Earth alone and with every planet, on two dates half a year apart; and in True Sizes with every planet), every body's label is shown, and every body label and the arrow's label lies inside the window and off the info panel, the Help button and the control bar.
+  - The velocity arrows in Heliocentric: off by default; turned on, at least one is named (an arrow is drawn only while it's named) and the fit pulls back for them; turned off with Face-on pressed, the camera refits to where it was.
+- It checks these at 1440×900 and 1280×800 only, paused (reduced motion): labels during playback, other sizes, how anything looks, and whether a label or the dialog reads well stay yours.
