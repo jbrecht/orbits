@@ -10,6 +10,7 @@ import {
   JUPITER_BAND_OUTER,
   PLANET_LABEL_GAP,
   PLANETS,
+  planetReach,
   SATURN_RINGS_OUTER,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
@@ -17,6 +18,7 @@ import {
   sunScale,
   TRUE_SIZE_FADE_RADIUS_PX,
   trueRadius,
+  trueReach,
   type BodyId,
   type PlanetConfig,
   type PlanetGroup,
@@ -320,7 +322,7 @@ export class OrbitScene {
   private velocityHolds: VelocityLabelHold[] = [];
   /** The bodies have jumped on screen (a fit, or a new Sun speed, sky or date), so the velocity labels start afresh. */
   private velocityLabelsJumped = true;
-  /** Where the body labels will be over the playback to come, which a velocity label must stay clear of to show. */
+  /** Where the body labels and spheres will be over the playback to come, which a velocity label must stay clear of to show. */
   private readonly labelsAhead = new LabelsAhead();
   private readonly aheadScene: AheadScene;
   /** Whether the camera has held still: the look-ahead holds only while it does. */
@@ -398,6 +400,10 @@ export class OrbitScene {
   private readonly sunDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: SUN_LABEL_PRIORITY };
   private readonly earthDisc: RankedDisc = { x: 0, y: 0, r: 0, priority: EARTH_LABEL_PRIORITY };
   private readonly fadingDiscs: readonly RankedDisc[] = [this.sunDisc, this.earthDisc];
+  /** Each of `PLANETS`' spheres on screen, with Jupiter's band and Saturn's rings; a radius of 0 while it isn't shown. */
+  private readonly planetDiscs: ScreenDisc[] = PLANETS.map(() => ({ x: 0, y: 0, r: 0 }));
+  /** The spheres the velocity labels keep off: the Sun's, Earth's and the planets'. */
+  private readonly velocityDiscs: readonly ScreenDisc[] = [this.sunDisc, this.earthDisc, ...this.planetDiscs];
   private readonly tempVec = new THREE.Vector3();
   private readonly tempVec2 = new THREE.Vector3();
   /** The canvas size in CSS pixels, which line-mode orbit paths need for their width. */
@@ -1036,12 +1042,15 @@ export class OrbitScene {
     setTether(this.earthTether, x, 0, 0, earthX, ey, ez);
 
     const trueSize = view.trueSize;
-    for (const { config, group, dot, tether } of this.planets) {
+    for (let i = 0; i < this.planets.length; i++) {
+      const { config, group, dot, tether } = this.planets[i];
+      const disc = this.planetDiscs[i];
       const visible = isPlanetVisible(view, config);
       group.visible = visible;
       tether.visible = visible;
       if (!visible) {
         dot.visible = false;
+        disc.r = 0;
         this.hideLabel(config.id);
         continue;
       }
@@ -1051,9 +1060,11 @@ export class OrbitScene {
       if (trueSize) {
         const radiusPx = drawTrueSize(this.camera, this.height, group, dot, trueRadius(config), config.sphereRadius);
         this.placeLabelBeside(config.id, x + px, py, pz, radiusPx, 1);
+        this.discOnScreen(disc, x + px, py, pz, trueReach(config), TRUE_SIZE_FADE_RADIUS_PX);
       } else {
         drawEnlarged(group, dot, 1);
         this.placeLabel(config.id, x + px, py + config.sphereRadius + PLANET_LABEL_GAP, pz);
+        this.discOnScreen(disc, x + px, py, pz, planetReach(config));
       }
     }
 
@@ -1202,7 +1213,7 @@ export class OrbitScene {
 
   /**
    * Places each velocity arrow's label by its own head (see `placeVelocityLabels`),
-   * clear of the panels, the body labels shown, the Sun's and Earth's spheres and
+   * clear of the panels, the body labels shown, the bodies' spheres and
    * the other arrows, holding a spot during playback. A label
    * with no clear spot is hidden rather than faded. After a fit, or a new Sun
    * speed, sky or date, each starts afresh. During playback a hidden one shows only
@@ -1248,7 +1259,7 @@ export class OrbitScene {
       this.velocitiesOnScreen,
       labels,
       this.longestFirst,
-      { area: this.labelArea, obstacles, discs: this.fadingDiscs, covering, coveringDiscs: [this.earthDisc], ahead, unsettled: lookAhead && !settled },
+      { area: this.labelArea, obstacles, discs: this.velocityDiscs, covering, coveringDiscs: [this.earthDisc], ahead, unsettled: lookAhead && !settled },
       labelsVisible(this.view),
       this.velocityHolds,
       jumped ? 0 : dt,

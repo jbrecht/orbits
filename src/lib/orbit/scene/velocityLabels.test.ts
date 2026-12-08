@@ -8,12 +8,14 @@ import {
   labelCentreY,
   PLANETS,
   PLANET_LABEL_GAP,
+  planetReach,
   SUN_SPHERE_RADIUS,
   SUN_LABEL_DROP,
   SUN_TRUE_RADIUS,
   sunScale,
   TRUE_SIZE_FADE_RADIUS_PX,
   trueRadius,
+  trueReach,
   type BodyId,
 } from "../bodies";
 import type { Vec3 } from "../cameraFit";
@@ -108,11 +110,13 @@ interface SceneAt {
   covering: ScreenRect[];
   /** The Sun, then Earth's. */
   discs: ScreenDisc[];
+  /** Each planet shown, with its band or rings, by name. */
+  planetDiscs: { name: string; disc: ScreenDisc }[];
   /** The Sun's place on the axis. */
   sunX: number;
 }
 
-/** The body labels and the Sun's and Earth's spheres on screen, `years` into playback. */
+/** The body labels and the bodies' spheres on screen, `years` into playback. */
 function sceneAt(view: ViewState, years: number): SceneAt {
   const frame = helixFrame(view.pitchAU, view.spanYears);
   const orbits = sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch));
@@ -135,6 +139,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
   };
   const [ex, ey, ez] = bodyOffset(orbits, "earth", years);
   let discs: ScreenDisc[];
+  const planetDiscs: SceneAt["planetDiscs"] = [];
   if (view.trueSize) {
     beside("sun", [x, 0, 0], SUN_TRUE_RADIUS, -1, 1);
     beside("earth", [x + ex, ey, ez], EARTH_TRUE_RADIUS, 1, 2);
@@ -145,6 +150,11 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     }
     // The discs that fade the labels over them are no smaller than the floor.
     const floored = (d: ScreenDisc): ScreenDisc => ({ ...d, r: d.r > 0 ? Math.max(d.r, TRUE_SIZE_FADE_RADIUS_PX) : 0 });
+    for (const p of PLANETS) {
+      if (!isPlanetVisible(view, p)) continue;
+      const [px, py, pz] = bodyOffset(orbits, p, years);
+      planetDiscs.push({ name: p.name, disc: floored(disc([x + px, py, pz], trueReach(p))) });
+    }
     discs = [floored(disc([x, 0, 0], SUN_TRUE_RADIUS)), floored(disc([x + ex, ey, ez], EARTH_TRUE_RADIUS))];
   } else {
     // Scaled up where it would be too small to find, its label moving out with it, as frame() does.
@@ -155,6 +165,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
       if (!isPlanetVisible(view, p)) continue;
       const [px, py, pz] = bodyOffset(orbits, p, years);
       add(p.id, [x + px, py + p.sphereRadius + PLANET_LABEL_GAP, pz], 0);
+      planetDiscs.push({ name: p.name, disc: disc([x + px, py, pz], planetReach(p)) });
     }
     discs = [disc([x, 0, 0], SUN_SPHERE_RADIUS * sunGrowth), disc([x + ex, ey, ez], EARTH_SPHERE_RADIUS)];
   }
@@ -163,7 +174,7 @@ function sceneAt(view: ViewState, years: number): SceneAt {
     { ...discs[0], priority: 1 },
     { ...discs[1], priority: 2 },
   ]);
-  return { bodies: boxes, byId, covering: boxes.filter((b) => !b.faded).map((b) => grownBox(b, 0)), discs, sunX: x };
+  return { bodies: boxes, byId, covering: boxes.filter((b) => !b.faded).map((b) => grownBox(b, 0)), discs, planetDiscs, sunX: x };
 }
 
 const projector: Projector = {
@@ -215,6 +226,7 @@ function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt 
   const labels = playback?.labels ?? world.map((a) => velocityLabel(a.id));
   const longestFirst = world.map((_, i) => i).sort((a, b) => world[b].length - world[a].length);
   const obstacles = [...PANELS, ...at.bodies.map((b) => grownBox(b, VELOCITY_CLEARANCE_PX))];
+  const planetDiscs = at.planetDiscs.map((p) => p.disc);
   const ahead = playback?.ahead.fill({
     view,
     orbits: sceneOrbits(orbitalPlane(view.skyFrame), orbitsAt(view.epoch)),
@@ -231,7 +243,7 @@ function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt 
     arrows,
     labels,
     longestFirst,
-    { area: AREA, obstacles, discs: at.discs, covering: at.covering, coveringDiscs: [at.discs[1]], ahead },
+    { area: AREA, obstacles, discs: [...at.discs, ...planetDiscs], covering: at.covering, coveringDiscs: [at.discs[1]], ahead },
     true,
     playback?.holds,
     dt,
@@ -243,10 +255,12 @@ function place(view: ViewState, at: SceneAt, playback?: Playback, years = 0, dt 
 /**
  * A spot for `placed[k]`'s label, found on a 2 px grid as far out from its head as the placement looks, with
  * room to spare: in the view, `SLACK` farther than the placement keeps from the panels, the body labels, the
- * Sun's and Earth's spheres, the labels placed before it, every shaft and the other heads, and clearly nearer
+ * bodies' spheres, the labels placed before it, every shaft and the other heads, and clearly nearer
  * its own head than any other by `SLACK` more; or null when there's none, so its label had no room.
  */
-function spotLeft(placed: Placed[], k: number, { bodies, discs }: SceneAt): { x: number; y: number } | null {
+function spotLeft(placed: Placed[], k: number, at: SceneAt): { x: number; y: number } | null {
+  const { bodies } = at;
+  const discs = [...at.discs, ...at.planetDiscs.map((p) => p.disc)];
   const { arrow, label } = placed[k];
   const reach = labelReach(label.height);
   const clearance = VELOCITY_CLEARANCE_PX + SLACK;
@@ -313,6 +327,12 @@ const headCovered = (a: VelocityArrowOnScreen, { covering, discs: [, earth] }: S
   return covering.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom) || Math.hypot(x - earth.x, y - earth.y) < earth.r;
 };
 
+/** The bodies whose spheres (with Jupiter's band and Saturn's rings) `label` is over. */
+const spheresUnder = (label: LabelBox, at: SceneAt): string[] =>
+  [{ name: "the Sun", disc: at.discs[0] }, { name: "Earth", disc: at.discs[1] }, ...at.planetDiscs]
+    .filter(({ disc: d }) => d.r > 0 && Math.hypot(Math.max(Math.abs(d.x - label.x) - label.width / 2, 0), Math.max(Math.abs(d.y - label.y) - label.height / 2, 0)) < d.r)
+    .map((b) => b.name);
+
 const views = ["angled", "alongPath", "side", "faceOn"] as const;
 const cases = (["galactic", "lsr"] as const).flatMap((sky) =>
   (
@@ -350,10 +370,7 @@ describe("velocity labels at Heliocentric", () => {
           }
           if (!label.shown) continue;
           if (headCovered(arrow, at)) problems.push(`${where}: ${id}'s label is shown for a head under a body label or Earth`);
-          for (const [n, d] of at.discs.entries()) {
-            const gap = Math.hypot(Math.max(Math.abs(d.x - label.x) - label.width / 2, 0), Math.max(Math.abs(d.y - label.y) - label.height / 2, 0)) - d.r;
-            if (d.r > 0 && gap < 0) problems.push(`${where}: ${id}'s label is over ${n === 0 ? "the Sun" : "Earth"}`);
-          }
+          for (const body of spheresUnder(label, at)) problems.push(`${where}: ${id}'s label is over ${body}`);
           const own = fromHead(label, arrow);
           for (const other of placed) {
             if (other.id === id || !other.arrow.drawn) continue;
@@ -522,8 +539,11 @@ describe("velocity labels at Heliocentric", () => {
     for (let frame = 0; frame <= frames; frame++) {
       const t = frame * dt;
       const years = t * rate;
-      for (const { id, label } of place(view, sceneAt(view, years), playback, years, frame === 0 ? 0 : dt)) {
+      const at = sceneAt(view, years);
+      for (const { id, label } of place(view, at, playback, years, frame === 0 ? 0 : dt)) {
         const since = shownAt.get(id);
+        // #109: never over a body's sphere, held or not.
+        if (label.shown) for (const body of spheresUnder(label, at)) problems.push(`${id} is over ${body} at ${t.toFixed(2)} s`);
         if (!label.shown) {
           if (since === undefined) continue;
           shownAt.delete(id);

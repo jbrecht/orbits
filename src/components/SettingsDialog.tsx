@@ -12,14 +12,14 @@ export interface VelocitiesDrawn {
 /**
  * Why fewer arrows are on screen than were turned on, and what brings them back; null when all are drawn.
  * With labels off (`named` false) an arrow is hidden only for being too short. While `playing`, a named
- * one is also hidden where a body's label is about to pass over it or its name, which pausing ends.
+ * one is also hidden where a body's label or Earth is about to pass over it or its name, or a planet over its name, which pausing ends.
  */
 function hiddenArrowsNote(v: VelocitiesDrawn | undefined, named: boolean, playing: boolean): string | null {
   if (!v || v.drawn >= v.shown) return null;
   const none = v.drawn === 0;
   const short = none ? "each is too short on screen" : "The rest are too short on screen";
   if (named && playing) {
-    const passing = `${short}, or a label is in the way or about to be`;
+    const passing = `${short}, or a label or planet is in the way or about to be`;
     return none
       ? `None drawn here: ${passing}. Zoom in toward the Sun, turn the view, or pause.`
       : `${v.drawn} of ${v.shown} drawn. ${passing}: zoom in toward the Sun, turn the view, or pause.`;

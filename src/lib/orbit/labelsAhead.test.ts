@@ -5,6 +5,7 @@ import {
   EARTH_TRUE_RADIUS,
   PLANETS,
   PLANET_LABEL_GAP,
+  planetReach,
   TRUE_SIZE_DOT_RADIUS_PX,
   TRUE_SIZE_FADE_RADIUS_PX,
   TRUE_SIZE_LABEL_GAP_PX,
@@ -134,6 +135,30 @@ describe("LabelsAhead", () => {
       const slack = 0.3 * Math.hypot(right - left - SIZE.width, bottom - top - SIZE.height) + 2 * VELOCITY_CLEARANCE_PX + 1;
       expect(box.right - box.left).toBeLessThanOrEqual(right - left + slack);
       expect(box.bottom - box.top).toBeLessThanOrEqual(bottom - top + slack);
+    }
+  });
+
+  // #109: the planets' spheres, with Jupiter's band and Saturn's rings, keep a velocity label off them, but only Earth's hides an arrowhead.
+  it.each([
+    ["enlarged", view, (p: (typeof PLANETS)[number]) => planetReach(p) * PX],
+    ["at their true sizes", { ...view, trueSize: true }, () => TRUE_SIZE_FADE_RADIUS_PX],
+  ] as const)("holds, in each stretch, everywhere each planet shown is, %s, and nothing for one hidden", (_, v, radiusPx) => {
+    const s = scene({ view: { ...v, showOuterPlanets: true, showInnerPlanets: false } });
+    const ahead = fill(new LabelsAhead(), s);
+    const rate = playbackRate(s.view);
+    for (let k = 0; k < ahead.length; k++) {
+      expect(ahead[k].coveringDiscs).toEqual([ahead[k].discs[0]]);
+      for (const [p, planet] of PLANETS.entries()) {
+        const disc = ahead[k].discs[1 + p];
+        if (planet.group === "inner") {
+          expect(disc.r, planet.id).toBe(0);
+          continue;
+        }
+        for (const part of [0, 0.5, 1]) {
+          const [x, y] = bodyOffset(orbits, planet, s.phase + (k + part) * LOOK_AHEAD_STEP_SECONDS * rate);
+          expect(Math.hypot(500 + x * PX - disc.x, 400 - y * PX - disc.y) + radiusPx(planet), planet.id).toBeLessThanOrEqual(disc.r + 1e-6);
+        }
+      }
     }
   });
 

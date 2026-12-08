@@ -90,8 +90,8 @@ describe("velocityLabelCentre", () => {
 
   // The playback to come, in two stretches: nothing moves in the first, and `box` arrives in the second.
   const arriving = (box: { left: number; top: number; right: number; bottom: number }): VelocityLabelAhead[] => [
-    { obstacles: [], covering: [], discs: [] },
-    { obstacles: [box], covering: [], discs: [] },
+    { obstacles: [], covering: [], discs: [], coveringDiscs: [] },
+    { obstacles: [box], covering: [], discs: [], coveringDiscs: [] },
   ];
   const pastTip = { left: 300, top: 380, right: 420, bottom: 420 };
   const everything = { left: 150, top: 250, right: 500, bottom: 550 };
@@ -116,10 +116,10 @@ describe("velocityLabelCentre", () => {
     expect(home).toEqual(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] }));
   });
 
-  it("keeps clear of Earth's sphere to come as of a label's", () => {
+  it("keeps clear of a sphere to come as of a label's", () => {
     const arrows = [arrow([100, 400], [300, 400])];
     const home = velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [] })!;
-    const ahead = [{ obstacles: [], covering: [], discs: [{ x: home.x, y: home.y, r: 10 }] }];
+    const ahead = [{ obstacles: [], covering: [], discs: [{ x: home.x, y: home.y, r: 10 }], coveringDiscs: [] }];
     expect(velocityLabelCentre(arrows, 0, 100, 20, AREA, { obstacles: [], ahead }, newHold(), 0)).not.toEqual(home);
   });
 
@@ -236,10 +236,11 @@ describe("placeVelocityLabels", () => {
   });
 
   const head = { left: 270, top: 390, right: 320, bottom: 410 };
-  const nothing: VelocityLabelAhead = { obstacles: [], covering: [], discs: [] };
+  const nothing: VelocityLabelAhead = { obstacles: [], covering: [], discs: [], coveringDiscs: [] };
 
   it("during playback, keeps a hidden label hidden while its arrow's head will be covered, by a label or by Earth", () => {
-    for (const coming of [{ ...nothing, covering: [head] }, { ...nothing, discs: [{ x: 292, y: 400, r: 15 }] }]) {
+    const earth = { x: 292, y: 400, r: 15 };
+    for (const coming of [{ ...nothing, covering: [head] }, { ...nothing, discs: [earth], coveringDiscs: [earth] }]) {
       const l = label();
       const hold = newHold();
       placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, coming] }, true, [hold], 0);
@@ -248,6 +249,15 @@ describe("placeVelocityLabels", () => {
       placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, coming] }, true, [hold], 0, false);
       expect(l.shown).toBe(true);
     }
+  });
+
+  // #109: a planet passing over the head keeps the label off it, but doesn't hide the arrow, as Earth does.
+  it("during playback, shows a label beside a head a planet will pass over", () => {
+    const l = label();
+    const planet = { x: 292, y: 400, r: 15 };
+    placeVelocityLabels(arrows, [l], [0], { area: AREA, obstacles: [], ahead: [nothing, { ...nothing, discs: [planet] }] }, true, [newHold()], 0);
+    expect(l.shown).toBe(true);
+    expect(Math.hypot(Math.max(Math.abs(l.x - planet.x) - l.width / 2, 0), Math.max(Math.abs(l.y - planet.y) - l.height / 2, 0))).toBeGreaterThanOrEqual(planet.r);
   });
 
   it("during playback, hides a label when its arrow's head is covered, not before, and shows it again once the head will stay clear", () => {
