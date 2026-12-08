@@ -15,6 +15,13 @@ npm run dev        # http://localhost:3300
 
 Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
+`npm run test:e2e` builds the app and runs the browser tests in `e2e/` against it with Playwright, in Chromium, serving the build on port 3302 so it doesn't collide with the dev server. Before the first run, install the browser:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
 ## Star data
 
 `public/stars.bin` comes from the Yale Bright Star Catalogue, 5th edition (Hoffleit & Warren 1991): the 9,096 stars with positions, down to about magnitude 6.5. To rebuild it:

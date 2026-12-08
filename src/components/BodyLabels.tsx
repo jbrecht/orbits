@@ -51,6 +51,8 @@ export function BodyLabels({
             labelRefs.current[body.id] = el;
           }}
           title={body.title}
+          data-label="body"
+          data-id={body.id}
           className={`label-3d border px-2 py-0.5 opacity-0 ${size} ${LABEL_STYLES[body.id]}`}
         >
           {formatBodyLabel(view, body.symbol, body.name)}
@@ -58,6 +60,7 @@ export function BodyLabels({
       ))}
       <div
         ref={apexRef}
+        data-label="apex"
         className="label-3d border border-yellow-400/25 bg-slate-950/70 px-2 py-0.5 text-xs font-medium text-yellow-200/90 opacity-0"
       >
         {APEX_LABELS[view.skyFrame]}
@@ -68,6 +71,8 @@ export function BodyLabels({
           ref={(el) => {
             if (velocityRefs) velocityRefs.current[v.id] = el;
           }}
+          data-label="velocity"
+          data-id={v.id}
           className={`label-3d border bg-slate-950/70 px-2 py-0.5 text-xs font-medium opacity-0 ${VELOCITY_LABEL_STYLES[v.id]}`}
         >
           {velocityLabel(v)}
