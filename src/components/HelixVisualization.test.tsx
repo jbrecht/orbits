@@ -6,6 +6,7 @@ import { SUBTITLE_TEXT } from "@/lib/orbit/intro";
 import { INTRO_MUTED_KEY, INTRO_SEEN_KEY } from "@/lib/orbit/introScript";
 import type { IntroCue, SceneOverlays } from "@/lib/orbit/scene/OrbitScene";
 import type { ViewState } from "@/lib/orbit/view";
+import { THREEPENNY_LABS_URL } from "./Credit";
 
 const scene = vi.hoisted(() => ({
   created: vi.fn<(overlays: SceneOverlays) => void>(),
@@ -563,6 +564,29 @@ describe("with WebGL 2", () => {
   });
 });
 
+/** The credit's link: the one to Threepenny Labs outside Help. */
+const creditLink = () => {
+  const links = [...document.querySelectorAll("a")].filter((a) => a.href === THREEPENNY_LABS_URL && !a.closest("dialog"));
+  expect(links).toHaveLength(1);
+  return links[0];
+};
+
+describe("the Threepenny Labs credit", () => {
+  it("links the studio's name, in a new tab that's sent the referrer, after the control bar", async () => {
+    await renderPage();
+    const link = creditLink();
+    expect(link.parentElement!.textContent).toBe("Brought to you byThreepenny Labs (opens in a new tab)");
+    expect(link.textContent).toBe("Threepenny Labs (opens in a new tab)");
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener");
+    expect(link.parentElement!.hasAttribute("data-intro-hide")).toBe(true);
+    expect(link.parentElement!.inert).toBe(false);
+    const footer = document.querySelector("footer")!;
+    expect(footer.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(footer.contains(link)).toBe(false);
+  });
+});
+
 describe("the intro", () => {
   /** A first visit: the script in layout.tsx sets data-intro before the page renders. */
   async function firstVisit(options?: { webgl?: boolean }) {
@@ -591,6 +615,7 @@ describe("the intro", () => {
     expect(scene.playIntro).toHaveBeenCalledExactlyOnceWith({ paused: true });
     expect(skipButton()).not.toBeNull();
     expect(document.querySelector("footer")!.inert).toBe(true);
+    expect(creditLink().parentElement!.inert).toBe(true);
     expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/introduction/);
   });
 
@@ -716,7 +741,12 @@ describe("the intro", () => {
   it("marks what the intro hides and what stands in for it", async () => {
     await renderPage();
     const hidden = [...document.querySelectorAll("[data-intro-hide]")];
-    expect(hidden).toEqual([screen.getByText(/Drag to orbit/), screen.getByRole("button", { name: "Help" }), document.querySelector("footer")]);
+    expect(hidden).toEqual([
+      screen.getByText(/Drag to orbit/),
+      screen.getByRole("button", { name: "Help" }),
+      document.querySelector("footer"),
+      creditLink().parentElement,
+    ]);
     // Before it's hydrated, a first visit's page shows the keys for the intro waiting to be started.
     expect([...document.querySelectorAll("[data-intro-show]")]).toEqual([screen.getByText(/to play/)]);
   });

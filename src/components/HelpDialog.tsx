@@ -5,6 +5,7 @@ import { sunSpeedKms } from "@/lib/orbit/physics";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
 import { SUN_VELOCITIES, type VelocityId } from "@/lib/orbit/velocities";
 import { formatKms, formatPlaybackSpeed, PLAYBACK_SPEEDS, PRESETS, type PresetId, type SkyFrameId } from "@/lib/orbit/view";
+import { ThreepennyLabsLink } from "./Credit";
 import { Kbd } from "./Kbd";
 
 function preset(id: PresetId) {
@@ -376,6 +377,11 @@ export function HelpDialog({
                     </ul>
                   </section>
                 </div>
+                <p className="border-t border-slate-700/70 pt-3 text-slate-400 md:col-span-2">
+                  Helical Trajectories is brought to you by{" "}
+                  <ThreepennyLabsLink className="text-sky-300 underline decoration-sky-300/40 underline-offset-2 hover:text-sky-200" />
+                  .
+                </p>
               </>,
             )}
             {panel(

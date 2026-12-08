@@ -22,6 +22,7 @@ import {
 } from "@/lib/orbit/view";
 import { BodyLabels } from "./BodyLabels";
 import { ControlBar, type ToggleKey } from "./ControlBar";
+import { Credit } from "./Credit";
 import { HelpDialog } from "./HelpDialog";
 import { InfoPanel } from "./InfoPanel";
 import { IntroCorner, IntroGate, IntroOverlay } from "./IntroOverlay";
@@ -69,8 +70,8 @@ const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
 
 /**
  * While the intro plays, `INTRO_ATTRIBUTE` on <html> hides the control bar, the
- * Help button and the info panel's hints, and shows the intro's keys in their
- * place. On a first visit the script in `layout.tsx` sets it before the page
+ * Help button, the info panel's hints and the credit, and shows the intro's keys
+ * in their place. On a first visit the script in `layout.tsx` sets it before the page
  * paints, so the controls never flash up.
  */
 const setIntroAttribute = (on: boolean) => document.documentElement.toggleAttribute(INTRO_ATTRIBUTE, on);
@@ -522,6 +523,7 @@ export function HelixVisualization() {
         // Hidden while the intro plays; during the outro it fades in, but the scene isn't the page's yet.
         inert={intro !== null}
       />
+      <Credit inert={intro !== null} />
     </>
   );
 }
