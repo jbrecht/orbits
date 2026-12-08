@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { orbitTiltDeg } from "@/lib/orbit/sky";
 import { PRESETS } from "@/lib/orbit/view";
+import { THREEPENNY_LABS_URL } from "./Credit";
 import { HelpDialog } from "./HelpDialog";
 
 /** Help as the page wires it: open until the dialog reports that it closed. */
@@ -135,6 +136,19 @@ describe("Help's scroll area", () => {
     expect(area.contains(screen.getByRole("tablist"))).toBe(true);
     // Without the attribute a div's tabIndex is -1 too, but a click can't focus it.
     expect(area.getAttribute("tabindex")).toBe("-1");
+  });
+});
+
+describe("Help's credit", () => {
+  it("ends What You’re Seeing, linking Threepenny Labs in a new tab that's sent the referrer", () => {
+    renderOpen();
+    const paragraphs = panelOf(seeing()).querySelectorAll("p");
+    const last = paragraphs[paragraphs.length - 1];
+    expect(last.textContent).toBe("Helical Trajectories is brought to you by Threepenny Labs (opens in a new tab).");
+    const link = last.querySelector("a")!;
+    expect(link.href).toBe(THREEPENNY_LABS_URL);
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener");
   });
 });
 
