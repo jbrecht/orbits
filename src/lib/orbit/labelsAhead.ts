@@ -5,8 +5,10 @@ import {
   labelCentreY,
   PLANETS,
   PLANET_LABEL_GAP,
+  planetReach,
   TRUE_SIZE_FADE_RADIUS_PX,
   trueRadius,
+  trueReach,
   type BodyId,
 } from "./bodies";
 import type { Vec3 } from "./cameraFit";
@@ -57,23 +59,25 @@ interface Moment {
   /** The same boxes, in whatever order `fadeOverlappingLabels` left them. */
   ranked: LabelBox[];
   discs: [RankedDisc, RankedDisc];
+  /** Each of `PLANETS`' spheres, with Jupiter's band and Saturn's rings, in that order; a radius of 0 where it isn't shown. */
+  planets: ScreenDisc[];
 }
 
 /**
- * Where the body labels and Earth's sphere will be over the next
+ * Where the body labels and the spheres of Earth and the planets shown will be over the next
  * `LOOK_AHEAD_SECONDS` of playback, for `placeVelocityLabels`: with the Sun at
  * rest and the camera still, only they move, each along its orbit at
  * playback's rate. The bodies are placed every `LOOK_AHEAD_STEP_SECONDS`, as
  * `OrbitScene.frame` places them, and faded as `fadeOverlappingLabels` will
  * fade them; each stretch between two of those moments then holds the box
- * round both places of each label, and the disc round both of Earth's, each
+ * round both places of each label, and the disc round both of each sphere's, each
  * grown by about how far its path bows out between the two (`bow`), so
  * nothing slips through between them, however fast playback runs. Everything
  * is written into buffers made once, since `frame()` fills it every frame.
  */
 export class LabelsAhead {
   private readonly moments: Moment[] = [];
-  private readonly stretches: { obstacles: ScreenRect[]; covering: ScreenRect[]; discs: ScreenDisc[] }[] = [];
+  private readonly stretches: { obstacles: ScreenRect[]; covering: ScreenRect[]; discs: ScreenDisc[]; coveringDiscs: ScreenDisc[] }[] = [];
   private readonly offset: Vec3 = [0, 0, 0];
   private readonly planetOffset: Vec3 = [0, 0, 0];
   private readonly point = { x: 0, y: 0, z: 0 };
@@ -82,13 +86,20 @@ export class LabelsAhead {
   constructor() {
     for (let k = 0; k <= STRETCHES; k++) {
       const labels = BODY_IDS.map((): LabelBox => ({ x: 0, y: 0, width: 0, height: 0, depth: 0, priority: 0, shown: false, faded: false }));
-      this.moments.push({ labels, ranked: [...labels], discs: [{ x: 0, y: 0, r: 0, priority: 0 }, { x: 0, y: 0, r: 0, priority: 0 }] });
+      this.moments.push({
+        labels,
+        ranked: [...labels],
+        discs: [{ x: 0, y: 0, r: 0, priority: 0 }, { x: 0, y: 0, r: 0, priority: 0 }],
+        planets: PLANETS.map(() => ({ x: 0, y: 0, r: 0 })),
+      });
     }
     for (let k = 0; k < STRETCHES; k++) {
+      const discs = [{ x: 0, y: 0, r: 0 }, ...PLANETS.map(() => ({ x: 0, y: 0, r: 0 }))];
       this.stretches.push({
         obstacles: BODY_IDS.map(() => ({ ...NOTHING })),
         covering: BODY_IDS.map(() => ({ ...NOTHING })),
-        discs: [{ x: 0, y: 0, r: 0 }],
+        discs,
+        coveringDiscs: [discs[0]],
       });
     }
   }
@@ -126,14 +137,19 @@ export class LabelsAhead {
           if (q.shown) include(covering, q, grow);
         }
       }
-      const disc = stretch.discs[0];
-      sweep(disc, from.discs[1], to.discs[1]);
-      if (m0.discs[1].r > 0 && m1.discs[1].r > 0 && m2.discs[1].r > 0) disc.r += bow(m0.discs[1], m1.discs[1], m2.discs[1]);
+      for (let d = 0; d < stretch.discs.length; d++) {
+        const disc = stretch.discs[d];
+        const a = sphere(m0, d);
+        const b = sphere(m1, d);
+        const c = sphere(m2, d);
+        sweep(disc, sphere(from, d), sphere(to, d));
+        if (a.r > 0 && b.r > 0 && c.r > 0) disc.r += bow(a, b, c);
+      }
     }
     return this.stretches;
   }
 
-  /** Places and fades the body labels, and places Earth's sphere, as they'll be with playback at `years`. */
+  /** Places and fades the body labels, and places the spheres of Earth and the planets shown, as they'll be with playback at `years`. */
   private place(moment: Moment, scene: AheadScene, years: number) {
     const { view, orbits, sunX, projector } = scene;
     const [ex, ey, ez] = bodyOffset(orbits, "earth", years, this.offset);
@@ -196,9 +212,28 @@ export class LabelsAhead {
       projector.disc(earthX, ey, ez, EARTH_SPHERE_RADIUS, earth);
     }
     earth.priority = scene.earthPriority;
+    for (let p = 0; p < PLANETS.length; p++) {
+      const planet = PLANETS[p];
+      const disc = moment.planets[p];
+      if (!isPlanetVisible(view, planet)) {
+        disc.r = 0;
+        continue;
+      }
+      const [px, py, pz] = bodyOffset(orbits, planet, years, this.planetOffset);
+      // As OrbitScene puts them on screen: in True Sizes, no smaller than the floor.
+      if (view.trueSize) {
+        projector.disc(sunX + px, py, pz, trueReach(planet), disc);
+        if (disc.r > 0) disc.r = Math.max(disc.r, TRUE_SIZE_FADE_RADIUS_PX);
+      } else {
+        projector.disc(sunX + px, py, pz, planetReach(planet), disc);
+      }
+    }
     fadeOverlappingLabels(moment.ranked, undefined, moment.discs);
   }
 }
+
+/** The `d`th sphere a stretch holds at `moment`: Earth's, then each of `PLANETS`'. */
+const sphere = (moment: Moment, d: number): ScreenDisc => (d === 0 ? moment.discs[1] : moment.planets[d - 1]);
 
 /**
  * About how far, in pixels, a path through three places in a row, evenly spaced in time, bows out from the

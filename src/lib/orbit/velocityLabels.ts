@@ -275,7 +275,7 @@ export class PlaybackWatch {
 
 /**
  * What moves over a stretch of the playback to come: everywhere each body
- * label and Earth's sphere will be during it. A box with its left past its
+ * label, and the sphere of Earth and of each planet shown, will be during it. A box with its left past its
  * right, or a disc of radius 0 or less, stands for nothing.
  */
 export interface VelocityLabelAhead {
@@ -283,15 +283,17 @@ export interface VelocityLabelAhead {
   obstacles: readonly ScreenRect[];
   /** The body labels that won't be faded, as drawn: an arrowhead under one can't be seen. */
   covering: readonly ScreenRect[];
-  /** Earth's sphere. */
+  /** Earth's sphere, then each planet's, with Jupiter's band and Saturn's rings. */
   discs: readonly ScreenDisc[];
+  /** Earth's sphere, the one an arrowhead is hidden behind (see `VelocityLabelScene.coveringDiscs`). */
+  coveringDiscs: readonly ScreenDisc[];
 }
 
 /** What a velocity label keeps clear of, besides the edges of its area and the arrows. */
 export interface VelocityLabelAvoid {
   /** Panels and labels, already grown by the clearance the label keeps from them. */
   obstacles: readonly ScreenRect[];
-  /** The Sun's and Earth's spheres on screen; a radius of 0 or less means it's not on screen. */
+  /** The bodies' spheres on screen (the planets' with Jupiter's band and Saturn's rings); a radius of 0 or less means it's not on screen. */
   discs?: readonly ScreenDisc[];
   /** The playback to come, stretch by stretch, out to `LOOK_AHEAD_SECONDS`: during playback a label takes a spot only if it's clear through them all. */
   ahead?: readonly VelocityLabelAhead[];
@@ -449,7 +451,7 @@ export interface VelocityLabelScene {
   area: ScreenRect;
   /** Panels and the body labels shown, already grown by `VELOCITY_CLEARANCE_PX`. */
   obstacles: readonly ScreenRect[];
-  /** The Sun's and Earth's spheres on screen. */
+  /** The bodies' spheres on screen, the planets' with Jupiter's band and Saturn's rings. */
   discs?: readonly ScreenDisc[];
   /** The body labels shown and not faded, as drawn over the canvas: an arrowhead under one can't be seen, so its arrow goes unlabelled. */
   covering?: readonly ScreenRect[];
@@ -512,7 +514,7 @@ export function placeVelocityLabels(
     // and one being checked as playback starts is hidden unless its head will.
     const waiting = playing && hold !== undefined && hold.ring < 0;
     const checked = waiting || (playing && hold !== undefined && hold.recheck && !scene.unsettled);
-    const soonCovered = checked && ahead.some((m) => under(m.covering, hx, hy) || behind(m.discs, hx, hy));
+    const soonCovered = checked && ahead.some((m) => under(m.covering, hx, hy) || behind(m.coveringDiscs, hx, hy));
     let at: ScreenPoint | null = null;
     if (!show || !arrow.labelled) {
       if (hold) Object.assign(hold, newHold());

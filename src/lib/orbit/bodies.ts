@@ -175,6 +175,9 @@ export function planetReach(p: PlanetConfig): number {
   return p.sphereRadius * scale;
 }
 
+/** How far a planet's sphere, band or rings reach from its centre at its true size, as True Sizes draws it. */
+export const trueReach = (p: PlanetConfig): number => (trueRadius(p) * planetReach(p)) / p.sphereRadius;
+
 export interface BodyLabelInfo {
   id: BodyId;
   name: string;
