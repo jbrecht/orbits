@@ -1,10 +1,13 @@
 # Orbits
 
-An interactive 3D view of the planets' paths through space. As the Sun moves through the galaxy it carries the planets along, so, seen by an observer at rest, each planet's trajectory is a helix. You can switch between reference frames (the Sun's galactic orbit, its motion relative to nearby stars, or the Sun held still), change the Sun's speed and the time span, and show the other planets alongside Earth.
+*Helical Trajectories*: an interactive 3D view of the planets' paths through space. The Sun moves through the galaxy and carries the planets along, so, seen from the stars around us, each planet's path is a helix. The helices have their true shape, the orbits are the real ones, tilted as they really are against the Sun's path, and the stars behind them are the real sky.
 
-Every direction shares one scale, and the orbits lie in or near the ecliptic at its true tilt to the Sun's path, so the shape you see is true. The Sun and planets are drawn far larger than they are, so they can be seen; True Sizes, in Settings, draws them at their real sizes, where each is a dot.
+Try it at [orbits-one.vercel.app](https://orbits-one.vercel.app). It's built for desktop browsers.
 
-The stars behind the scene are the real naked-eye sky, turned so the Sun's arrow points where it's heading in the chosen frame: toward Hercules, near Vega, relative to nearby stars, and toward Cygnus around the galaxy.
+## Documentation
+
+- [The science behind Orbits](docs/science.md): why the paths are helices, the reference frames, where the orbits and the sky come from, and what the picture simplifies.
+- [Using Orbits](docs/controls.md): the intro, the camera, the control bar, Settings and the keyboard shortcuts.
 
 ## Running it
 
