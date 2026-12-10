@@ -38,9 +38,10 @@ const title = "Helical Trajectories — Planetary Orbits as the Sun Moves";
 const description =
   "An interactive 3D view of the planets' orbits drawn as helices, traced as the Sun moves through the galaxy.";
 
-// The shared image is opengraph-image.png beside this file. On Vercel, Next.js makes its
-// URL absolute with the deployment's own domain, so no metadataBase is set.
+// The shared image is opengraph-image.png beside this file. Next.js makes its URL absolute
+// with metadataBase, except on a Vercel preview, where it uses the preview's own domain.
 export const metadata: Metadata = {
+  metadataBase: new URL("https://orbits-one.vercel.app"),
   title,
   description,
   openGraph: { title, description, type: "website", siteName: "Helical Trajectories" },
