@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { labelsVisible, sunAtRest, type ViewState } from "@/lib/orbit/view";
 import type { ToggleKey } from "./ControlBar";
 import { GROUP_LABEL, Toggle } from "./Toggle";
@@ -26,6 +26,13 @@ function hiddenArrowsNote(v: VelocitiesDrawn | undefined, named: boolean, playin
   }
   if (none) return `None drawn here: ${short}${named ? " or has no room for its name" : ""}. Zoom in toward the Sun, or turn the view.`;
   return `${v.drawn} of ${v.shown} drawn. ${short}${named ? " or have no room for their names" : ""}: zoom in toward the Sun, or turn the view.`;
+}
+
+/** Whether a press on the dialog landed on its backdrop: on the <dialog> element, outside its box. */
+function onBackdrop(e: MouseEvent<HTMLDialogElement>): boolean {
+  if (e.target !== e.currentTarget) return false;
+  const box = e.currentTarget.getBoundingClientRect();
+  return e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
 }
 
 /**
@@ -95,12 +102,13 @@ export function SettingsDialog({
       aria-labelledby="settings-title"
       onClose={onClose}
       onKeyDown={ringOn}
-      // Only presses on the backdrop land on the <dialog> itself.
+      // Presses on the backdrop land on the <dialog> itself, but so do presses in its own padding,
+      // so only one outside its box counts as the backdrop's.
       onMouseDown={(e) => {
-        pressedBackdrop.current = e.target === e.currentTarget;
+        pressedBackdrop.current = onBackdrop(e);
       }}
       onClick={(e) => {
-        if (pressedBackdrop.current && e.target === e.currentTarget) e.currentTarget.close();
+        if (pressedBackdrop.current && onBackdrop(e)) e.currentTarget.close();
         pressedBackdrop.current = false;
       }}
       className="glass-panel fixed top-auto left-auto m-0 w-[calc(100%-1rem)] max-w-sm rounded-2xl border-slate-700/80! p-4 text-slate-200 backdrop:bg-slate-950/40 focus-visible:outline-none"
