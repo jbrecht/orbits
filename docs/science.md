@@ -75,7 +75,7 @@ To see the inclinations themselves, turn on Inner Planets and, from Face-on, dra
 
 ## What the picture simplifies
 
-- **The Sun's path is drawn straight.** Around the galaxy the Sun really follows a curve, but one orbit of the galaxy takes about 230 million years, so over the 100 years at most that Orbits draws, the curve is far too gentle to see.
+- **The Sun's path is drawn straight.** Around the galaxy the Sun really follows a curve, but one orbit of the galaxy takes about 200 million years, so over the 100 years at most that Orbits draws, the curve is far too gentle to see. That's once round a circle about 8.3 kiloparsecs (27,000 light-years) in radius at 251 km/s, the distance and speed [Drimmel et al. 2023](https://arxiv.org/abs/2207.12977) use.
 - **The orbits are held fixed.** Each orbit keeps the shape and tilt it has today. Over a century the real ones change only slightly.
 - **The Sun stays at each orbit's focus.** The real Sun wobbles round the solar system's center of mass by roughly its own width, mostly because of Jupiter.
 - **The Moon isn't drawn.** At the scale where Earth's orbit fits on screen, the Moon's orbit would sit inside Earth's drawn sphere.
