@@ -41,7 +41,7 @@ const description =
 // The shared image is opengraph-image.png beside this file. Next.js makes its URL absolute
 // with metadataBase, except on a Vercel preview, where it uses the preview's own domain.
 export const metadata: Metadata = {
-  metadataBase: new URL("https://orbits-one.vercel.app"),
+  metadataBase: new URL("https://orbits.threepennylabs.com"),
   title,
   description,
   openGraph: { title, description, type: "website", siteName: "Helical Trajectories" },

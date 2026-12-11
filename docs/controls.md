@@ -1,6 +1,6 @@
 # Using Orbits
 
-This page covers every control in Orbits ([try it live](https://orbits-one.vercel.app); the page is titled *Helical Trajectories*). For what the scene means and where its numbers come from, see [The science behind Orbits](science.md). The app is built for desktop browsers, with a mouse or trackpad and a keyboard.
+This page covers every control in Orbits ([try it live](https://orbits.threepennylabs.com); the page is titled *Helical Trajectories*). For what the scene means and where its numbers come from, see [The science behind Orbits](science.md). The app is built for desktop browsers, with a mouse or trackpad and a keyboard.
 
 ## What's on screen
 
