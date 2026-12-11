@@ -177,6 +177,21 @@ describe("Help's account of the Sun's motions", () => {
   });
 });
 
+describe("Help's reference frames", () => {
+  it("says what Galactic Orbit measures, not that it's drawn to scale", () => {
+    renderOpen();
+    const item = [...panelOf(seeing()).querySelectorAll("li")].find((li) => li.textContent!.startsWith("Galactic Orbit:"))!;
+    expect(item.textContent).toBe("Galactic Orbit: The Sun’s orbit round the center of the Milky Way (~251 km/s, 52.95 AU/yr).");
+  });
+
+  it("says why the Sun's path round the galaxy is drawn straight", () => {
+    renderOpen();
+    expect(panelOf(seeing()).textContent).toContain(
+      "the Sun’s straight path. Around the galaxy the Sun really follows a curve, but one orbit of the galaxy takes about 200 million years, so over the longest span drawn here, 100 years, the curve is far too gentle to see.",
+    );
+  });
+});
+
 describe("Help's claim that Earth never turns back at Nearby Stars", () => {
   const lsr = PRESETS.find((p) => p.id === "lsr")!;
   const sinTilt = Math.sin((orbitTiltDeg("lsr") * Math.PI) / 180);

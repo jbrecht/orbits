@@ -249,8 +249,10 @@ export function HelpDialog({
                       path through space stretches into a helix: the faster the Sun moves, the more stretched the helix.
                     </p>
                     <p className="mt-1.5 text-slate-400">
-                      The dashed yellow line and its arrow are the Sun’s straight path. Dashed lines join each planet to the
-                      Sun.
+                      The dashed yellow line and its arrow are the Sun’s straight path. Around the galaxy the Sun really
+                      follows a curve, but one orbit of the galaxy takes about 200 million years, so over the longest span
+                      drawn here, {SPAN_RANGE.max} years, the curve is far too gentle to see. Dashed lines join each planet
+                      to the Sun.
                     </p>
                     <p className="mt-1.5 text-slate-400">
                       Each body starts where it really is today. The planets then follow their real orbits: ellipses with
@@ -360,7 +362,7 @@ export function HelpDialog({
                     <ul className="space-y-1.5 text-slate-400">
                       <li>
                         <span className="font-semibold text-slate-200">{galactic.label}:</span>{" "}
-                        True scale of the Sun orbiting the Milky Way center at ~{formatKms(galactic.kms)} (
+                        The Sun’s orbit round the center of the Milky Way (~{formatKms(galactic.kms)},{" "}
                         {galactic.pitchAU} AU/yr).
                       </li>
                       <li>
