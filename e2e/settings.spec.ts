@@ -59,15 +59,14 @@ test("a click on the backdrop closes it", async ({ page }) => {
   await expect(settingsDialog(page)).toBeHidden();
 });
 
-test("KNOWN BUG: a click in the dialog's own padding closes it", async ({ page }) => {
-  // The click handler takes any click on the <dialog> element for the backdrop's, its padding's too. This pins
-  // what happens today, so it goes red once that's fixed: then assert the dialog stays open, and rename the test.
+test("a click in the dialog's own padding leaves it open", async ({ page }) => {
+  // A click in the padding lands on the <dialog> element, as a click on the backdrop does.
   await gear(page).click();
   await expect(settingsDialog(page)).toBeVisible();
   const d = await boxOf(settingsDialog(page));
   // The left padding, halfway down (its corners are rounded off, and a click there would land on the backdrop).
   await page.mouse.click(d.left + 6, (d.top + d.bottom) / 2);
-  await expect(settingsDialog(page)).toBeHidden();
+  await expect(settingsDialog(page)).toBeVisible();
 });
 
 test("Tab reaches the unavailable velocity-arrows toggle, which says why and does nothing", async ({ page }) => {
