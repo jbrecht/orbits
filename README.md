@@ -58,3 +58,11 @@ It reads `ELEVENLABS_API_KEY` (and `ELEVENLABS_VOICE_ID`, to use a voice other t
 ## Deploying
 
 The app is a standard Next.js project with one static page. Import the repository in Vercel and keep the default settings, then turn on Web Analytics in the project's Analytics tab and redeploy: the page reports its visits there through `<Analytics />` in `src/app/layout.tsx`, and only deployments made after Analytics is on can serve its script.
+
+## Claude Code
+
+The repo's Claude Code settings (`.claude/settings.json`) turn on [kit](https://github.com/jbrecht/kit), a plugin of agents and skills for planning and reviewing work, which its roadmap and reviews use. kit isn't public yet but will be soon; until then Claude Code can't fetch it, and the repo works without it.
+
+## License
+
+MIT (`LICENSE`), except Orbit Glyphs, under the SIL Open Font License 1.1 (`src/app/fonts/OFL.txt`).

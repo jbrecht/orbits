@@ -2,6 +2,7 @@
   "name": "orbits",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev -p 3300",
     "build": "next build",
