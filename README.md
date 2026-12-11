@@ -2,7 +2,7 @@
 
 *Helical Trajectories*: an interactive 3D view of the planets' paths through space. The Sun moves through the galaxy and carries the planets along, so, seen from the stars around us, each planet's path is a helix. The helices have their true shape, the orbits are the real ones, tilted as they really are against the Sun's path, and the stars behind them are the real sky.
 
-Try it at [orbits-one.vercel.app](https://orbits-one.vercel.app). It's built for desktop browsers.
+Try it at [orbits.threepennylabs.com](https://orbits.threepennylabs.com). It's built for desktop browsers.
 
 ## Documentation
 
